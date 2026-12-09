@@ -22,7 +22,7 @@ function localApiPlugin(envVars) {
         const urlObj = new URL(req.url, 'http://localhost');
         const route = urlObj.pathname.replace(/^\/api\//, '').replace(/\/+$/, '');
 
-        if (!['transcript', 'grade'].includes(route)) return next();
+        if (!['transcript', 'grade', 'ocr-subs'].includes(route)) return next();
 
         const wrappedRes = {
           statusCode: 200,

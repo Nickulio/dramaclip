@@ -16,6 +16,8 @@ import { parseSrtOrVtt } from '../subtitles.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { escapeHtml, formatTime } from '../utils.js';
 
+const OCR_CHUNK_SECONDS = 300; // 5-minute chunks stay well within Gemini TPM & Vercel 60s maxDuration
+
 function highlightWordInSentence(sentence, word) {
   if (!sentence) return '';
   if (!word) return escapeHtml(sentence);
@@ -27,9 +29,25 @@ function highlightWordInSentence(sentence, word) {
   return `${before}<mark class="word-highlight">${match}</mark>${after}`;
 }
 
+function mergeOcrLines(allLines) {
+  const sorted = [...allLines].sort((a, b) => a.start - b.start);
+  const merged = [];
+  for (const line of sorted) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.text === line.text && Math.abs(line.start - prev.start) < 6) {
+      const end = Math.max(prev.start + prev.dur, line.start + line.dur);
+      prev.dur = Number(Math.min(10, end - prev.start).toFixed(2));
+      continue;
+    }
+    merged.push({ ...line });
+  }
+  return merged;
+}
+
 export function renderAnalyzeView(container, { videoId, onBack, onStartWatching }) {
   let destroyed = false;
   let video = null;
+  let videoDurationSeconds = 0;
   let transcript = null;
   let lexicon = null;
   let targetCount = 10;
@@ -37,7 +55,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let previewStops = [];
   let episodeStats = null;
   let transcriptError = null;
-  let showingUploadPanel = false;
+
+  // OCR run control
+  let ocrAbortController = null;
+  let ocrStopEarly = false;
+  let ocrCollectedLines = [];
 
   const themeIcon = () => (getTheme() === 'dark' ? icon('sun', 18) : icon('moon', 18));
 
@@ -98,17 +120,22 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           </ol>
         </section>
 
-        <!-- State 2: No captions / Upload SRT or VTT -->
+        <!-- State 2: No captions / Burned-in OCR + Upload SRT or VTT -->
         <section id="analyze-upload-view" class="analyze-panel" hidden>
           <div class="analyze-panel-head">
-            <h2 id="upload-heading" class="analyze-heading">No Chinese captions found</h2>
+            <h2 id="upload-heading" class="analyze-heading">No YouTube Chinese captions found</h2>
             <p id="upload-error-message" class="upload-message"></p>
           </div>
 
           <div class="upload-actions">
-            <label class="btn btn-primary btn-lg upload-file-label" for="subtitle-file-input">
+            <button type="button" id="start-gemini-ocr-btn" class="btn btn-primary btn-lg">
+              ${icon('captions', 18)}
+              <span>Read burned-in subtitles (Gemini)</span>
+            </button>
+
+            <label class="btn btn-secondary btn-lg upload-file-label" for="subtitle-file-input">
               ${icon('upload', 18)}
-              <span>Upload .srt or .vtt file</span>
+              <span>Upload .srt or .vtt</span>
             </label>
             <input
               id="subtitle-file-input"
@@ -116,14 +143,18 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
               accept=".srt,.vtt,text/plain"
               class="sr-only"
             />
-            <button type="button" id="toggle-paste-btn" class="btn btn-secondary btn-lg">
+            <button type="button" id="toggle-paste-btn" class="btn btn-ghost btn-lg">
               ${icon('file-text', 17)}
-              <span>Paste subtitles instead</span>
+              <span>Paste subtitles</span>
             </button>
             <button type="button" id="skip-to-player-btn" class="btn btn-ghost btn-lg">
               <span>Watch without subtitles</span>
             </button>
           </div>
+
+          <p class="ocr-hint muted-small">
+            Gemini reads the on-screen Chinese subtitles directly from the video in 5-minute chunks and caches them on your device so each episode is only read once.
+          </p>
 
           <div id="paste-subtitles-box" class="paste-box" hidden>
             <label class="field-label" for="paste-subtitles-input">
@@ -146,7 +177,40 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           <p id="upload-parse-error" class="form-error" role="alert" hidden></p>
         </section>
 
-        <!-- State 3: Preview List of Chosen Words -->
+        <!-- State 3: Gemini Burned-in Subtitle OCR Progress -->
+        <section id="analyze-ocr-view" class="analyze-panel" aria-live="polite" hidden>
+          <div class="analyze-panel-head">
+            <h2 class="analyze-heading">Reading burned-in Chinese subtitles…</h2>
+            <p id="ocr-status-text" class="muted-small">Preparing video segments…</p>
+          </div>
+
+          <div class="ocr-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="ocr-progress-track">
+            <div class="ocr-progress-fill" id="ocr-progress-fill" style="width: 0%"></div>
+          </div>
+
+          <div class="ocr-progress-meta">
+            <span id="ocr-chunk-label">Starting…</span>
+            <span id="ocr-lines-count">0 lines extracted</span>
+          </div>
+
+          <div id="ocr-live-sample" class="ocr-live-sample" hidden>
+            <div class="ocr-sample-label">Latest lines read from screen</div>
+            <ul id="ocr-sample-list" class="ocr-sample-list" lang="zh-CN"></ul>
+          </div>
+
+          <p id="ocr-error-note" class="form-error" role="alert" hidden></p>
+
+          <div class="ocr-actions">
+            <button type="button" id="ocr-cancel-btn" class="btn btn-ghost">
+              <span>Cancel</span>
+            </button>
+            <button type="button" id="ocr-use-so-far-btn" class="btn btn-secondary" hidden>
+              <span>Stop &amp; analyze lines so far</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- State 4: Preview List of Chosen Words -->
         <section id="analyze-preview-view" class="preview-section" hidden>
           <div class="preview-summary-bar">
             <div class="preview-summary-left">
@@ -169,9 +233,13 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                 ${icon('refresh-cw', 15)}
                 <span>Re-pick</span>
               </button>
+              <button type="button" id="preview-ocr-btn" class="btn btn-ghost btn-sm" title="Read burned-in Chinese subtitles directly from video with Gemini">
+                ${icon('captions', 15)}
+                <span>Read burned-in subs</span>
+              </button>
               <button type="button" id="replace-subs-btn" class="btn btn-ghost btn-sm">
                 ${icon('upload', 15)}
-                <span>Replace .srt/.vtt</span>
+                <span>Upload .srt/.vtt</span>
               </button>
             </div>
           </div>
@@ -204,6 +272,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   const uploadView = container.querySelector('#analyze-upload-view');
   const uploadHeadingEl = container.querySelector('#upload-heading');
   const uploadErrorMessageEl = container.querySelector('#upload-error-message');
+  const startGeminiOcrBtn = container.querySelector('#start-gemini-ocr-btn');
   const fileInput = container.querySelector('#subtitle-file-input');
   const togglePasteBtn = container.querySelector('#toggle-paste-btn');
   const pasteBox = container.querySelector('#paste-subtitles-box');
@@ -212,11 +281,24 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   const uploadParseErrorEl = container.querySelector('#upload-parse-error');
   const skipToPlayerBtn = container.querySelector('#skip-to-player-btn');
 
+  const ocrView = container.querySelector('#analyze-ocr-view');
+  const ocrStatusText = container.querySelector('#ocr-status-text');
+  const ocrProgressTrack = container.querySelector('#ocr-progress-track');
+  const ocrProgressFill = container.querySelector('#ocr-progress-fill');
+  const ocrChunkLabel = container.querySelector('#ocr-chunk-label');
+  const ocrLinesCount = container.querySelector('#ocr-lines-count');
+  const ocrLiveSample = container.querySelector('#ocr-live-sample');
+  const ocrSampleList = container.querySelector('#ocr-sample-list');
+  const ocrErrorNote = container.querySelector('#ocr-error-note');
+  const ocrCancelBtn = container.querySelector('#ocr-cancel-btn');
+  const ocrUseSoFarBtn = container.querySelector('#ocr-use-so-far-btn');
+
   const previewView = container.querySelector('#analyze-preview-view');
   const previewTitleEl = container.querySelector('#preview-title');
   const previewMetaEl = container.querySelector('#preview-meta');
   const stopCountSelect = container.querySelector('#stop-count-select');
   const repickBtn = container.querySelector('#repick-btn');
+  const previewOcrBtn = container.querySelector('#preview-ocr-btn');
   const replaceSubsBtn = container.querySelector('#replace-subs-btn');
   const previewListEl = container.querySelector('#preview-list');
   const footerSkipAllBtn = container.querySelector('#footer-skip-all-btn');
@@ -232,15 +314,27 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   });
 
   backBtn.addEventListener('click', () => {
+    cancelOcr();
     onBack?.();
   });
+
+  function cancelOcr() {
+    if (ocrAbortController) {
+      try {
+        ocrAbortController.abort();
+      } catch {
+        // Ignore
+      }
+      ocrAbortController = null;
+    }
+  }
 
   function showOnly(viewName) {
     progressView.hidden = viewName !== 'progress';
     uploadView.hidden = viewName !== 'upload';
+    ocrView.hidden = viewName !== 'ocr';
     previewView.hidden = viewName !== 'preview';
     headerStartBtn.hidden = viewName !== 'preview';
-    showingUploadPanel = viewName === 'upload';
   }
 
   function setStepState(stepKey, state, customText = null) {
@@ -273,13 +367,217 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     }
   }
 
-  function showUploadFallback(message, heading = 'No Chinese captions found') {
+  function showUploadFallback(message, heading = 'No YouTube Chinese captions found') {
     uploadHeadingEl.textContent = heading;
     uploadErrorMessageEl.textContent =
       message ||
-      'No Chinese captions were found on YouTube for this video. Many cdramas use burned-in subtitles — upload an .srt or .vtt file to analyze this episode.';
+      'No Chinese captions were found on YouTube for this video. Many cdramas have burned-in subtitles — let Gemini read them directly from the video, or upload an .srt/.vtt file.';
     uploadParseErrorEl.hidden = true;
     showOnly('upload');
+  }
+
+  function updateOcrProgressUI(pct, chunkMsg, statusMsg) {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    ocrProgressFill.style.width = `${clamped}%`;
+    ocrProgressTrack.setAttribute('aria-valuenow', String(clamped));
+    if (chunkMsg) ocrChunkLabel.textContent = chunkMsg;
+    if (statusMsg) ocrStatusText.textContent = statusMsg;
+    ocrLinesCount.textContent =
+      ocrCollectedLines.length === 1
+        ? '1 line extracted'
+        : `${ocrCollectedLines.length} lines extracted`;
+
+    if (ocrCollectedLines.length > 0) {
+      ocrUseSoFarBtn.hidden = false;
+      ocrLiveSample.hidden = false;
+      const latest = ocrCollectedLines.slice(-3);
+      ocrSampleList.innerHTML = latest
+        .map(
+          (l) => `
+          <li>
+            <span class="preview-sentence-time">${escapeHtml(formatTime(l.start))}</span>
+            <span>${escapeHtml(l.text)}</span>
+          </li>
+        `
+        )
+        .join('');
+    }
+  }
+
+  async function sleepWithAbort(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'));
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  async function startGeminiBurnedInOcr() {
+    cancelOcr();
+    ocrAbortController = new AbortController();
+    const { signal } = ocrAbortController;
+    ocrStopEarly = false;
+    ocrCollectedLines = [];
+
+    ocrErrorNote.hidden = true;
+    ocrErrorNote.textContent = '';
+    ocrUseSoFarBtn.hidden = true;
+    ocrLiveSample.hidden = true;
+    ocrSampleList.innerHTML = '';
+
+    showOnly('ocr');
+    updateOcrProgressUI(2, 'Checking video length…', 'Looking up video duration so we can read in 5-minute chunks…');
+
+    try {
+      // Determine video duration if not already known
+      if (!videoDurationSeconds || videoDurationSeconds <= 0) {
+        const metaResp = await fetch('/api/ocr-subs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal,
+          body: JSON.stringify({ videoId, mode: 'meta' }),
+        });
+        if (metaResp.ok) {
+          const meta = await metaResp.json();
+          if (meta?.durationSeconds > 0) {
+            videoDurationSeconds = meta.durationSeconds;
+          }
+          if (meta?.title && meta.title !== video?.title) {
+            video = await saveVideo({ ...video, title: meta.title });
+            if (!destroyed) titleEl.textContent = video.title;
+          }
+        }
+      }
+
+      if (destroyed || signal.aborted) return;
+
+      // Default to 15 minutes if YouTube metadata did not report duration; cap at 90 min
+      const totalSeconds =
+        videoDurationSeconds > 0 ? Math.min(5400, videoDurationSeconds) : 900;
+      const chunks = [];
+      for (let s = 0; s < totalSeconds; s += OCR_CHUNK_SECONDS) {
+        chunks.push({
+          start: s,
+          end: Math.min(totalSeconds, s + OCR_CHUNK_SECONDS),
+        });
+      }
+
+      for (let i = 0; i < chunks.length; i++) {
+        if (destroyed || signal.aborted || ocrStopEarly) break;
+
+        const chunk = chunks[i];
+        const basePct = (i / chunks.length) * 100;
+        const rangeLabel = `${formatTime(chunk.start)} – ${formatTime(chunk.end)}`;
+        updateOcrProgressUI(
+          Math.max(5, basePct),
+          `Chunk ${i + 1} of ${chunks.length} (${rangeLabel})`,
+          `Gemini is reading burned-in Chinese subtitles for ${rangeLabel}…`
+        );
+
+        let attempts = 0;
+        let chunkResult = null;
+        while (attempts < 2) {
+          attempts += 1;
+          const resp = await fetch('/api/ocr-subs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal,
+            body: JSON.stringify({
+              videoId,
+              startSeconds: chunk.start,
+              endSeconds: chunk.end,
+              fps: 0.5,
+            }),
+          });
+
+          const data = await resp.json().catch(() => ({}));
+
+          if (resp.ok) {
+            chunkResult = data;
+            break;
+          }
+
+          if (resp.status === 429 && attempts < 2) {
+            updateOcrProgressUI(
+              Math.max(5, basePct),
+              `Chunk ${i + 1} of ${chunks.length} (${rangeLabel})`,
+              'Gemini free-tier rate limit pause — retrying in 10 seconds…'
+            );
+            await sleepWithAbort(10000, signal);
+            continue;
+          }
+
+          throw new Error(
+            data?.error || `Subtitle extraction failed on ${rangeLabel} (HTTP ${resp.status}).`
+          );
+        }
+
+        if (destroyed || signal.aborted) return;
+
+        if (Array.isArray(chunkResult?.lines) && chunkResult.lines.length > 0) {
+          ocrCollectedLines.push(...chunkResult.lines);
+        }
+
+        const donePct = ((i + 1) / chunks.length) * 100;
+        updateOcrProgressUI(
+          donePct,
+          `Finished ${i + 1} of ${chunks.length} (${rangeLabel})`,
+          i + 1 < chunks.length
+            ? `Moving to next segment…`
+            : `Finished reading burned-in subtitles.`
+        );
+
+        // Polite pause between chunks for Gemini free-tier RPM/TPM stability
+        if (i + 1 < chunks.length && !ocrStopEarly) {
+          await sleepWithAbort(1500, signal);
+        }
+      }
+
+      if (destroyed || signal.aborted) return;
+
+      const merged = mergeOcrLines(ocrCollectedLines);
+      if (merged.length === 0) {
+        ocrErrorNote.textContent =
+          'No Chinese subtitles were detected in the scanned segments. You can upload an .srt/.vtt file instead.';
+        ocrErrorNote.hidden = false;
+        return;
+      }
+
+      const savedTr = await saveTranscript({
+        videoId,
+        lines: merged,
+        languageCode: 'zh-Hans',
+        trackName: 'Burned-in subtitles (Gemini)',
+        isAutoGenerated: false,
+        source: 'gemini-ocr',
+      });
+      if (destroyed) return;
+
+      resetProgressUI();
+      await runAnalysisOnTranscript(savedTr);
+    } catch (err) {
+      if (destroyed || err?.name === 'AbortError') return;
+
+      if (ocrCollectedLines.length > 0) {
+        ocrErrorNote.textContent = `${err?.message || 'Stopped early.'} You can still click "Stop & analyze lines so far" to use the ${ocrCollectedLines.length} lines already extracted.`;
+        ocrErrorNote.hidden = false;
+        ocrUseSoFarBtn.hidden = false;
+      } else {
+        ocrErrorNote.textContent =
+          err?.message ||
+          'Could not read burned-in subtitles. Verify GEMINI_API_KEY is configured on Vercel and that this YouTube video is public.';
+        ocrErrorNote.hidden = false;
+      }
+    } finally {
+      ocrAbortController = null;
+    }
   }
 
   function renderPreviewList() {
@@ -290,13 +588,15 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         : `${count} words selected for this episode`;
 
     const sourceLabel =
-      transcript?.source === 'upload'
-        ? 'Uploaded subtitles'
-        : transcript?.source === 'paste'
-          ? 'Pasted subtitles'
-          : transcript?.isAutoGenerated
-            ? `YouTube auto-captions (${transcript.languageCode || 'zh'})`
-            : `YouTube captions (${transcript?.languageCode || 'zh'})`;
+      transcript?.source === 'gemini-ocr'
+        ? 'Burned-in subs (Gemini)'
+        : transcript?.source === 'upload'
+          ? 'Uploaded subtitles'
+          : transcript?.source === 'paste'
+            ? 'Pasted subtitles'
+            : transcript?.isAutoGenerated
+              ? `YouTube auto-captions (${transcript.languageCode || 'zh'})`
+              : `YouTube captions (${transcript?.languageCode || 'zh'})`;
 
     const parts = [
       sourceLabel,
@@ -412,7 +712,6 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       const knownWords = await getKnownWordsSet();
       if (destroyed) return;
 
-      // Yield briefly so the progress state paints before synchronous segmentation
       await new Promise((r) => setTimeout(r, 40));
       if (destroyed) return;
 
@@ -429,11 +728,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       episodeStats = result.stats;
 
       setStepState('segment', 'done', `Scored ${result.stats.totalCandidates} candidate words`);
-      setStepState(
-        'select',
-        'done',
-        `Selected ${result.stops.length} spaced stops`
-      );
+      setStepState('select', 'done', `Selected ${result.stops.length} spaced stops`);
 
       await new Promise((r) => setTimeout(r, 120));
       if (destroyed) return;
@@ -443,7 +738,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     } catch (err) {
       if (destroyed) return;
       showUploadFallback(
-        err?.message || 'Could not analyze subtitles. Please try uploading an .srt or .vtt file.',
+        err?.message || 'Could not analyze subtitles. Try Gemini burned-in subtitle reading or upload an .srt/.vtt file.',
         'Analysis could not finish'
       );
     }
@@ -491,6 +786,36 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
   // --- Event listeners ---
 
+  startGeminiOcrBtn.addEventListener('click', startGeminiBurnedInOcr);
+  previewOcrBtn.addEventListener('click', startGeminiBurnedInOcr);
+
+  ocrCancelBtn.addEventListener('click', () => {
+    cancelOcr();
+    if (transcript?.lines?.length > 0) {
+      showOnly('preview');
+    } else {
+      showUploadFallback(transcriptError);
+    }
+  });
+
+  ocrUseSoFarBtn.addEventListener('click', async () => {
+    ocrStopEarly = true;
+    cancelOcr();
+    const merged = mergeOcrLines(ocrCollectedLines);
+    if (merged.length === 0) return;
+    const savedTr = await saveTranscript({
+      videoId,
+      lines: merged,
+      languageCode: 'zh-Hans',
+      trackName: 'Burned-in subtitles (Gemini)',
+      isAutoGenerated: false,
+      source: 'gemini-ocr',
+    });
+    if (destroyed) return;
+    resetProgressUI();
+    await runAnalysisOnTranscript(savedTr);
+  });
+
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files?.[0];
     if (!file) return;
@@ -522,7 +847,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
   replaceSubsBtn.addEventListener('click', () => {
     showUploadFallback(
-      'Upload a different .srt or .vtt file to replace the cached transcript for this episode.',
+      'Read burned-in Chinese subtitles directly from the video with Gemini, or upload a different .srt/.vtt file.',
       'Replace episode subtitles'
     );
   });
@@ -615,6 +940,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       const payload = await resp.json().catch(() => ({}));
       if (destroyed) return;
 
+      if (payload?.durationSeconds > 0) {
+        videoDurationSeconds = payload.durationSeconds;
+      }
+
       if (payload?.title && payload.title !== video.title) {
         video = await saveVideo({ ...video, title: payload.title });
         if (!destroyed) {
@@ -626,7 +955,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       if (!resp.ok || !Array.isArray(payload.lines) || payload.lines.length === 0) {
         transcriptError =
           payload?.error ||
-          'No Chinese captions were found on YouTube for this video. Upload an .srt or .vtt file instead.';
+          'No Chinese captions were found on YouTube for this video. Let Gemini read burned-in subtitles directly from the video, or upload an .srt/.vtt file.';
         showUploadFallback(transcriptError);
         return;
       }
@@ -645,7 +974,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     } catch {
       if (destroyed) return;
       showUploadFallback(
-        'Could not reach the transcript service right now. You can upload an .srt or .vtt file instead.'
+        'Could not reach YouTube captions right now. You can let Gemini read burned-in subtitles directly or upload an .srt/.vtt file.'
       );
     }
   }
@@ -655,6 +984,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   return {
     destroy() {
       destroyed = true;
+      cancelOcr();
       unsubTheme();
     },
   };

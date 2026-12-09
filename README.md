@@ -7,7 +7,7 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
 - **Automatic Episode Analysis**
   - Paste any YouTube URL or 11-character video ID.
   - `/api/transcript` fetches Chinese captions directly from YouTube (preferring manual `zh-Hans`/`zh-CN`/`zh`, then other manual `zh*`, then auto-generated Chinese) and caches the transcript in IndexedDB so each episode is fetched once per device.
-  - If a video only has burned-in subtitles (no YouTube caption track), upload an `.srt` or `.vtt` file—or paste timestamped lines—to analyze the episode instead.
+  - If a video only has burned-in subtitles (no YouTube caption track), click **Read burned-in subtitles (Gemini)** to have Gemini 2.5 Flash read the on-screen Chinese subtitles directly from the video frames in 5-minute chunks and cache them in IndexedDB—or upload an `.srt`/`.vtt` file.
   - Preview and prune the chosen stops, adjust stop count, or tap **I know this** on words you already know before watching.
 - **App-Level Immersive Watch Mode**
   - Fills the viewport edge-to-edge without YouTube's native fullscreen (`playsinline=1`, `fs=0`), so interactive flashcards and subtitles work cleanly on iPadOS.
@@ -61,6 +61,7 @@ When DramaClip analyzes an episode transcript ([`src/analyzer.js`](src/analyzer.
 - **Frontend:** Vite + Vanilla JS (ES modules), `idb`, `hanzi-writer`, `pinyin-pro`, `lucide`
 - **Backend (Vercel Serverless Functions):**
   - `api/transcript.js` — YouTube Chinese caption track fetcher
+  - `api/ocr-subs.js` — Gemini 2.5 Flash chunked burned-in Chinese subtitle reader
   - `api/grade.js` — Gemini API answer grader & contextual sentence translator
 - **Offline / PWA:** `public/manifest.json`, `public/sw.js`, IndexedDB caching for videos, transcripts, bundled dictionaries, stroke data, review deck, and known words
 

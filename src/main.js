@@ -74,11 +74,22 @@ initTheme().then(() => {
   mountRoute();
 });
 
-// Register Service Worker for PWA offline app shell support
+// Register Service Worker only in production builds; in local dev, unregister stale SWs so Vite HMR is never shadowed
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      // Service worker registration may fail on non-HTTPS non-localhost origins
-    });
+    if (import.meta.env.PROD) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {
+        // Service worker registration may fail on non-HTTPS non-localhost origins
+      });
+    } else {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        for (const reg of regs) reg.unregister();
+      }).catch(() => {});
+      if ('caches' in window) {
+        caches.keys().then((keys) => {
+          for (const k of keys) caches.delete(k);
+        }).catch(() => {});
+      }
+    }
   });
 }
