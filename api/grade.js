@@ -1,4 +1,4 @@
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+import { callGeminiGenerate } from './_gemini.js';
 
 function parseBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
@@ -41,63 +41,6 @@ function buildGradePrompt({ word, pinyin, meanings, sentence, userAnswer, mode }
     '  "sentenceTranslation": "<natural English translation of the full subtitle sentence>"',
     '}',
   ].join('\n');
-}
-
-async function callGemini(apiKey, prompt) {
-  let lastErr = null;
-
-  for (const model of GEMINI_MODELS) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
-
-    try {
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 220,
-            responseMimeType: 'application/json',
-          },
-        }),
-      });
-
-      if (!resp.ok) {
-        const errText = await resp.text().catch(() => '');
-        lastErr = new Error(`Gemini ${model} HTTP ${resp.status}: ${errText.slice(0, 160)}`);
-        // Retry with fallback model on 404/429/5xx
-        if (resp.status === 404 || resp.status === 429 || resp.status >= 500) continue;
-        throw lastErr;
-      }
-
-      const data = await resp.json();
-      const rawText =
-        data?.candidates?.[0]?.content?.parts
-          ?.map((p) => p?.text || '')
-          .join('')
-          .trim() || '';
-
-      if (!rawText) {
-        lastErr = new Error(`Gemini ${model} returned empty content`);
-        continue;
-      }
-
-      const cleaned = rawText
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/```$/i, '')
-        .trim();
-
-      return JSON.parse(cleaned);
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-
-  throw lastErr || new Error('Gemini API call failed');
 }
 
 export default async function handler(req, res) {
@@ -144,7 +87,25 @@ export default async function handler(req, res) {
       userAnswer,
       mode,
     });
-    const parsed = await callGemini(apiKey, prompt);
+
+    const { rawText } = await callGeminiGenerate({
+      apiKey,
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 256,
+        responseMimeType: 'application/json',
+      },
+      disableThinking: true,
+    });
+
+    const cleaned = rawText
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    const parsed = JSON.parse(cleaned);
 
     if (mode === 'translate') {
       return res.status(200).json({
@@ -177,9 +138,10 @@ export default async function handler(req, res) {
       sentenceTranslation,
     });
   } catch (err) {
-    return res.status(502).json({
+    const status = err?.httpStatus === 429 ? 429 : 502;
+    return res.status(status).json({
       error: 'LLM grading failed.',
-      code: 'LLM_ERROR',
+      code: status === 429 ? 'RATE_LIMITED' : 'LLM_ERROR',
       detail: err?.message || String(err),
     });
   }

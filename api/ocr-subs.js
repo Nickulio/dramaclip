@@ -1,10 +1,7 @@
+import { callGeminiGenerate } from './_gemini.js';
+
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const HANZI_RE = /[\u3400-\u4DBF\u4E00-\u9FFF]/;
-
-const MODELS = [
-  { name: 'gemini-2.5-flash', supportsThinkingBudget: true },
-  { name: 'gemini-2.0-flash', supportsThinkingBudget: false },
-];
 
 function parseBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
@@ -85,7 +82,6 @@ function repairAndParseJson(rawText) {
   try {
     return JSON.parse(cleaned);
   } catch {
-    // If maxOutputTokens truncated the JSON array mid-entry, salvage all complete objects
     const items = [];
     const objRe = /\{\s*"s"\s*:\s*([^,}]+)\s*,\s*"d"\s*:\s*([^,}]+)\s*,\s*"t"\s*:\s*"((?:\\.|[^"\\])*)"\s*\}/g;
     let m;
@@ -120,7 +116,6 @@ function normalizeChunkLines(rawLines, chunkStart, chunkEnd) {
 
   if (raw.length === 0) return [];
 
-  // Detect whether Gemini returned absolute timestamps (already >= chunkStart) vs clip-relative (0..chunkDur)
   const chunkDur = Math.max(10, chunkEnd - chunkStart);
   let treatAsAbsolute = false;
   if (chunkStart >= 30) {
@@ -146,7 +141,6 @@ function normalizeChunkLines(rawLines, chunkStart, chunkEnd) {
     .filter((x) => x.start <= chunkEnd + 8)
     .sort((a, b) => a.start - b.start);
 
-  // Deduplicate identical consecutive lines
   const deduped = [];
   for (const line of shifted) {
     const prev = deduped[deduped.length - 1];
@@ -159,91 +153,6 @@ function normalizeChunkLines(rawLines, chunkStart, chunkEnd) {
   }
 
   return deduped;
-}
-
-async function callGeminiVideoOcr({ apiKey, videoId, startSeconds, endSeconds, fps }) {
-  const chunkDuration = Math.max(10, endSeconds - startSeconds);
-  const prompt = buildOcrPrompt(chunkDuration);
-  const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`;
-
-  let lastStatus = 502;
-  let lastErr = null;
-
-  for (const model of MODELS) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model.name}:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
-
-    const generationConfig = {
-      temperature: 0.1,
-      maxOutputTokens: 4096,
-      responseMimeType: 'application/json',
-    };
-    if (model.supportsThinkingBudget) {
-      generationConfig.thinkingConfig = { thinkingBudget: 0 };
-    }
-
-    try {
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  fileData: {
-                    fileUri: youtubeUrl,
-                  },
-                  videoMetadata: {
-                    startOffset: `${Math.floor(startSeconds)}s`,
-                    endOffset: `${Math.ceil(endSeconds)}s`,
-                    fps,
-                  },
-                },
-                {
-                  text: prompt,
-                },
-              ],
-            },
-          ],
-          generationConfig,
-        }),
-      });
-
-      if (!resp.ok) {
-        lastStatus = resp.status;
-        const errText = await resp.text().catch(() => '');
-        lastErr = new Error(`${model.name} HTTP ${resp.status}: ${errText.slice(0, 220)}`);
-        if (resp.status === 404 || resp.status === 429 || resp.status >= 500) {
-          continue;
-        }
-        throw lastErr;
-      }
-
-      const data = await resp.json();
-      const rawText =
-        data?.candidates?.[0]?.content?.parts
-          ?.map((p) => p?.text || '')
-          .join('')
-          .trim() || '';
-
-      if (!rawText) {
-        lastErr = new Error(`${model.name} returned empty output`);
-        continue;
-      }
-
-      const parsed = repairAndParseJson(rawText);
-      const lines = normalizeChunkLines(parsed?.lines, startSeconds, endSeconds);
-      return { lines, model: model.name };
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-
-  const err = lastErr || new Error('Gemini video OCR failed');
-  err.httpStatus = lastStatus;
-  throw err;
 }
 
 export default async function handler(req, res) {
@@ -263,7 +172,6 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Invalid YouTube video ID.', code: 'INVALID_VIDEO_ID' });
   }
 
-  // Lightweight metadata lookup when client needs video duration before chunking
   if (body.mode === 'meta') {
     const meta = await fetchVideoDuration(videoId);
     return res.status(200).json({
@@ -286,18 +194,43 @@ export default async function handler(req, res) {
   const requestedEnd = Number(body.endSeconds);
   const endSeconds =
     Number.isFinite(requestedEnd) && requestedEnd > startSeconds
-      ? Math.min(startSeconds + 360, requestedEnd) // Cap chunk at 6 minutes max for reliability
+      ? Math.min(startSeconds + 360, requestedEnd)
       : startSeconds + 300;
   const fps = Math.min(1, Math.max(0.25, Number(body.fps) || 0.5));
+  const chunkDuration = Math.max(10, endSeconds - startSeconds);
 
   try {
-    const { lines, model } = await callGeminiVideoOcr({
+    const { rawText, model } = await callGeminiGenerate({
       apiKey,
-      videoId,
-      startSeconds,
-      endSeconds,
-      fps,
+      contents: [
+        {
+          parts: [
+            {
+              fileData: {
+                fileUri: `https://www.youtube.com/watch?v=${videoId}`,
+              },
+              videoMetadata: {
+                startOffset: `${Math.floor(startSeconds)}s`,
+                endOffset: `${Math.ceil(endSeconds)}s`,
+                fps,
+              },
+            },
+            {
+              text: buildOcrPrompt(chunkDuration),
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 4096,
+        responseMimeType: 'application/json',
+      },
+      disableThinking: true,
     });
+
+    const parsed = repairAndParseJson(rawText);
+    const lines = normalizeChunkLines(parsed?.lines, startSeconds, endSeconds);
 
     return res.status(200).json({
       videoId,
@@ -307,12 +240,12 @@ export default async function handler(req, res) {
       lines,
     });
   } catch (err) {
-    const status = err?.httpStatus === 429 ? 429 : 502;
+    const status = err?.httpStatus === 429 ? 429 : err?.httpStatus === 400 || err?.httpStatus === 403 ? err.httpStatus : 502;
     return res.status(status).json({
       error:
         status === 429
           ? 'Gemini free-tier rate limit reached momentarily. Waiting before retrying…'
-          : 'Gemini could not read subtitles for this segment. Make sure the YouTube video is public and GEMINI_API_KEY is valid.',
+          : `Gemini could not read subtitles for this segment: ${String(err?.message || '').slice(0, 220)}`,
       code: status === 429 ? 'RATE_LIMITED' : 'OCR_FAILED',
       detail: err?.message || String(err),
     });
