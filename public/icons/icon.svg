@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#F5F1E8" />
+  <rect x="64" y="64" width="384" height="384" fill="#FBF8F2" stroke="#B23A2B" stroke-width="6" />
+  <line x1="256" y1="64" x2="256" y2="448" stroke="#B23A2B" stroke-opacity="0.45" stroke-width="3" stroke-dasharray="12 12" />
+  <line x1="64" y1="256" x2="448" y2="256" stroke="#B23A2B" stroke-opacity="0.45" stroke-width="3" stroke-dasharray="12 12" />
+  <text x="256" y="330" text-anchor="middle" font-family="'Noto Serif SC', 'Songti SC', serif" font-size="240" font-weight="500" fill="#1C1A17">剧</text>
+</svg>

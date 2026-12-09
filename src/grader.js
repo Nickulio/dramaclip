@@ -1,0 +1,247 @@
+/**
+ * Local fuzzy answer grader against CC-CEDICT English glosses.
+ * Used in Milestone 2 and as the automatic offline/error fallback for Milestone 3's /api/grade LLM grader.
+ * Returns { verdict: 'correct' | 'close' | 'incorrect', feedback: string, source: 'fuzzy' }.
+ */
+
+const STOPWORDS = new Set([
+  'a', 'an', 'the', 'to', 'of', 'in', 'on', 'at', 'for', 'with', 'by', 'from',
+  'as', 'be', 'is', 'are', 'was', 'were', 'been', 'being', 'it', 'its', 'this',
+  'that', 'one', 'ones', "one's", 'sth', 'sb', 'someone', 'something', 'very',
+  'really', 'or', 'and', 'about', 'into', 'out', 'up', 'down', 'make', 'do',
+]);
+
+function normalizeText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ') // Strip parenthetical notes like (fig.), (idiom), (coll.)
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/-/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stemToken(tok) {
+  if (tok.length <= 3) return tok;
+  if (tok.endsWith('ies') && tok.length > 4) return tok.slice(0, -3) + 'y';
+  if (tok.endsWith('ing') && tok.length > 5) return tok.slice(0, -3);
+  if (tok.endsWith('ed') && tok.length > 4) return tok.slice(0, -2);
+  if (tok.endsWith('es') && tok.length > 4) return tok.slice(0, -2);
+  if (tok.endsWith('s') && !tok.endsWith('ss') && tok.length > 3) return tok.slice(0, -1);
+  return tok;
+}
+
+function contentTokens(str) {
+  const norm = normalizeText(str);
+  if (!norm) return [];
+  return norm
+    .split(' ')
+    .filter((w) => w.length > 0 && !STOPWORDS.has(w))
+    .map(stemToken);
+}
+
+function levenshtein(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => i);
+  for (let j = 1; j <= b.length; j++) {
+    let prev = dp[0];
+    dp[0] = j;
+    for (let i = 1; i <= a.length; i++) {
+      const temp = dp[i];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i] = Math.min(dp[i] + 1, dp[i - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[a.length];
+}
+
+function tokenMatches(uTok, gTok) {
+  if (uTok === gTok) return true;
+  if (uTok.length >= 4 && gTok.length >= 4) {
+    if (uTok.startsWith(gTok) || gTok.startsWith(uTok)) return true;
+    const dist = levenshtein(uTok, gTok);
+    if (dist <= 1) return true;
+    if (uTok.length >= 6 && gTok.length >= 6 && dist <= 2) return true;
+  }
+  return false;
+}
+
+export function gradeAnswerFuzzy({ userAnswer, meaning }) {
+  const rawUser = String(userAnswer || '').trim();
+  if (!rawUser) {
+    return {
+      verdict: 'incorrect',
+      feedback: 'No answer entered.',
+      source: 'fuzzy',
+    };
+  }
+
+  const userNorm = normalizeText(rawUser);
+  const userTokens = contentTokens(rawUser);
+
+  const glosses = String(meaning || '')
+    .split(/[;,]/)
+    .map((g) => g.trim())
+    .filter(Boolean);
+
+  if (glosses.length === 0) {
+    return {
+      verdict: 'close',
+      feedback: 'Compare your answer with the saved meaning below.',
+      source: 'fuzzy',
+    };
+  }
+
+  let bestScore = 0;
+
+  for (const gloss of glosses) {
+    const glossNorm = normalizeText(gloss);
+    if (!glossNorm) continue;
+
+    // Exact or clean substring match
+    if (userNorm === glossNorm || (userNorm.length >= 3 && glossNorm === `to ${userNorm}`)) {
+      return {
+        verdict: 'correct',
+        feedback: 'Spot on.',
+        source: 'fuzzy',
+      };
+    }
+
+    const glossTokens = contentTokens(gloss);
+    if (glossTokens.length === 0 || userTokens.length === 0) continue;
+
+    // Check overlap of content tokens
+    let matchedUser = 0;
+    for (const ut of userTokens) {
+      if (glossTokens.some((gt) => tokenMatches(ut, gt))) {
+        matchedUser += 1;
+      }
+    }
+
+    let matchedGloss = 0;
+    for (const gt of glossTokens) {
+      if (userTokens.some((ut) => tokenMatches(ut, gt))) {
+        matchedGloss += 1;
+      }
+    }
+
+    const precision = matchedUser / userTokens.length;
+    const recall = matchedGloss / glossTokens.length;
+    const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+
+    // If every gloss content word was covered, treat as full match
+    if (matchedGloss === glossTokens.length && precision >= 0.5) {
+      bestScore = Math.max(bestScore, 1.0);
+    } else if (matchedUser > 0 && glossTokens.length === 1) {
+      bestScore = Math.max(bestScore, 0.9);
+    } else {
+      bestScore = Math.max(bestScore, f1);
+    }
+  }
+
+  if (bestScore >= 0.72) {
+    return {
+      verdict: 'correct',
+      feedback: 'Right meaning.',
+      source: 'fuzzy',
+    };
+  }
+
+  if (bestScore >= 0.35) {
+    return {
+      verdict: 'close',
+      feedback: 'Close — check the full definition below.',
+      source: 'fuzzy',
+    };
+  }
+
+  return {
+    verdict: 'incorrect',
+    feedback: 'Not quite — review the meaning and sentence below.',
+    source: 'fuzzy',
+  };
+}
+
+/**
+ * Grade a learner's English answer via /api/grade (Gemini LLM), automatically falling back
+ * to local CC-CEDICT fuzzy matching if the API is unavailable, unconfigured, or times out.
+ */
+export async function gradeAnswer({ word, pinyin, meaning, sentence, userAnswer }) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 6500);
+
+  try {
+    const resp = await fetch('/api/grade', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        word,
+        pinyin,
+        meanings: meaning,
+        sentence,
+        userAnswer,
+        mode: 'grade',
+      }),
+    });
+
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+
+    const data = await resp.json();
+    let verdict = 'incorrect';
+    if (data?.correct === true) verdict = 'correct';
+    else if (data?.correct === 'close') verdict = 'close';
+
+    return {
+      verdict,
+      feedback: String(data?.feedback || '').trim() || 'Review the meaning below.',
+      sentenceTranslation: String(data?.sentenceTranslation || '').trim(),
+      source: 'llm',
+    };
+  } catch {
+    return {
+      ...gradeAnswerFuzzy({ userAnswer, meaning }),
+      sentenceTranslation: '',
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Fetch an English contextual translation for the subtitle sentence (used on "I don't know").
+ * Fails silently with empty string if /api/grade is unconfigured or offline.
+ */
+export async function fetchSentenceTranslation({ word, pinyin, meaning, sentence }) {
+  if (!sentence) return '';
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+  try {
+    const resp = await fetch('/api/grade', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        word,
+        pinyin,
+        meanings: meaning,
+        sentence,
+        mode: 'translate',
+      }),
+    });
+    if (!resp.ok) return '';
+    const data = await resp.json();
+    return String(data?.sentenceTranslation || '').trim();
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}

@@ -1,0 +1,74 @@
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Captions,
+  Check,
+  Download,
+  Eye,
+  FileText,
+  Layers,
+  List,
+  Mic,
+  Moon,
+  PenTool,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
+  Square,
+  Sun,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide';
+
+const ICONS = {
+  'arrow-left': ArrowLeft,
+  'arrow-right': ArrowRight,
+  'book-open': BookOpen,
+  captions: Captions,
+  check: Check,
+  download: Download,
+  eye: Eye,
+  'file-text': FileText,
+  layers: Layers,
+  list: List,
+  mic: Mic,
+  moon: Moon,
+  'pen-tool': PenTool,
+  pencil: Pencil,
+  play: Play,
+  plus: Plus,
+  'refresh-cw': RefreshCw,
+  'rotate-ccw': RotateCcw,
+  sliders: SlidersHorizontal,
+  square: Square,
+  sun: Sun,
+  trash: Trash2,
+  upload: Upload,
+  volume: Volume2,
+  x: X,
+};
+
+/**
+ * Render a Lucide SVG line icon with strict 1.5px stroke and no fill.
+ */
+export function icon(name, size = 18, extraClass = '') {
+  const nodes = ICONS[name];
+  if (!nodes) return '';
+  const inner = nodes
+    .map(([tag, attrs]) => {
+      const attrStr = Object.entries(attrs)
+        .map(([k, v]) => `${k}="${String(v)}"`)
+        .join(' ');
+      return `<${tag} ${attrStr} />`;
+    })
+    .join('');
+
+  const cls = extraClass ? `lucide-icon ${extraClass}` : 'lucide-icon';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="${cls}" aria-hidden="true">${inner}</svg>`;
+}

@@ -1,0 +1,256 @@
+import { deleteClip, preloadStrokeDataForChars, saveClip } from '../db.js';
+import { icon } from '../icons.js';
+import {
+  escapeHtml,
+  extractHanziChars,
+  formatTime,
+  parseTimeInput,
+} from '../utils.js';
+
+/**
+ * Open the Create / Edit Clip paper sheet.
+ * Every text field is a plain <input> or <textarea> without blocking key handlers
+ * so iPadOS Scribble works naturally with Apple Pencil. Hanzi uses lang="zh-CN".
+ */
+export function openClipModal({
+  videoId,
+  timestamp = 0,
+  clip = null,
+  onSaved,
+  onDeleted,
+  onClose,
+}) {
+  const isEdit = Boolean(clip);
+  const initialType = clip?.type === 'character' ? 'character' : 'phrase';
+  const initialTime = isEdit ? clip.timestamp : timestamp;
+
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-backdrop';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'clip-modal-title');
+
+  overlay.innerHTML = `
+    <div class="paper-sheet clip-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="clip-modal-title" class="modal-title">${isEdit ? 'Edit Clip' : 'Save Clip'}</h2>
+          <span class="modal-subtitle">Timestamp ${escapeHtml(formatTime(initialTime))}</span>
+        </div>
+        <button type="button" class="icon-btn" id="clip-modal-close" aria-label="Close">
+          ${icon('x', 18)}
+        </button>
+      </div>
+
+      <form id="clip-form" class="clip-form" novalidate>
+        <div class="form-row-split">
+          <div class="form-field">
+            <span class="field-label">Clip Type</span>
+            <div class="segmented" role="radiogroup" aria-label="Clip type">
+              <label class="segmented-option">
+                <input type="radio" name="type" value="character" ${initialType === 'character' ? 'checked' : ''} />
+                <span>Character <small>Handwriting</small></span>
+              </label>
+              <label class="segmented-option">
+                <input type="radio" name="type" value="phrase" ${initialType === 'phrase' ? 'checked' : ''} />
+                <span>Phrase <small>Meaning</small></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-field form-field-time">
+            <label class="field-label" for="clip-time-input">Timestamp</label>
+            <input
+              id="clip-time-input"
+              name="timestamp"
+              type="text"
+              class="text-input"
+              value="${escapeHtml(formatTime(initialTime))}"
+              placeholder="0:00"
+              inputmode="text"
+            />
+          </div>
+        </div>
+
+        <div class="form-row-split">
+          <div class="form-field">
+            <label class="field-label" for="clip-hanzi-input">Hanzi (汉字)</label>
+            <input
+              id="clip-hanzi-input"
+              name="hanzi"
+              type="text"
+              lang="zh-CN"
+              class="text-input input-hanzi"
+              value="${escapeHtml(clip?.hanzi || '')}"
+              placeholder="喜欢"
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
+            />
+          </div>
+
+          <div class="form-field">
+            <label class="field-label" for="clip-pinyin-input">Pinyin</label>
+            <input
+              id="clip-pinyin-input"
+              name="pinyin"
+              type="text"
+              class="text-input"
+              value="${escapeHtml(clip?.pinyin || '')}"
+              placeholder="xǐ huan"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label class="field-label" for="clip-meaning-input">Meaning</label>
+          <input
+            id="clip-meaning-input"
+            name="meaning"
+            type="text"
+            class="text-input"
+            value="${escapeHtml(clip?.meaning || '')}"
+            placeholder="to like; to be fond of"
+          />
+        </div>
+
+        <div class="form-field">
+          <label class="field-label" for="clip-note-input">Note (optional)</label>
+          <textarea
+            id="clip-note-input"
+            name="note"
+            rows="2"
+            class="text-input text-area"
+            placeholder="Context, tone hint, or memory note"
+          >${escapeHtml(clip?.note || '')}</textarea>
+        </div>
+
+        <p id="clip-form-error" class="form-error" role="alert" hidden></p>
+
+        <div class="modal-actions">
+          ${
+            isEdit
+              ? `<button type="button" id="clip-delete-btn" class="btn btn-danger-ghost">${icon('trash', 16)}<span>Delete</span></button>`
+              : '<span></span>'
+          }
+          <div class="modal-actions-right">
+            <button type="button" id="clip-cancel-btn" class="btn btn-ghost">Cancel</button>
+            <button type="submit" id="clip-save-btn" class="btn btn-primary">
+              ${isEdit ? 'Save Changes' : 'Save Clip'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  `;
+
+  document.body.classList.add('modal-open');
+  document.body.appendChild(overlay);
+
+  const form = overlay.querySelector('#clip-form');
+  const hanziInput = overlay.querySelector('#clip-hanzi-input');
+  const pinyinInput = overlay.querySelector('#clip-pinyin-input');
+  const meaningInput = overlay.querySelector('#clip-meaning-input');
+  const noteInput = overlay.querySelector('#clip-note-input');
+  const timeInput = overlay.querySelector('#clip-time-input');
+  const errorEl = overlay.querySelector('#clip-form-error');
+  const saveBtn = overlay.querySelector('#clip-save-btn');
+
+  function closeModal() {
+    document.body.classList.remove('modal-open');
+    overlay.remove();
+    onClose?.();
+  }
+
+  overlay.querySelector('#clip-modal-close').addEventListener('click', closeModal);
+  overlay.querySelector('#clip-cancel-btn').addEventListener('click', closeModal);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeModal();
+  });
+
+  const deleteBtn = overlay.querySelector('#clip-delete-btn');
+  if (deleteBtn && clip) {
+    deleteBtn.addEventListener('click', async () => {
+      const ok = window.confirm(`Delete clip "${clip.hanzi || clip.meaning}"?`);
+      if (!ok) return;
+      await deleteClip(clip.id);
+      document.body.classList.remove('modal-open');
+      overlay.remove();
+      onDeleted?.(clip.id);
+    });
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const type = form.querySelector('input[name="type"]:checked')?.value || 'phrase';
+    const hanzi = hanziInput.value.trim();
+    const pinyin = pinyinInput.value.trim();
+    const meaning = meaningInput.value.trim();
+    const note = noteInput.value.trim();
+    const parsedTime = parseTimeInput(timeInput.value);
+
+    if (!hanzi) {
+      errorEl.textContent = 'Please enter the Hanzi for this clip.';
+      errorEl.hidden = false;
+      hanziInput.focus();
+      return;
+    }
+
+    if (type === 'character' && extractHanziChars(hanzi).length === 0) {
+      errorEl.textContent = 'Character clips need at least one Chinese character (汉字) for handwriting practice.';
+      errorEl.hidden = false;
+      hanziInput.focus();
+      return;
+    }
+
+    if (!meaning && !pinyin) {
+      errorEl.textContent = 'Please add at least a meaning or pinyin.';
+      errorEl.hidden = false;
+      meaningInput.focus();
+      return;
+    }
+
+    errorEl.hidden = true;
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving…';
+
+    try {
+      const saved = await saveClip({
+        id: clip?.id,
+        videoId,
+        timestamp: parsedTime,
+        type,
+        hanzi,
+        pinyin,
+        meaning,
+        note,
+      });
+
+      if (saved.type === 'character') {
+        const chars = extractHanziChars(saved.hanzi);
+        if (chars.length > 0) {
+          preloadStrokeDataForChars(chars).catch(() => {});
+        }
+      }
+
+      document.body.classList.remove('modal-open');
+      overlay.remove();
+      onSaved?.(saved);
+    } catch (err) {
+      errorEl.textContent = err?.message || 'Failed to save clip.';
+      errorEl.hidden = false;
+      saveBtn.disabled = false;
+      saveBtn.textContent = isEdit ? 'Save Changes' : 'Save Clip';
+    }
+  });
+
+  if (!isEdit && window.matchMedia('(pointer: fine)').matches) {
+    hanziInput.focus();
+  }
+
+  return { close: closeModal };
+}
