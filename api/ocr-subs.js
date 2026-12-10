@@ -42,7 +42,12 @@ async function fetchVideoDuration(videoId) {
   }
 }
 
-function buildOcrPrompt(chunkDurationSeconds) {
+function buildOcrPrompt(chunkStartSeconds, chunkEndSeconds) {
+  const fmt = (sec) => {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
   return [
     'You are reading burned-in Chinese subtitles directly from a Chinese drama/show video clip.',
     '',
@@ -50,12 +55,12 @@ function buildOcrPrompt(chunkDurationSeconds) {
     '1. Read the on-screen burned-in Chinese dialogue subtitles verbatim in Simplified Chinese (简体中文). Prioritize the exact characters shown on screen over audio guesses so homophones and character names are 100% accurate.',
     '2. Use the audio to verify exact start times and catch brief spoken lines if subtitles flash quickly.',
     '3. Ignore opening/ending credits, watermarks, channel logos, episode title banners, and English-only text.',
-    `4. Give timestamps in SECONDS relative to the start of THIS clip (from 0 to ${Math.round(chunkDurationSeconds)}).`,
+    `4. Give each start time "s" as a "MM:SS" string (e.g. "${fmt(chunkStartSeconds + 12)}") matching the video timestamp (this segment covers ${fmt(chunkStartSeconds)} to ${fmt(chunkEndSeconds)}).`,
     '5. Merge duplicate consecutive frames showing the exact same subtitle line into a single entry covering its full duration.',
     '',
-    'Return ONLY a valid JSON object with this exact compact schema:',
-    '{"lines":[{"s":12.5,"d":2.8,"t":"你不要误会，我真的没有别的意思。"}]}',
-    'Where "s" = start time in seconds (number), "d" = duration in seconds (number), "t" = Simplified Chinese subtitle text.',
+    'Return ONLY a valid JSON object matching the schema:',
+    '{"lines":[{"s":"05:13","d":2.4,"t":"等了两个月才来一个大包款"}]}',
+    'Where "s" = start time string ("MM:SS" or "HH:MM:SS"), "d" = duration in seconds (number), "t" = Simplified Chinese subtitle text.',
     'If there is no spoken dialogue or Chinese subtitle in this segment (e.g. intro music only), return {"lines":[]}.',
   ].join('\n');
 }
@@ -225,7 +230,7 @@ export default async function handler(req, res) {
               },
             },
             {
-              text: buildOcrPrompt(chunkDuration),
+              text: buildOcrPrompt(startSeconds, endSeconds),
             },
           ],
         },
@@ -242,7 +247,7 @@ export default async function handler(req, res) {
               items: {
                 type: 'OBJECT',
                 properties: {
-                  s: { type: 'NUMBER' },
+                  s: { type: 'STRING' },
                   d: { type: 'NUMBER' },
                   t: { type: 'STRING' },
                 },
