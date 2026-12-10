@@ -20,31 +20,30 @@ const CONTROLS_FADE_MS = 3000;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
 
 /**
- * Detect intro windows (opening theme song / credits gaps) from episode transcript lines.
- * Returns [{ start, end }] windows inside the first 8 minutes where Skip Intro should jump to `end`.
+ * Detect at most ONE opening intro window (theme song / credits gap) from episode transcript lines.
+ * Strictly bounded to the opening minutes so Skip Intro never lingers mid-episode.
  */
 function detectIntroWindows(lines) {
   if (!Array.isArray(lines) || lines.length === 0) return [];
-  const windows = [];
 
-  // Case 1: Intro starts at 0:00 and first dialogue line begins at >= 30s
+  // Case 1: Intro starts at 0:00 and first dialogue begins between 0:45 and 4:00
   const firstStart = Number(lines[0]?.start) || 0;
-  if (firstStart >= 30 && firstStart <= 360) {
-    windows.push({ start: 0, end: Math.max(0, firstStart - 0.5) });
+  if (firstStart >= 45 && firstStart <= 240) {
+    return [{ start: 0, end: Math.max(0, firstStart - 0.5) }];
   }
 
-  // Case 2: Cold open followed by an opening theme song gap (>= 40s silence) in the first 8 minutes
+  // Case 2: Cold open followed by a single opening theme song gap (>= 55s silence) starting before 3:30
   for (let i = 0; i < lines.length - 1; i++) {
     const curEnd = (Number(lines[i].start) || 0) + Math.max(1, Number(lines[i].dur) || 2.5);
     const nextStart = Number(lines[i + 1].start) || 0;
-    if (curEnd > 480) break;
+    if (curEnd > 210) break;
     const gap = nextStart - curEnd;
-    if (gap >= 40 && gap <= 240) {
-      windows.push({ start: curEnd, end: Math.max(curEnd, nextStart - 0.5) });
+    if (gap >= 55 && gap <= 210 && nextStart <= 340) {
+      return [{ start: curEnd, end: Math.max(curEnd, nextStart - 0.5) }];
     }
   }
 
-  return windows;
+  return [];
 }
 
 export function renderPlayerView(container, { videoId, initialTime = null, onBack, onAnalyze }) {
@@ -369,8 +368,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function getSkipIntroTarget(timeSec) {
     if (activeModal || drawerOpen) return null;
+    // Hard cap: never show Skip Intro past 5:30 under any circumstance
+    if (!Number.isFinite(timeSec) || timeSec < 0 || timeSec >= 330) return null;
 
-    // 1. Check detected intro windows from transcript (opening song at 0:00 or post-cold-open gap)
+    // 1. Check detected intro window from transcript (at most one opening credits window)
     for (const win of introWindows) {
       if (timeSec >= win.start - 1 && timeSec < win.end - 3) {
         return {
@@ -381,8 +382,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       }
     }
 
-    // 2. Fallback during the first 3:30 if user hasn't dismissed it yet
-    if (!manualSkipDismissed && timeSec >= 0 && timeSec < 210) {
+    // 2. Fallback ONLY during the first 1:45 if no intro window matched and user hasn't dismissed it
+    if (!manualSkipDismissed && introWindows.length === 0 && timeSec < 105) {
       const target = Math.floor(timeSec + DEFAULT_INTRO_SKIP_SECONDS);
       return {
         targetTime: target,
@@ -897,25 +898,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     try {
       ytController = await createYouTubeController('yt-player-mount', videoId, {
-        onReady: async () => {
-          if (destroyed) return;
-          const ytTitle = ytController?.getVideoTitle();
-          if (ytTitle && ytTitle !== video.title) {
-            video = await saveVideo({ ...video, title: ytTitle });
-            if (!destroyed) titleEl.textContent = video.title;
-          }
-          if (initialTime != null && Number.isFinite(initialTime) && initialTime >= 0) {
-            lastPolledTime = initialTime;
-            currentTimeDisplay = initialTime;
-            timeReadoutEl.textContent = formatTime(initialTime);
-            updateSubtitleDisplay(initialTime);
-            ytController?.seekTo(initialTime, true);
-            ytController?.play();
-          }
-          startPolling();
-        },
         onStateChange: (state) => {
           if (destroyed) return;
+          const t = ytController?.getCurrentTime?.() ?? currentTimeDisplay;
+          currentTimeDisplay = t;
+          timeReadoutEl.textContent = formatTime(t);
+          updateSubtitleDisplay(t);
+          updateSkipIntroButton(t);
           if (state === YT_STATE.PLAYING) {
             scheduleControlsFade();
           } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
@@ -932,6 +921,29 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           `;
         },
       });
+      if (destroyed) return;
+
+      const ytTitle = ytController?.getVideoTitle();
+      if (ytTitle && ytTitle !== video.title) {
+        video = await saveVideo({ ...video, title: ytTitle });
+        if (!destroyed) titleEl.textContent = video.title;
+      }
+
+      if (initialTime != null && Number.isFinite(initialTime) && initialTime >= 0) {
+        lastPolledTime = initialTime;
+        currentTimeDisplay = initialTime;
+        timeReadoutEl.textContent = formatTime(initialTime);
+        updateSubtitleDisplay(initialTime);
+        updateSkipIntroButton(initialTime);
+        ytController.seekTo(initialTime, true);
+        ytController.play();
+      } else {
+        const cur = ytController.getCurrentTime();
+        currentTimeDisplay = cur;
+        updateSkipIntroButton(cur);
+      }
+
+      startPolling();
     } catch (err) {
       if (destroyed) return;
       ytFallbackEl.hidden = false;
