@@ -227,6 +227,8 @@ export default async function handler(req, res) {
         responseMimeType: 'application/json',
       },
       disableThinking: true,
+      perAttemptTimeoutMs: 28000,
+      maxTotalMs: 48000,
     });
 
     const parsed = repairAndParseJson(rawText);

@@ -93,10 +93,12 @@ export default async function handler(req, res) {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
         temperature: 0.2,
-        maxOutputTokens: 256,
+        maxOutputTokens: 300,
         responseMimeType: 'application/json',
       },
       disableThinking: true,
+      perAttemptTimeoutMs: 12000,
+      maxTotalMs: 22000,
     });
 
     const cleaned = rawText

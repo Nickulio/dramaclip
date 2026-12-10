@@ -6,12 +6,8 @@
  * model and live /v1beta/models discovery so model deprecations never break the app.
  */
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
-export const FALLBACK_GEMINI_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-flash-latest',
-  'gemini-2.5-flash-lite',
-];
+export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const FALLBACK_GEMINI_MODELS = ['gemini-3.8-flash'];
 
 let cachedDiscoveredModels = null;
 let cachedAt = 0;
@@ -95,8 +91,10 @@ export async function callGeminiGenerate({
   contents,
   generationConfig = {},
   disableThinking = false,
-  perAttemptTimeoutMs = 26000,
+  perAttemptTimeoutMs = 24000,
+  maxTotalMs = 48000,
 }) {
+  const startedAt = Date.now();
   const modelsToTry = getConfiguredModelList();
   let discoveredAppended = false;
   const errors = [];
@@ -104,6 +102,12 @@ export async function callGeminiGenerate({
   let lastStatus = 502;
 
   for (let i = 0; i < modelsToTry.length; i++) {
+    const remainingTotal = maxTotalMs - (Date.now() - startedAt);
+    if (remainingTotal <= 1500) {
+      errors.push('Total request deadline reached');
+      break;
+    }
+
     const model = modelsToTry[i];
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
@@ -114,20 +118,23 @@ export async function callGeminiGenerate({
       ? isGemini3
         ? [
             { ...generationConfig, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
-            { ...generationConfig, thinkingConfig: { thinkingBudget: 0 } },
             { ...generationConfig },
           ]
         : [
             { ...generationConfig, thinkingConfig: { thinkingBudget: 0 } },
-            { ...generationConfig, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
             { ...generationConfig },
           ]
       : [{ ...generationConfig }];
 
     for (let cfgIdx = 0; cfgIdx < attemptConfigs.length; cfgIdx++) {
+      const rem = maxTotalMs - (Date.now() - startedAt);
+      if (rem <= 1500) break;
+
       const cfg = attemptConfigs[cfgIdx];
+      const attemptTimeout = Math.min(perAttemptTimeoutMs, rem);
+      const attemptStart = Date.now();
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), perAttemptTimeoutMs);
+      const timer = setTimeout(() => controller.abort(), attemptTimeout);
 
       try {
         const resp = await fetch(endpoint, {
@@ -139,6 +146,10 @@ export async function callGeminiGenerate({
             generationConfig: cfg,
           }),
         });
+
+        console.log(
+          `[gemini] ${model} cfg#${cfgIdx} -> HTTP ${resp.status} (${Date.now() - attemptStart}ms)`
+        );
 
         if (!resp.ok) {
           lastStatus = resp.status;
