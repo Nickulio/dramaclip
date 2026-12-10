@@ -155,6 +155,14 @@ function normalizeChunkLines(rawLines, chunkStart, chunkEnd) {
   return deduped;
 }
 
+function extractLinesArray(parsed) {
+  if (Array.isArray(parsed)) return parsed;
+  if (Array.isArray(parsed?.lines)) return parsed.lines;
+  if (Array.isArray(parsed?.subtitles)) return parsed.subtitles;
+  if (Array.isArray(parsed?.captions)) return parsed.captions;
+  return [];
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed. Use POST.' });
@@ -208,6 +216,7 @@ export default async function handler(req, res) {
             {
               fileData: {
                 fileUri: `https://www.youtube.com/watch?v=${videoId}`,
+                mimeType: 'video/mp4',
               },
               videoMetadata: {
                 startOffset: `${Math.floor(startSeconds)}s`,
@@ -225,14 +234,33 @@ export default async function handler(req, res) {
         temperature: 0.1,
         maxOutputTokens: 4096,
         responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            lines: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  s: { type: 'NUMBER' },
+                  d: { type: 'NUMBER' },
+                  t: { type: 'STRING' },
+                },
+                required: ['s', 'd', 't'],
+              },
+            },
+          },
+          required: ['lines'],
+        },
       },
       disableThinking: true,
       perAttemptTimeoutMs: 28000,
       maxTotalMs: 48000,
     });
 
+    console.log(`[ocr-subs] ${videoId} ${startSeconds}-${endSeconds}s model=${model} rawLen=${rawText.length} sample=${rawText.slice(0, 220)}`);
     const parsed = repairAndParseJson(rawText);
-    const lines = normalizeChunkLines(parsed?.lines, startSeconds, endSeconds);
+    const lines = normalizeChunkLines(extractLinesArray(parsed), startSeconds, endSeconds);
 
     return res.status(200).json({
       videoId,
