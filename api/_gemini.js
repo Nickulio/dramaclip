@@ -6,8 +6,8 @@
  * model and live /v1beta/models discovery so model deprecations never break the app.
  */
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-export const FALLBACK_GEMINI_MODELS = ['gemini-3.8-flash'];
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const FALLBACK_GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash'];
 
 let cachedDiscoveredModels = null;
 let cachedAt = 0;
@@ -16,7 +16,7 @@ const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
 function scoreFlashModel(modelId) {
   const id = modelId.toLowerCase();
   if (!id.includes('gemini') || !id.includes('flash')) return -1;
-  if (/(image|tts|audio|live|embed|aqa|vision|computer-use|robotics|exp-0|2\.0-flash)/i.test(id)) {
+  if (/(image|tts|audio|live|embed|aqa|vision|computer-use|robotics|exp-0|2\.0-flash|2\.5-flash)/i.test(id)) {
     return -1;
   }
 
@@ -25,10 +25,9 @@ function scoreFlashModel(modelId) {
   if (verMatch) {
     score += parseFloat(verMatch[1]) * 20;
   }
-  if (id === DEFAULT_GEMINI_MODEL) score += 60;
-  if (id === 'gemini-2.5-flash') score += 40;
-  if (id === 'gemini-flash-latest') score += 30;
-  if (id.includes('lite')) score -= 12;
+  if (id === DEFAULT_GEMINI_MODEL) score += 80;
+  if (id === 'gemini-3.8-flash') score += 40;
+  if (id.includes('lite')) score += 10;
   if (id.includes('preview') || id.includes('exp')) score -= 8;
   if (/\d{2}-\d{2}/.test(id)) score -= 5;
   return score;

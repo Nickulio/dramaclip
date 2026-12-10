@@ -172,7 +172,7 @@ export function gradeAnswerFuzzy({ userAnswer, meaning }) {
  */
 export async function gradeAnswer({ word, pinyin, meaning, sentence, userAnswer }) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 6500);
+  const timeoutId = setTimeout(() => controller.abort(), 14000);
 
   try {
     const resp = await fetch('/api/grade', {
