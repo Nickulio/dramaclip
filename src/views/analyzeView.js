@@ -16,7 +16,7 @@ import { parseSrtOrVtt } from '../subtitles.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { escapeHtml, formatTime } from '../utils.js';
 
-const OCR_CHUNK_SECONDS = 300; // 5-minute chunks stay well within Gemini TPM & Vercel 60s maxDuration
+const OCR_CHUNK_SECONDS = 180; // 3-minute chunks finish quickly within Vercel's 60s limit
 
 function highlightWordInSentence(sentence, word) {
   if (!sentence) return '';
@@ -153,7 +153,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           </div>
 
           <p class="ocr-hint muted-small">
-            Gemini reads the on-screen Chinese subtitles directly from the video in 5-minute chunks and caches them on your device so each episode is only read once.
+            Gemini reads the on-screen Chinese subtitles directly from the video in 3-minute chunks and caches them on your device so each episode is only read once.
           </p>
 
           <div id="paste-subtitles-box" class="paste-box" hidden>
@@ -433,7 +433,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     ocrSampleList.innerHTML = '';
 
     showOnly('ocr');
-    updateOcrProgressUI(2, 'Checking video length…', 'Looking up video duration so we can read in 5-minute chunks…');
+    updateOcrProgressUI(2, 'Checking video length…', 'Looking up video duration so we can read in 3-minute chunks…');
 
     try {
       // Determine video duration if not already known

@@ -24,15 +24,16 @@ function scoreFlashModel(modelId) {
   }
 
   let score = 100;
-  // Extract major.minor version if present (e.g. gemini-3.8-flash -> 3.8, gemini-2.5-flash -> 2.5)
+  // Prefer fast stable 2.5-flash / latest flash for low-latency OCR & grading alongside 3.x
   const verMatch = id.match(/gemini-(\d+(?:\.\d+)?)/);
   if (verMatch) {
     score += parseFloat(verMatch[1]) * 20;
   }
-  if (id === 'gemini-flash-latest') score += 55;
-  if (id.includes('lite')) score -= 18;
+  if (id === 'gemini-2.5-flash') score += 45;
+  if (id === 'gemini-flash-latest') score += 35;
+  if (id.includes('lite')) score -= 12;
   if (id.includes('preview') || id.includes('exp')) score -= 8;
-  if (/\d{2}-\d{2}/.test(id)) score -= 5; // dated snapshots slightly below canonical alias
+  if (/\d{2}-\d{2}/.test(id)) score -= 5;
   return score;
 }
 
@@ -84,6 +85,7 @@ export async function callGeminiGenerate({
   contents,
   generationConfig = {},
   disableThinking = false,
+  perAttemptTimeoutMs = 26000,
 }) {
   const models = await resolveFlashModels(apiKey);
   const errors = [];
@@ -95,19 +97,30 @@ export async function callGeminiGenerate({
       model
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
+    const isGemini3 = /gemini-3/i.test(model);
     const attemptConfigs = disableThinking
-      ? [
-          { ...generationConfig, thinkingConfig: { thinkingBudget: 0 } },
-          { ...generationConfig },
-        ]
+      ? isGemini3
+        ? [
+            { ...generationConfig, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
+            { ...generationConfig, thinkingConfig: { thinkingBudget: 0 } },
+            { ...generationConfig },
+          ]
+        : [
+            { ...generationConfig, thinkingConfig: { thinkingBudget: 0 } },
+            { ...generationConfig, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
+            { ...generationConfig },
+          ]
       : [{ ...generationConfig }];
 
     for (let cfgIdx = 0; cfgIdx < attemptConfigs.length; cfgIdx++) {
       const cfg = attemptConfigs[cfgIdx];
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), perAttemptTimeoutMs);
       try {
         const resp = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             contents,
             generationConfig: cfg,
@@ -125,11 +138,10 @@ export async function callGeminiGenerate({
             // Keep raw slice
           }
 
-          // If thinkingConfig isn't supported on this model, immediately retry same model without it
+          // If thinkingConfig variant isn't supported on this model, try next config on same model
           if (
             resp.status === 400 &&
-            cfgIdx === 0 &&
-            attemptConfigs.length > 1 &&
+            cfgIdx + 1 < attemptConfigs.length &&
             /thinking/i.test(brief)
           ) {
             continue;
@@ -138,12 +150,10 @@ export async function callGeminiGenerate({
           if (resp.status === 429) sawRateLimit = true;
           errors.push(`${model} (HTTP ${resp.status}): ${brief}`);
 
-          // Break out of config retries and try next model on 404/429/5xx
           if (resp.status === 404 || resp.status === 429 || resp.status >= 500) {
             break;
           }
 
-          // For hard 400/401/403 (bad key or bad request payload), stop immediately
           const hardErr = new Error(errors.join(' | '));
           hardErr.httpStatus = resp.status;
           throw hardErr;
@@ -164,11 +174,17 @@ export async function callGeminiGenerate({
 
         return { rawText, model };
       } catch (err) {
+        if (err?.name === 'AbortError') {
+          errors.push(`${model}: timed out after ${Math.round(perAttemptTimeoutMs / 1000)}s`);
+          break;
+        }
         if (err?.httpStatus && err.httpStatus < 500 && err.httpStatus !== 404 && err.httpStatus !== 429) {
           throw err;
         }
         errors.push(`${model}: ${err?.message || String(err)}`);
         break;
+      } finally {
+        clearTimeout(timer);
       }
     }
   }
