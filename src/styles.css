@@ -1885,6 +1885,35 @@ button {
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
 }
 
+.skip-intro-btn {
+  position: absolute;
+  right: max(20px, env(safe-area-inset-right, 20px));
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  z-index: 29;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-ink);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-size: 0.94rem;
+  font-weight: 600;
+  transition: bottom var(--motion), background-color var(--motion), opacity var(--motion);
+  touch-action: manipulation;
+  animation: overlayFade 150ms ease-out;
+}
+
+.skip-intro-btn:hover {
+  background: var(--bg-tint);
+}
+
+.immersive-shell.controls-hidden .skip-intro-btn {
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
 .subtitle-line {
   pointer-events: auto;
   max-width: 900px;

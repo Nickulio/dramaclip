@@ -17,11 +17,42 @@ import { createYouTubeController, YT_STATE } from '../youtube.js';
 
 const POLL_INTERVAL_MS = 250;
 const CONTROLS_FADE_MS = 3000;
+const DEFAULT_INTRO_SKIP_SECONDS = 90;
+
+/**
+ * Detect intro windows (opening theme song / credits gaps) from episode transcript lines.
+ * Returns [{ start, end }] windows inside the first 8 minutes where Skip Intro should jump to `end`.
+ */
+function detectIntroWindows(lines) {
+  if (!Array.isArray(lines) || lines.length === 0) return [];
+  const windows = [];
+
+  // Case 1: Intro starts at 0:00 and first dialogue line begins at >= 30s
+  const firstStart = Number(lines[0]?.start) || 0;
+  if (firstStart >= 30 && firstStart <= 360) {
+    windows.push({ start: 0, end: Math.max(0, firstStart - 0.5) });
+  }
+
+  // Case 2: Cold open followed by an opening theme song gap (>= 40s silence) in the first 8 minutes
+  for (let i = 0; i < lines.length - 1; i++) {
+    const curEnd = (Number(lines[i].start) || 0) + Math.max(1, Number(lines[i].dur) || 2.5);
+    const nextStart = Number(lines[i + 1].start) || 0;
+    if (curEnd > 480) break;
+    const gap = nextStart - curEnd;
+    if (gap >= 40 && gap <= 240) {
+      windows.push({ start: curEnd, end: Math.max(curEnd, nextStart - 0.5) });
+    }
+  }
+
+  return windows;
+}
 
 export function renderPlayerView(container, { videoId, initialTime = null, onBack, onAnalyze }) {
   let video = null;
   let clips = [];
   let transcriptLines = [];
+  let introWindows = [];
+  let manualSkipDismissed = false;
   let ytController = null;
   let quizMode = true;
   let subtitlesEnabled = true;
@@ -114,6 +145,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         <button type="button" id="subtitle-line-btn" class="subtitle-line" lang="zh-CN"></button>
       </div>
 
+      <!-- Flat ink-on-paper Skip Intro button (stays accessible during intro even when controls fade) -->
+      <button
+        type="button"
+        id="skip-intro-btn"
+        class="skip-intro-btn"
+        hidden
+      >
+        <span id="skip-intro-label">Skip Intro</span>
+        ${icon('skip-forward', 16)}
+      </button>
+
       <!-- Subtle tap-to-reveal corner button visible only while controls are faded -->
       <button
         type="button"
@@ -182,6 +224,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const tapRevealCornerBtn = container.querySelector('#tap-reveal-corner');
   const subtitleOverlayEl = container.querySelector('#subtitle-overlay');
   const subtitleLineBtn = container.querySelector('#subtitle-line-btn');
+  const skipIntroBtn = container.querySelector('#skip-intro-btn');
+  const skipIntroLabel = container.querySelector('#skip-intro-label');
   const timeReadoutEl = container.querySelector('#current-time-readout');
   const nextStopReadoutEl = container.querySelector('#next-stop-readout');
   const quickManualClipBtn = container.querySelector('#quick-manual-clip-btn');
@@ -250,6 +294,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     } else {
       scheduleControlsFade();
     }
+    updateSkipIntroButton(currentTimeDisplay);
   }
 
   openDrawerBtn.addEventListener('click', () => setDrawerOpen(true));
@@ -303,6 +348,45 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       lastSubtitleText = line.text;
       subtitleLineBtn.textContent = line.text;
     }
+  }
+
+  function getSkipIntroTarget(timeSec) {
+    if (activeModal || drawerOpen) return null;
+
+    // 1. Check detected intro windows from transcript (opening song at 0:00 or post-cold-open gap)
+    for (const win of introWindows) {
+      if (timeSec >= win.start - 1 && timeSec < win.end - 3) {
+        return {
+          targetTime: win.end,
+          label: `Skip Intro (${formatTime(win.end)})`,
+          isDetected: true,
+        };
+      }
+    }
+
+    // 2. Fallback during the first 3:30 if user hasn't dismissed it yet
+    if (!manualSkipDismissed && timeSec >= 0 && timeSec < 210) {
+      const target = Math.floor(timeSec + DEFAULT_INTRO_SKIP_SECONDS);
+      return {
+        targetTime: target,
+        label: 'Skip Intro (+1:30)',
+        isDetected: false,
+      };
+    }
+
+    return null;
+  }
+
+  function updateSkipIntroButton(timeSec) {
+    const info = getSkipIntroTarget(timeSec);
+    if (!info) {
+      skipIntroBtn.hidden = true;
+      return;
+    }
+    skipIntroBtn.hidden = false;
+    skipIntroBtn.dataset.targetTime = String(info.targetTime);
+    skipIntroBtn.dataset.isDetected = info.isDetected ? '1' : '0';
+    skipIntroLabel.textContent = info.label;
   }
 
   function updateNextStopReadout(timeSec) {
@@ -508,6 +592,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         activeModal = null;
         activeReplay = null;
         updateSubtitleDisplay(currentTimeDisplay);
+        updateSkipIntroButton(currentTimeDisplay);
         updateNextStopReadout(currentTimeDisplay);
         if (shouldResume && resumeAfter) {
           ytController?.play();
@@ -515,6 +600,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         }
       },
     });
+    updateSkipIntroButton(currentTimeDisplay);
   }
 
   function openManualClipDialog() {
@@ -562,6 +648,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     }
 
     updateSubtitleDisplay(nowTime);
+    updateSkipIntroButton(nowTime);
     updateNextStopReadout(nowTime);
 
     // Reset triggered stops if user sought back past them
@@ -628,6 +715,33 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   quickManualClipBtn.addEventListener('click', openManualClipDialog);
   drawerManualClipBtn.addEventListener('click', openManualClipDialog);
+
+  skipIntroBtn.addEventListener('click', () => {
+    const targetTime = Number(skipIntroBtn.dataset.targetTime);
+    if (!Number.isFinite(targetTime)) return;
+    if (skipIntroBtn.dataset.isDetected !== '1') {
+      manualSkipDismissed = true;
+    }
+
+    // Mark stops before targetTime as already passed so skipping the intro never pops old quizzes
+    for (const c of clips) {
+      if (c.timestamp <= targetTime) {
+        triggeredClipIds.add(c.id);
+      } else {
+        triggeredClipIds.delete(c.id);
+      }
+    }
+
+    lastPolledTime = targetTime;
+    currentTimeDisplay = targetTime;
+    timeReadoutEl.textContent = formatTime(targetTime);
+    updateSubtitleDisplay(targetTime);
+    updateSkipIntroButton(targetTime);
+    updateNextStopReadout(targetTime);
+    ytController?.seekTo(targetTime, true);
+    ytController?.play();
+    scheduleControlsFade();
+  });
 
   clipsListEl.addEventListener('click', async (e) => {
     const actionEl = e.target.closest('[data-action]');
@@ -707,9 +821,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     quizMode = savedQuizMode !== false;
     subtitlesEnabled = savedSubs !== false;
     transcriptLines = cachedTr?.lines || [];
+    introWindows = detectIntroWindows(transcriptLines);
 
     updateQuizToggleUI();
     updateSubtitlesToggleUI();
+    updateSkipIntroButton(initialTime != null ? initialTime : 0);
 
     video = savedVideo || {
       id: videoId,
