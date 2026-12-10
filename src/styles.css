@@ -1900,27 +1900,35 @@ button {
 
 .skip-intro-btn {
   position: absolute;
-  right: max(20px, env(safe-area-inset-right, 20px));
+  right: max(22px, env(safe-area-inset-right, 22px));
   bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   z-index: 29;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 48px;
-  padding: 0 18px;
+  min-height: 44px;
+  padding: 0 16px;
   border-radius: var(--radius);
-  border: 1px solid var(--border-ink);
-  background: var(--bg-surface);
-  color: var(--ink);
-  font-size: 0.94rem;
-  font-weight: 600;
-  transition: bottom var(--motion), background-color var(--motion), opacity var(--motion);
+  border: 1px solid rgba(237, 231, 218, 0.28);
+  background: rgba(26, 25, 23, 0.84);
+  color: #EDE7DA;
+  font-size: 0.88rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  transition: bottom var(--motion), background-color var(--motion), border-color var(--motion), opacity var(--motion);
   touch-action: manipulation;
   animation: overlayFade 150ms ease-out;
 }
 
 .skip-intro-btn:hover {
-  background: var(--bg-tint);
+  background: rgba(26, 25, 23, 0.96);
+  border-color: rgba(237, 231, 218, 0.55);
+}
+
+.skip-intro-meta {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: #A39C91;
 }
 
 .immersive-shell.controls-hidden .skip-intro-btn {

@@ -145,15 +145,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         <button type="button" id="subtitle-line-btn" class="subtitle-line" lang="zh-CN"></button>
       </div>
 
-      <!-- Flat ink-on-paper Skip Intro button (stays accessible during intro even when controls fade) -->
+      <!-- Quiet flat cinema-ink Skip Intro button (stays accessible during intro even when controls fade) -->
       <button
         type="button"
         id="skip-intro-btn"
         class="skip-intro-btn"
         hidden
       >
-        <span id="skip-intro-label">Skip Intro</span>
-        ${icon('skip-forward', 16)}
+        <span>Skip Intro</span>
+        <span id="skip-intro-meta" class="skip-intro-meta"></span>
+        ${icon('skip-forward', 15)}
       </button>
 
       <!-- Subtle tap-to-reveal corner button visible only while controls are faded -->
@@ -235,7 +236,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const subtitleOverlayEl = container.querySelector('#subtitle-overlay');
   const subtitleLineBtn = container.querySelector('#subtitle-line-btn');
   const skipIntroBtn = container.querySelector('#skip-intro-btn');
-  const skipIntroLabel = container.querySelector('#skip-intro-label');
+  const skipIntroMeta = container.querySelector('#skip-intro-meta');
   const seekBack10Btn = container.querySelector('#seek-back-10-btn');
   const seekFwd10Btn = container.querySelector('#seek-fwd-10-btn');
   const timeReadoutEl = container.querySelector('#current-time-readout');
@@ -374,7 +375,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       if (timeSec >= win.start - 1 && timeSec < win.end - 3) {
         return {
           targetTime: win.end,
-          label: `Skip Intro (${formatTime(win.end)})`,
+          meta: formatTime(win.end),
           isDetected: true,
         };
       }
@@ -385,7 +386,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       const target = Math.floor(timeSec + DEFAULT_INTRO_SKIP_SECONDS);
       return {
         targetTime: target,
-        label: 'Skip Intro (+1:30)',
+        meta: '+1:30',
         isDetected: false,
       };
     }
@@ -402,7 +403,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     skipIntroBtn.hidden = false;
     skipIntroBtn.dataset.targetTime = String(info.targetTime);
     skipIntroBtn.dataset.isDetected = info.isDetected ? '1' : '0';
-    skipIntroLabel.textContent = info.label;
+    skipIntroMeta.textContent = info.meta;
   }
 
   function updateNextStopReadout(timeSec) {
