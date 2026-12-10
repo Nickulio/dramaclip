@@ -170,6 +170,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       <!-- Bottom playback & next-stop status bar (fades with top bar) -->
       <footer class="immersive-bottombar" id="immersive-bottombar">
         <div class="status-left">
+          <div class="seek-controls" role="group" aria-label="Seek 10 seconds">
+            <button type="button" id="seek-back-10-btn" class="btn btn-ghost btn-sm seek-step-btn" aria-label="Rewind 10 seconds" title="Back 10 seconds">
+              ${icon('rotate-ccw', 15)}
+              <span>10s</span>
+            </button>
+            <button type="button" id="seek-fwd-10-btn" class="btn btn-ghost btn-sm seek-step-btn" aria-label="Skip forward 10 seconds" title="Forward 10 seconds">
+              <span>10s</span>
+              ${icon('rotate-cw', 15)}
+            </button>
+          </div>
           <span class="time-readout" id="current-time-readout">0:00</span>
           <span class="status-hint" id="next-stop-readout">Loading episode…</span>
         </div>
@@ -226,6 +236,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const subtitleLineBtn = container.querySelector('#subtitle-line-btn');
   const skipIntroBtn = container.querySelector('#skip-intro-btn');
   const skipIntroLabel = container.querySelector('#skip-intro-label');
+  const seekBack10Btn = container.querySelector('#seek-back-10-btn');
+  const seekFwd10Btn = container.querySelector('#seek-fwd-10-btn');
   const timeReadoutEl = container.querySelector('#current-time-readout');
   const nextStopReadoutEl = container.querySelector('#next-stop-readout');
   const quickManualClipBtn = container.querySelector('#quick-manual-clip-btn');
@@ -719,6 +731,41 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   quickManualClipBtn.addEventListener('click', openManualClipDialog);
   drawerManualClipBtn.addEventListener('click', openManualClipDialog);
+
+  function seekByDelta(deltaSeconds) {
+    resetControlsTimer();
+    const base = ytController?.isReady() ? ytController.getCurrentTime() : currentTimeDisplay;
+    const duration = ytController?.isReady() ? ytController.getDuration() : 0;
+    let target = Math.max(0, base + deltaSeconds);
+    if (duration > 0) target = Math.min(duration, target);
+
+    if (deltaSeconds < 0) {
+      // Seeking back resets any stops ahead of the new position so they can quiz again
+      for (const c of clips) {
+        if (c.timestamp > target - 0.5) {
+          triggeredClipIds.delete(c.id);
+        }
+      }
+    } else {
+      // Seeking forward marks skipped stops as passed so they don't pop retroactively
+      for (const c of clips) {
+        if (c.timestamp <= target) {
+          triggeredClipIds.add(c.id);
+        }
+      }
+    }
+
+    lastPolledTime = target;
+    currentTimeDisplay = target;
+    timeReadoutEl.textContent = formatTime(target);
+    updateSubtitleDisplay(target);
+    updateSkipIntroButton(target);
+    updateNextStopReadout(target);
+    ytController?.seekTo(target, true);
+  }
+
+  seekBack10Btn.addEventListener('click', () => seekByDelta(-10));
+  seekFwd10Btn.addEventListener('click', () => seekByDelta(10));
 
   skipIntroBtn.addEventListener('click', () => {
     const targetTime = Number(skipIntroBtn.dataset.targetTime);

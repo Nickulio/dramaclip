@@ -1833,6 +1833,19 @@ button {
   transition: opacity var(--motion), transform var(--motion);
 }
 
+.seek-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.seek-step-btn {
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+}
+
 .immersive-shell.controls-hidden .immersive-topbar {
   opacity: 0;
   transform: translateY(-6px);
