@@ -515,7 +515,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           }
 
           throw new Error(
-            data?.error || `Subtitle extraction failed on ${rangeLabel} (HTTP ${resp.status}).`
+            data?.detail ||
+              data?.error ||
+              `Gemini request failed on ${rangeLabel} (HTTP ${resp.status}).`
           );
         }
 
@@ -571,8 +573,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         ocrUseSoFarBtn.hidden = false;
       } else {
         ocrErrorNote.textContent =
-          err?.message ||
-          'Could not read burned-in subtitles. Verify GEMINI_API_KEY is configured on Vercel and that this YouTube video is public.';
+          err?.message || 'Gemini subtitle extraction failed.';
         ocrErrorNote.hidden = false;
       }
     } finally {

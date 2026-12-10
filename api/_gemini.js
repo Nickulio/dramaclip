@@ -1,46 +1,47 @@
 /**
  * Shared Gemini REST client for Vercel Serverless Functions.
- * Automatically discovers available Flash models via /v1beta/models so model deprecations
- * never break grading or burned-in subtitle OCR.
+ *
+ * Configure an optional GEMINI_MODEL environment variable to pin a specific model.
+ * Defaults to the current Flash model with automatic fallback to the next-newest Flash
+ * model and live /v1beta/models discovery so model deprecations never break the app.
  */
 
-const FALLBACK_MODELS = [
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+export const FALLBACK_GEMINI_MODELS = [
   'gemini-2.5-flash',
   'gemini-flash-latest',
   'gemini-2.5-flash-lite',
 ];
 
-let cachedModels = null;
+let cachedDiscoveredModels = null;
 let cachedAt = 0;
 const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
 
 function scoreFlashModel(modelId) {
   const id = modelId.toLowerCase();
-  if (!id.includes('gemini')) return -1;
-  if (!id.includes('flash')) return -1;
-  // Exclude specialized non-general-purpose variants
+  if (!id.includes('gemini') || !id.includes('flash')) return -1;
   if (/(image|tts|audio|live|embed|aqa|vision|computer-use|robotics|exp-0|2\.0-flash)/i.test(id)) {
     return -1;
   }
 
   let score = 100;
-  // Prefer fast stable 2.5-flash / latest flash for low-latency OCR & grading alongside 3.x
   const verMatch = id.match(/gemini-(\d+(?:\.\d+)?)/);
   if (verMatch) {
     score += parseFloat(verMatch[1]) * 20;
   }
-  if (id === 'gemini-2.5-flash') score += 45;
-  if (id === 'gemini-flash-latest') score += 35;
+  if (id === DEFAULT_GEMINI_MODEL) score += 60;
+  if (id === 'gemini-2.5-flash') score += 40;
+  if (id === 'gemini-flash-latest') score += 30;
   if (id.includes('lite')) score -= 12;
   if (id.includes('preview') || id.includes('exp')) score -= 8;
   if (/\d{2}-\d{2}/.test(id)) score -= 5;
   return score;
 }
 
-export async function resolveFlashModels(apiKey) {
+async function discoverFlashModels(apiKey) {
   const now = Date.now();
-  if (cachedModels && now - cachedAt < MODEL_CACHE_TTL_MS) {
-    return cachedModels;
+  if (cachedDiscoveredModels && now - cachedAt < MODEL_CACHE_TTL_MS) {
+    return cachedDiscoveredModels;
   }
 
   try {
@@ -53,9 +54,10 @@ export async function resolveFlashModels(apiKey) {
       const data = await resp.json();
       const models = Array.isArray(data?.models) ? data.models : [];
       const ranked = models
-        .filter((m) =>
-          Array.isArray(m.supportedGenerationMethods) &&
-          m.supportedGenerationMethods.includes('generateContent')
+        .filter(
+          (m) =>
+            Array.isArray(m.supportedGenerationMethods) &&
+            m.supportedGenerationMethods.includes('generateContent')
         )
         .map((m) => String(m.name || '').replace(/^models\//, ''))
         .map((id) => ({ id, score: scoreFlashModel(id) }))
@@ -64,21 +66,29 @@ export async function resolveFlashModels(apiKey) {
         .map((x) => x.id);
 
       if (ranked.length > 0) {
-        // Keep top 4 distinct models to try
-        cachedModels = [...new Set(ranked)].slice(0, 4);
+        cachedDiscoveredModels = [...new Set(ranked)].slice(0, 4);
         cachedAt = now;
-        return cachedModels;
+        return cachedDiscoveredModels;
       }
     }
   } catch {
-    // Fall back to static defaults
+    // Non-fatal; static list still applies
   }
 
-  return FALLBACK_MODELS;
+  return [];
+}
+
+export function getConfiguredModelList() {
+  const envModel = (process.env.GEMINI_MODEL || '').trim().replace(/^models\//, '');
+  const list = [];
+  if (envModel) list.push(envModel);
+  list.push(DEFAULT_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS);
+  return [...new Set(list)];
 }
 
 /**
- * Call Gemini generateContent across resolved Flash models with clean error aggregation.
+ * Call Gemini generateContent using GEMINI_MODEL (or DEFAULT_GEMINI_MODEL) with fallback
+ * to the next-newest Flash model and live /v1beta/models discovery on 404.
  */
 export async function callGeminiGenerate({
   apiKey,
@@ -87,12 +97,14 @@ export async function callGeminiGenerate({
   disableThinking = false,
   perAttemptTimeoutMs = 26000,
 }) {
-  const models = await resolveFlashModels(apiKey);
+  const modelsToTry = getConfiguredModelList();
+  let discoveredAppended = false;
   const errors = [];
   let sawRateLimit = false;
   let lastStatus = 502;
 
-  for (const model of models) {
+  for (let i = 0; i < modelsToTry.length; i++) {
+    const model = modelsToTry[i];
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -116,6 +128,7 @@ export async function callGeminiGenerate({
       const cfg = attemptConfigs[cfgIdx];
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), perAttemptTimeoutMs);
+
       try {
         const resp = await fetch(endpoint, {
           method: 'POST',
@@ -130,7 +143,7 @@ export async function callGeminiGenerate({
         if (!resp.ok) {
           lastStatus = resp.status;
           const errText = await resp.text().catch(() => '');
-          let brief = errText.slice(0, 220);
+          let brief = errText.slice(0, 260);
           try {
             const errJson = JSON.parse(errText);
             if (errJson?.error?.message) brief = errJson.error.message;
@@ -138,7 +151,6 @@ export async function callGeminiGenerate({
             // Keep raw slice
           }
 
-          // If thinkingConfig variant isn't supported on this model, try next config on same model
           if (
             resp.status === 400 &&
             cfgIdx + 1 < attemptConfigs.length &&
@@ -149,6 +161,15 @@ export async function callGeminiGenerate({
 
           if (resp.status === 429) sawRateLimit = true;
           errors.push(`${model} (HTTP ${resp.status}): ${brief}`);
+
+          // If a static model returns 404, query /v1beta/models once to append any newer active Flash models
+          if (resp.status === 404 && !discoveredAppended) {
+            discoveredAppended = true;
+            const live = await discoverFlashModels(apiKey);
+            for (const m of live) {
+              if (!modelsToTry.includes(m)) modelsToTry.push(m);
+            }
+          }
 
           if (resp.status === 404 || resp.status === 429 || resp.status >= 500) {
             break;
@@ -178,7 +199,12 @@ export async function callGeminiGenerate({
           errors.push(`${model}: timed out after ${Math.round(perAttemptTimeoutMs / 1000)}s`);
           break;
         }
-        if (err?.httpStatus && err.httpStatus < 500 && err.httpStatus !== 404 && err.httpStatus !== 429) {
+        if (
+          err?.httpStatus &&
+          err.httpStatus < 500 &&
+          err.httpStatus !== 404 &&
+          err.httpStatus !== 429
+        ) {
           throw err;
         }
         errors.push(`${model}: ${err?.message || String(err)}`);

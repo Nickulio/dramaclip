@@ -240,14 +240,20 @@ export default async function handler(req, res) {
       lines,
     });
   } catch (err) {
-    const status = err?.httpStatus === 429 ? 429 : err?.httpStatus === 400 || err?.httpStatus === 403 ? err.httpStatus : 502;
+    const status =
+      err?.httpStatus === 429
+        ? 429
+        : err?.httpStatus === 400 || err?.httpStatus === 401 || err?.httpStatus === 403
+          ? err.httpStatus
+          : 502;
+    const detail = String(err?.message || String(err)).trim();
     return res.status(status).json({
       error:
         status === 429
-          ? 'Gemini free-tier rate limit reached momentarily. Waiting before retrying…'
-          : `Gemini could not read subtitles for this segment: ${String(err?.message || '').slice(0, 220)}`,
+          ? `Gemini rate limit: ${detail}`
+          : detail || 'Gemini subtitle extraction failed.',
       code: status === 429 ? 'RATE_LIMITED' : 'OCR_FAILED',
-      detail: err?.message || String(err),
+      detail,
     });
   }
 }
