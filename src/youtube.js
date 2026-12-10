@@ -64,6 +64,7 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
         playerVars: {
           playsinline: 1,
           fs: 0,
+          cc_load_policy: 0,
           rel: 0,
           modestbranding: 1,
           iv_load_policy: 3,
@@ -73,16 +74,38 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
         events: {
           onReady: (event) => {
             ready = true;
-            // Ensure playsinline attribute is explicitly set on the underlying iframe for iPad Safari
             const iframe = event.target.getIframe?.();
             if (iframe) {
               iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
               iframe.setAttribute('playsinline', '1');
             }
+            // Suppress YouTube's built-in CC overlay (e.g. English CC) so it doesn't clutter the video
+            try {
+              event.target.unloadModule?.('captions');
+              event.target.unloadModule?.('cc');
+            } catch {
+              // Ignore if captions module is not loaded
+            }
             callbacks.onReady?.(event);
             resolve();
           },
+          onApiChange: (event) => {
+            try {
+              event.target.unloadModule?.('captions');
+              event.target.unloadModule?.('cc');
+            } catch {
+              // Ignore
+            }
+          },
           onStateChange: (event) => {
+            if (event.data === YT_STATE.PLAYING) {
+              try {
+                event.target.unloadModule?.('captions');
+                event.target.unloadModule?.('cc');
+              } catch {
+                // Ignore
+              }
+            }
             callbacks.onStateChange?.(event.data, event);
           },
           onError: (event) => {

@@ -308,6 +308,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   function updateSubtitlesToggleUI() {
     subtitlesToggleBtn.classList.toggle('is-on', subtitlesEnabled);
     subtitlesToggleBtn.setAttribute('aria-checked', String(subtitlesEnabled));
+    const textEl = subtitlesToggleBtn.querySelector('.toggle-text');
+    if (textEl) {
+      textEl.textContent = subtitlesEnabled ? 'Subs: ON' : 'Subs: OFF';
+    }
     updateSubtitleDisplay(currentTimeDisplay);
   }
 
@@ -819,7 +823,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (destroyed) return;
 
     quizMode = savedQuizMode !== false;
-    subtitlesEnabled = savedSubs !== false;
+    // If the episode already has burned-in subtitles (read via Gemini OCR), hide DramaClip's overlay by default
+    // so you don't see duplicate Chinese subtitles; user can still toggle "Subs" ON anytime.
+    const isBurnedIn = cachedTr?.source === 'gemini-ocr';
+    subtitlesEnabled = isBurnedIn ? false : savedSubs !== false;
     transcriptLines = cachedTr?.lines || [];
     introWindows = detectIntroWindows(transcriptLines);
 
