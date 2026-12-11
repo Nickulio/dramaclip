@@ -31,15 +31,42 @@ async function fetchVideoDuration(videoId) {
         videoId,
       }),
     });
-    if (!resp.ok) return { durationSeconds: 0, title: null };
-    const data = await resp.json();
-    return {
-      durationSeconds: Number(data?.videoDetails?.lengthSeconds || 0) || 0,
-      title: data?.videoDetails?.title || null,
-    };
+    if (resp.ok) {
+      const data = await resp.json();
+      const dur = Number(data?.videoDetails?.lengthSeconds || 0) || 0;
+      if (dur > 0) {
+        return {
+          durationSeconds: dur,
+          title: data?.videoDetails?.title || null,
+        };
+      }
+    }
   } catch {
-    return { durationSeconds: 0, title: null };
+    // Fall through to watch page HTML fallback
   }
+
+  // Fallback: extract lengthSeconds from YouTube watch page HTML (works even when Innertube skips it)
+  try {
+    const htmlResp = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=en`, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Cookie: 'CONSENT=YES+1',
+      },
+    });
+    if (htmlResp.ok) {
+      const html = await htmlResp.text();
+      const lenMatch = html.match(/"lengthSeconds"\s*:\s*"(\d+)"/);
+      const dur = lenMatch ? Number(lenMatch[1]) : 0;
+      const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+      const title = titleMatch ? titleMatch[1].replace(/\s*-\s*YouTube\s*$/i, '').trim() : null;
+      return { durationSeconds: dur, title };
+    }
+  } catch {
+    // Ignore
+  }
+
+  return { durationSeconds: 0, title: null };
 }
 
 function buildOcrPrompt(chunkStartSeconds, chunkEndSeconds) {

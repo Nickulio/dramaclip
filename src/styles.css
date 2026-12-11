@@ -1622,20 +1622,15 @@ button {
 .select-input {
   height: 44px;
   min-width: 72px;
-  padding: 0 32px 0 12px;
+  padding: 0 12px;
   border-radius: var(--radius);
   border: 1px solid var(--border-strong);
   background-color: var(--bg-surface);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236B655C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  appearance: none;
-  -webkit-appearance: none;
   color: var(--ink);
   font-family: var(--font-ui);
   font-size: 0.92rem;
   font-weight: 500;
-  line-height: 42px;
+  line-height: normal;
   cursor: pointer;
 }
 

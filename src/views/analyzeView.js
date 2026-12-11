@@ -458,9 +458,14 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
       if (destroyed || signal.aborted) return;
 
-      // Default to 15 minutes if YouTube metadata did not report duration; cap at 90 min
-      const totalSeconds =
-        videoDurationSeconds > 0 ? Math.min(5400, videoDurationSeconds) : 900;
+      // Use saved video duration or fetched metadata; default to 45 min for full cdramas and auto-stop after 2 empty chunks past 12 min
+      if ((!videoDurationSeconds || videoDurationSeconds <= 0) && video?.duration > 0) {
+        videoDurationSeconds = video.duration;
+      }
+      const durationWasKnown = videoDurationSeconds > 0;
+      const totalSeconds = durationWasKnown
+        ? Math.min(5400, videoDurationSeconds)
+        : 2700;
       const chunks = [];
       for (let s = 0; s < totalSeconds; s += OCR_CHUNK_SECONDS) {
         chunks.push({
@@ -468,6 +473,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           end: Math.min(totalSeconds, s + OCR_CHUNK_SECONDS),
         });
       }
+
+      let consecutiveEmptyPastIntro = 0;
 
       for (let i = 0; i < chunks.length; i++) {
         if (destroyed || signal.aborted || ocrStopEarly) break;
@@ -523,8 +530,16 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
         if (destroyed || signal.aborted) return;
 
-        if (Array.isArray(chunkResult?.lines) && chunkResult.lines.length > 0) {
-          ocrCollectedLines.push(...chunkResult.lines);
+        const foundLines = Array.isArray(chunkResult?.lines) ? chunkResult.lines : [];
+        if (foundLines.length > 0) {
+          ocrCollectedLines.push(...foundLines);
+          consecutiveEmptyPastIntro = 0;
+        } else if (!durationWasKnown && chunk.start >= 360) {
+          consecutiveEmptyPastIntro += 1;
+          // If duration wasn't known and 2 consecutive chunks past 6:00 have no dialogue, video has ended
+          if (consecutiveEmptyPastIntro >= 2 && ocrCollectedLines.length > 0) {
+            break;
+          }
         }
 
         const donePct = ((i + 1) / chunks.length) * 100;

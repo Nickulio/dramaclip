@@ -94,11 +94,32 @@ export async function saveVideo(video) {
       video.thumbnailUrl ||
       existing?.thumbnailUrl ||
       `https://img.youtube.com/vi/${video.id}/hqdefault.jpg`,
+    lastPosition:
+      video.lastPosition != null ? Math.max(0, Number(video.lastPosition) || 0) : existing?.lastPosition || 0,
+    duration:
+      video.duration != null ? Math.max(0, Number(video.duration) || 0) : existing?.duration || 0,
     addedAt: existing?.addedAt || now,
     updatedAt: now,
   };
   await db.put('videos', record);
   return record;
+}
+
+export async function saveVideoProgress(videoId, lastPosition, duration = 0) {
+  if (!videoId) return;
+  const db = await getDB();
+  const existing = await db.get('videos', videoId);
+  if (!existing) return;
+  const pos = Math.max(0, Math.floor(Number(lastPosition) || 0));
+  const dur = Math.max(existing.duration || 0, Math.floor(Number(duration) || 0));
+  // If within last 15s of video end, reset saved resume point to 0
+  const effectivePos = dur > 60 && pos >= dur - 15 ? 0 : pos;
+  await db.put('videos', {
+    ...existing,
+    lastPosition: effectivePos,
+    duration: dur,
+    updatedAt: Date.now(),
+  });
 }
 
 export async function deleteVideo(videoId) {

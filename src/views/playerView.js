@@ -5,6 +5,7 @@ import {
   getVideo,
   listClipsForVideo,
   saveVideo,
+  saveVideoProgress,
   setSetting,
 } from '../db.js';
 import { openClipModal } from '../components/clipModal.js';
@@ -66,6 +67,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const triggeredClipIds = new Set();
   let lastPolledTime = 0;
   let currentTimeDisplay = 0;
+  let lastSavedProgressAt = 0;
   let lastSubtitleText = '';
   let destroyed = false;
 
@@ -653,6 +655,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     currentTimeDisplay = nowTime;
     timeReadoutEl.textContent = formatTime(nowTime);
 
+    // Periodically save playback progress (every 5s) so reopening an episode resumes where you left off
+    const nowMs = Date.now();
+    if (nowTime >= 5 && nowMs - lastSavedProgressAt >= 5000) {
+      lastSavedProgressAt = nowMs;
+      saveVideoProgress(videoId, nowTime, ytController.getDuration()).catch(() => {});
+    }
+
     // Handle active Replay Line auto-pause
     if (activeReplay) {
       if (nowTime >= activeReplay.end) {
@@ -910,6 +919,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
             clearFadeTimer();
             setControlsVisible(true);
+            saveVideoProgress(videoId, t, ytController?.getDuration?.() || 0).catch(() => {});
           }
         },
         onError: (code) => {
@@ -924,19 +934,40 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       if (destroyed) return;
 
       const ytTitle = ytController?.getVideoTitle();
-      if (ytTitle && ytTitle !== video.title) {
-        video = await saveVideo({ ...video, title: ytTitle });
+      const ytDuration = ytController?.getDuration?.() || 0;
+      if ((ytTitle && ytTitle !== video.title) || (ytDuration > 0 && ytDuration !== video.duration)) {
+        video = await saveVideo({
+          ...video,
+          title: ytTitle || video.title,
+          duration: ytDuration || video.duration || 0,
+        });
         if (!destroyed) titleEl.textContent = video.title;
       }
 
-      if (initialTime != null && Number.isFinite(initialTime) && initialTime >= 0) {
-        lastPolledTime = initialTime;
-        currentTimeDisplay = initialTime;
-        timeReadoutEl.textContent = formatTime(initialTime);
-        updateSubtitleDisplay(initialTime);
-        updateSkipIntroButton(initialTime);
-        ytController.seekTo(initialTime, true);
-        ytController.play();
+      const resumeTime =
+        initialTime != null && Number.isFinite(initialTime) && initialTime >= 0
+          ? initialTime
+          : video?.lastPosition >= 15
+            ? video.lastPosition
+            : null;
+
+      if (resumeTime != null) {
+        // Mark stops before resume point as already passed so resuming mid-episode doesn't pop old quizzes
+        for (const c of clips) {
+          if (c.timestamp <= resumeTime) {
+            triggeredClipIds.add(c.id);
+          }
+        }
+        lastPolledTime = resumeTime;
+        currentTimeDisplay = resumeTime;
+        timeReadoutEl.textContent = formatTime(resumeTime);
+        updateSubtitleDisplay(resumeTime);
+        updateSkipIntroButton(resumeTime);
+        updateNextStopReadout(resumeTime);
+        ytController.seekTo(resumeTime, true);
+        if (initialTime != null) {
+          ytController.play();
+        }
       } else {
         const cur = ytController.getCurrentTime();
         currentTimeDisplay = cur;
@@ -959,6 +990,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   return {
     destroy() {
       destroyed = true;
+      if (currentTimeDisplay >= 5) {
+        saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
+      }
       unsubTheme();
       clearFadeTimer();
       stopPolling();

@@ -9,6 +9,7 @@ import {
   escapeHtml,
   extractYouTubeId,
   fetchYouTubeTitle,
+  formatTime,
 } from '../utils.js';
 
 export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVideo }) {
@@ -99,6 +100,8 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
         const stopLabel =
           video.clipCount === 1 ? '1 stop' : `${video.clipCount} stops`;
         const subLabel = video.hasTranscript ? 'Subtitles cached' : 'No subtitles';
+        const resumeLabel =
+          video.lastPosition >= 15 ? `Resume ${formatTime(video.lastPosition)}` : null;
         return `
           <article class="video-item" data-video-id="${escapeHtml(video.id)}">
             <button type="button" class="video-card-open" data-action="open" data-video-id="${escapeHtml(video.id)}">
@@ -115,7 +118,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                 <div class="video-item-meta">
                   <span class="video-clip-count">${escapeHtml(stopLabel)}</span>
                   <span aria-hidden="true">·</span>
-                  <span>${escapeHtml(subLabel)}</span>
+                  <span>${escapeHtml(resumeLabel || subLabel)}</span>
                 </div>
               </div>
             </button>
