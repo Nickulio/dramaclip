@@ -54,6 +54,40 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
 
   let player = null;
   let ready = false;
+  let desiredCaptions = callbacks.initialEnglishCC !== false;
+  let preferredLang = 'en';
+
+  function applyCaptionsPreference(target = player) {
+    if (!target) return;
+    try {
+      if (!desiredCaptions) {
+        if (typeof target.setOption === 'function') {
+          target.setOption('captions', 'track', {});
+        }
+        target.unloadModule?.('captions');
+        target.unloadModule?.('cc');
+        return;
+      }
+
+      target.loadModule?.('captions');
+      if (typeof target.setOption !== 'function') return;
+
+      const tracklist = target.getOption?.('captions', 'tracklist');
+      if (Array.isArray(tracklist) && tracklist.length > 0) {
+        const match =
+          tracklist.find((t) => String(t.languageCode || '').toLowerCase() === preferredLang) ||
+          tracklist.find((t) => String(t.languageCode || '').toLowerCase().startsWith(preferredLang)) ||
+          tracklist.find((t) => String(t.languageCode || '').toLowerCase().startsWith('en'));
+        if (match?.languageCode) {
+          target.setOption('captions', 'track', { languageCode: match.languageCode });
+          return;
+        }
+      }
+      target.setOption('captions', 'track', { languageCode: preferredLang });
+    } catch {
+      // YouTube captions module may not be ready yet; retried on onApiChange / PLAYING
+    }
+  }
 
   await new Promise((resolve, reject) => {
     try {
@@ -64,8 +98,8 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
         playerVars: {
           playsinline: 1,
           fs: 0,
-          cc_load_policy: 1,
-          cc_lang_pref: 'en',
+          cc_load_policy: desiredCaptions ? 1 : 0,
+          cc_lang_pref: preferredLang,
           rel: 0,
           modestbranding: 1,
           iv_load_policy: 3,
@@ -80,10 +114,17 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
               iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
               iframe.setAttribute('playsinline', '1');
             }
+            applyCaptionsPreference(event.target);
             callbacks.onReady?.(event);
             resolve();
           },
+          onApiChange: (event) => {
+            applyCaptionsPreference(event.target);
+          },
           onStateChange: (event) => {
+            if (event.data === YT_STATE.PLAYING) {
+              applyCaptionsPreference(event.target);
+            }
             callbacks.onStateChange?.(event.data, event);
           },
           onError: (event) => {
@@ -124,6 +165,22 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
     seekTo(seconds, allowSeekAhead = true) {
       if (ready && player?.seekTo) {
         player.seekTo(Math.max(0, Number(seconds) || 0), allowSeekAhead);
+      }
+    },
+    setCaptionsEnabled(enabled, lang = 'en') {
+      desiredCaptions = Boolean(enabled);
+      preferredLang = lang || 'en';
+      if (ready) {
+        applyCaptionsPreference(player);
+      }
+    },
+    getAvailableCaptionLanguages() {
+      try {
+        const list = player?.getOption?.('captions', 'tracklist');
+        if (!Array.isArray(list)) return [];
+        return list.map((t) => t.languageCode).filter(Boolean);
+      } catch {
+        return [];
       }
     },
     getVideoTitle() {

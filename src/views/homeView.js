@@ -74,7 +74,8 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
             >
               <img
                 class="starter-thumb"
-                src="https://img.youtube.com/vi/${escapeHtml(firstEpisode.id)}/hqdefault.jpg"
+                src="https://img.youtube.com/vi/${escapeHtml(firstEpisode.id)}/maxresdefault.jpg"
+                onerror="this.onerror=null;this.src='https://img.youtube.com/vi/${escapeHtml(firstEpisode.id)}/hqdefault.jpg';"
                 alt="${escapeHtml(STARTER_SERIES.englishTitle)}"
                 loading="lazy"
               />
@@ -226,7 +227,11 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
         .map((video) => {
           const stopLabel =
             video.clipCount === 1 ? '1 stop' : `${video.clipCount} stops`;
-          const subLabel = video.hasTranscript ? 'Subtitles cached' : 'No subtitles';
+          const subLabel = !video.hasTranscript
+            ? 'No subtitles'
+            : video.transcriptSource === 'gemini-ocr'
+              ? 'Burned-in subs'
+              : 'Subtitles cached';
           const resumeLabel =
             video.lastPosition >= 15 ? `Resume ${formatTime(video.lastPosition)}` : null;
           return `

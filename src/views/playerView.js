@@ -51,17 +51,22 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let video = null;
   let clips = [];
   let transcriptLines = [];
+  let transcriptSource = null;
   let introWindows = [];
   let manualSkipDismissed = false;
   let ytController = null;
   let quizMode = true;
-  let subtitlesEnabled = true;
+  let englishCCEnabled = true;
+  let chineseSubsEnabled = true;
+  let ccMenuOpen = false;
   let controlsVisible = true;
+  let isPlayingState = false;
   let drawerOpen = false;
   let pollTimer = null;
   let fadeTimer = null;
   let activeModal = null;
-  let activeReplay = null; // { end, onDone }
+  let activeReplay = null; // { start, end, onDone, seekIssuedAt, seenBeforeEnd }
+  let pendingSeek = null; // { target, expiresAt }
 
   // Track quiz triggers: once per pass, reset when user seeks back past a clip
   const triggeredClipIds = new Set();
@@ -100,17 +105,53 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         </div>
 
         <div class="player-header-controls">
-          <button
-            type="button"
-            id="subtitles-toggle"
-            class="quiz-toggle is-on"
-            role="switch"
-            aria-checked="true"
-            title="Toggle Chinese subtitles"
-          >
-            ${icon('captions', 16)}
-            <span class="toggle-text">Subs</span>
-          </button>
+          <div class="cc-menu-wrap">
+            <button
+              type="button"
+              id="cc-menu-btn"
+              class="quiz-toggle is-on"
+              aria-haspopup="true"
+              aria-expanded="false"
+              aria-controls="cc-popover"
+              title="Subtitle &amp; caption options"
+            >
+              ${icon('captions', 16)}
+              <span id="cc-btn-label" class="toggle-text">CC: EN</span>
+            </button>
+
+            <div id="cc-popover" class="cc-popover paper-sheet" role="menu" aria-label="Captions and subtitles" hidden>
+              <div class="cc-popover-head">
+                <span>Subtitles &amp; CC</span>
+                <button type="button" id="cc-popover-close" class="icon-btn cc-popover-close-btn" aria-label="Close caption menu">
+                  ${icon('x', 15)}
+                </button>
+              </div>
+
+              <button type="button" id="toggle-en-cc" class="cc-option-row" role="menuitemcheckbox" aria-checked="true">
+                <div class="cc-option-text">
+                  <span class="cc-option-title">English CC</span>
+                  <span class="cc-option-desc">YouTube captions underneath the video</span>
+                </div>
+                <span id="en-cc-state" class="cc-state-pill is-on">ON</span>
+              </button>
+
+              <button type="button" id="toggle-zh-subs" class="cc-option-row" role="menuitemcheckbox" aria-checked="false">
+                <div class="cc-option-text">
+                  <span class="cc-option-title">Chinese overlay</span>
+                  <span id="zh-subs-desc" class="cc-option-desc">DramaClip synced Chinese text</span>
+                </div>
+                <span id="zh-subs-state" class="cc-state-pill">OFF</span>
+              </button>
+
+              <div id="cc-no-subs-cta" class="cc-no-subs-cta" hidden>
+                <span class="muted-small">No Chinese transcript cached for this episode yet.</span>
+                <button type="button" id="cc-analyze-btn" class="btn btn-secondary btn-sm btn-block">
+                  ${icon('captions', 14)}
+                  <span>Read burned-in / add subtitles</span>
+                </button>
+              </div>
+            </div>
+          </div>
 
           <button
             type="button"
@@ -163,16 +204,20 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         type="button"
         id="tap-reveal-corner"
         class="tap-reveal-corner"
-        aria-label="Show controls"
+        aria-label="Show player controls"
         title="Show controls"
       >
-        ${icon('list', 16)}
+        ${icon('chevron-down', 16)}
+        <span>Controls</span>
       </button>
 
       <!-- Bottom playback & next-stop status bar (fades with top bar) -->
       <footer class="immersive-bottombar" id="immersive-bottombar">
         <div class="status-left">
-          <div class="seek-controls" role="group" aria-label="Seek 10 seconds">
+          <div class="seek-controls" role="group" aria-label="Playback controls">
+            <button type="button" id="play-pause-btn" class="btn btn-secondary btn-sm play-pause-btn" aria-label="Play video" title="Play / Pause (Space)">
+              ${icon('play', 15)}
+            </button>
             <button type="button" id="seek-back-10-btn" class="btn btn-ghost btn-sm seek-step-btn" aria-label="Rewind 10 seconds" title="Back 10 seconds">
               ${icon('rotate-ccw', 15)}
               <span>10s</span>
@@ -226,7 +271,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const shellEl = container.querySelector('#immersive-shell');
   const backBtn = container.querySelector('#back-home-btn');
   const titleEl = container.querySelector('#player-video-title');
-  const subtitlesToggleBtn = container.querySelector('#subtitles-toggle');
+  const ccMenuBtn = container.querySelector('#cc-menu-btn');
+  const ccBtnLabel = container.querySelector('#cc-btn-label');
+  const ccPopover = container.querySelector('#cc-popover');
+  const ccPopoverClose = container.querySelector('#cc-popover-close');
+  const toggleEnCCBtn = container.querySelector('#toggle-en-cc');
+  const enCCStateEl = container.querySelector('#en-cc-state');
+  const toggleZhSubsBtn = container.querySelector('#toggle-zh-subs');
+  const zhSubsDescEl = container.querySelector('#zh-subs-desc');
+  const zhSubsStateEl = container.querySelector('#zh-subs-state');
+  const ccNoSubsCta = container.querySelector('#cc-no-subs-cta');
+  const ccAnalyzeBtn = container.querySelector('#cc-analyze-btn');
   const quizToggleBtn = container.querySelector('#quiz-mode-toggle');
   const openDrawerBtn = container.querySelector('#open-drawer-btn');
   const drawerBtnLabel = container.querySelector('#drawer-btn-label');
@@ -238,6 +293,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const subtitleLineBtn = container.querySelector('#subtitle-line-btn');
   const skipIntroBtn = container.querySelector('#skip-intro-btn');
   const skipIntroMeta = container.querySelector('#skip-intro-meta');
+  const playPauseBtn = container.querySelector('#play-pause-btn');
   const seekBack10Btn = container.querySelector('#seek-back-10-btn');
   const seekFwd10Btn = container.querySelector('#seek-fwd-10-btn');
   const timeReadoutEl = container.querySelector('#current-time-readout');
@@ -277,14 +333,32 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function scheduleControlsFade() {
     clearFadeTimer();
-    if (destroyed || drawerOpen || activeModal) return;
+    if (destroyed || drawerOpen || activeModal || ccMenuOpen) return;
     const isPlaying = ytController?.isPlaying?.();
     if (!isPlaying) return;
     fadeTimer = window.setTimeout(() => {
-      if (!destroyed && !drawerOpen && !activeModal && ytController?.isPlaying?.()) {
+      if (!destroyed && !drawerOpen && !activeModal && !ccMenuOpen && ytController?.isPlaying?.()) {
         setControlsVisible(false);
       }
     }, CONTROLS_FADE_MS);
+  }
+
+  function updatePlayPauseUI(playing) {
+    isPlayingState = Boolean(playing);
+    playPauseBtn.innerHTML = icon(isPlayingState ? 'pause' : 'play', 15);
+    playPauseBtn.setAttribute('aria-label', isPlayingState ? 'Pause video' : 'Play video');
+  }
+
+  function setCCMenuOpen(open) {
+    ccMenuOpen = open;
+    ccPopover.hidden = !open;
+    ccMenuBtn.setAttribute('aria-expanded', String(open));
+    if (open) {
+      clearFadeTimer();
+      setControlsVisible(true);
+    } else {
+      scheduleControlsFade();
+    }
   }
 
   function resetControlsTimer() {
@@ -299,6 +373,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   // --- Drawer ---
 
   function setDrawerOpen(open) {
+    if (open) setCCMenuOpen(false);
     drawerOpen = open;
     drawerBackdropEl.hidden = !open;
     document.body.classList.toggle('modal-open', open || Boolean(activeModal));
@@ -319,13 +394,39 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   // --- Toggles ---
 
-  function updateSubtitlesToggleUI() {
-    subtitlesToggleBtn.classList.toggle('is-on', subtitlesEnabled);
-    subtitlesToggleBtn.setAttribute('aria-checked', String(subtitlesEnabled));
-    const textEl = subtitlesToggleBtn.querySelector('.toggle-text');
-    if (textEl) {
-      textEl.textContent = subtitlesEnabled ? 'Subs: ON' : 'Subs: OFF';
+  function updateCaptionsUI() {
+    const hasZhLines = transcriptLines.length > 0;
+    const zhActive = hasZhLines && chineseSubsEnabled;
+    const isBurnedIn = transcriptSource === 'gemini-ocr';
+
+    // Top bar concise live indicator
+    let shortLabel = 'CC: OFF';
+    if (englishCCEnabled && zhActive) shortLabel = 'CC: EN+ZH';
+    else if (englishCCEnabled) shortLabel = 'CC: EN';
+    else if (zhActive) shortLabel = 'CC: ZH';
+    ccBtnLabel.textContent = shortLabel;
+    ccMenuBtn.classList.toggle('is-on', englishCCEnabled || zhActive);
+
+    // Popover English CC row
+    toggleEnCCBtn.setAttribute('aria-checked', String(englishCCEnabled));
+    enCCStateEl.textContent = englishCCEnabled ? 'ON' : 'OFF';
+    enCCStateEl.classList.toggle('is-on', englishCCEnabled);
+
+    // Popover Chinese overlay row
+    toggleZhSubsBtn.disabled = !hasZhLines;
+    toggleZhSubsBtn.setAttribute('aria-checked', String(zhActive));
+    zhSubsStateEl.textContent = hasZhLines ? (zhActive ? 'ON' : 'OFF') : '—';
+    zhSubsStateEl.classList.toggle('is-on', zhActive);
+    ccNoSubsCta.hidden = hasZhLines;
+
+    if (!hasZhLines) {
+      zhSubsDescEl.textContent = 'No synced Chinese transcript loaded yet';
+    } else if (isBurnedIn) {
+      zhSubsDescEl.textContent = 'Video already has burned-in Chinese — optional overlay';
+    } else {
+      zhSubsDescEl.textContent = 'Show synced Chinese line at the bottom';
     }
+
     updateSubtitleDisplay(currentTimeDisplay);
   }
 
@@ -351,7 +452,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   }
 
   function updateSubtitleDisplay(timeSec) {
-    if (!subtitlesEnabled || transcriptLines.length === 0 || activeModal) {
+    if (!chineseSubsEnabled || transcriptLines.length === 0 || activeModal) {
       subtitleOverlayEl.hidden = true;
       return;
     }
@@ -541,15 +642,18 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function handleReplayLine({ start, end, onDone }) {
     const safeStart = Math.max(0, Number(start) || 0);
-    const safeEnd = Math.max(safeStart + 1.2, (Number(end) || safeStart + 2.5) + 0.2);
+    const safeEnd = Math.max(safeStart + 1.2, (Number(end) || safeStart + 2.5) + 0.25);
 
     activeReplay = {
       start: safeStart,
       end: safeEnd,
       onDone,
+      seekIssuedAt: Date.now(),
+      seenBeforeEnd: false,
     };
 
     lastPolledTime = safeStart;
+    pendingSeek = { target: safeStart, expiresAt: Date.now() + 1200 };
     ytController?.seekTo(safeStart, true);
     ytController?.play();
 
@@ -564,6 +668,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function triggerQuizForClip(clip, { resumeAfter = true } = {}) {
     if (activeModal) return;
+    setCCMenuOpen(false);
     setDrawerOpen(false);
     clearFadeTimer();
     ytController?.pause();
@@ -584,12 +689,15 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         onContinue(shouldResume) {
           activeModal = null;
           updateSubtitleDisplay(currentTimeDisplay);
+          updateSkipIntroButton(currentTimeDisplay);
+          updateNextStopReadout(currentTimeDisplay);
           if (shouldResume && resumeAfter) {
             ytController?.play();
             scheduleControlsFade();
           }
         },
       });
+      updateSkipIntroButton(currentTimeDisplay);
       return;
     }
 
@@ -625,6 +733,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function openManualClipDialog() {
     if (activeModal) return;
+    setCCMenuOpen(false);
     setDrawerOpen(false);
     clearFadeTimer();
     ytController?.pause();
@@ -639,9 +748,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         activeModal = null;
         triggeredClipIds.add(savedClip.id);
         await refreshClips();
+        updateSubtitleDisplay(currentTimeDisplay);
+        updateSkipIntroButton(currentTimeDisplay);
       },
       onClose: () => {
         activeModal = null;
+        updateSubtitleDisplay(currentTimeDisplay);
+        updateSkipIntroButton(currentTimeDisplay);
+        scheduleControlsFade();
       },
     });
   }
@@ -651,27 +765,39 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   function pollPlayback() {
     if (destroyed || !ytController || !ytController.isReady()) return;
 
-    const nowTime = ytController.getCurrentTime();
+    const rawTime = ytController.getCurrentTime();
+    const nowMs = Date.now();
+
+    // Respect short pendingSeek window so rapid taps don't snap back to YouTube's stale time
+    if (pendingSeek) {
+      if (Math.abs(rawTime - pendingSeek.target) <= 1.5 || nowMs >= pendingSeek.expiresAt) {
+        pendingSeek = null;
+      }
+    }
+    const nowTime = pendingSeek ? pendingSeek.target : rawTime;
     currentTimeDisplay = nowTime;
     timeReadoutEl.textContent = formatTime(nowTime);
 
-    // Periodically save playback progress (every 5s) so reopening an episode resumes where you left off
-    const nowMs = Date.now();
-    if (nowTime >= 5 && nowMs - lastSavedProgressAt >= 5000) {
-      lastSavedProgressAt = nowMs;
-      saveVideoProgress(videoId, nowTime, ytController.getDuration()).catch(() => {});
-    }
-
-    // Handle active Replay Line auto-pause
+    // Handle active Replay Line auto-pause (wait until YouTube actually seeks back before checking end!)
     if (activeReplay) {
-      if (nowTime >= activeReplay.end) {
+      if (rawTime < activeReplay.end - 0.5) {
+        activeReplay.seenBeforeEnd = true;
+      }
+      const graceExpired = nowMs - activeReplay.seekIssuedAt >= 1200;
+      if ((activeReplay.seenBeforeEnd || graceExpired) && rawTime >= activeReplay.end && !pendingSeek) {
         const done = activeReplay.onDone;
         activeReplay = null;
         ytController.pause();
         done?.();
       }
-      lastPolledTime = nowTime;
+      lastPolledTime = rawTime;
       return;
+    }
+
+    // Periodically save playback progress (every 5s) so reopening an episode resumes where you left off
+    if (nowTime >= 5 && nowMs - lastSavedProgressAt >= 5000) {
+      lastSavedProgressAt = nowMs;
+      saveVideoProgress(videoId, nowTime, ytController.getDuration()).catch(() => {});
     }
 
     updateSubtitleDisplay(nowTime);
@@ -686,7 +812,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     }
 
     const isPlaying = ytController.getPlayerState() === YT_STATE.PLAYING;
-    if (quizMode && isPlaying && !activeModal && !drawerOpen) {
+    if (quizMode && isPlaying && !activeModal && !drawerOpen && !pendingSeek) {
       const delta = nowTime - lastPolledTime;
       if (delta >= 0 && delta <= 2.5) {
         for (const clip of clips) {
@@ -726,12 +852,73 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     onAnalyze?.();
   });
 
-  subtitlesToggleBtn.addEventListener('click', async () => {
-    resetControlsTimer();
-    subtitlesEnabled = !subtitlesEnabled;
-    updateSubtitlesToggleUI();
-    await setSetting('subtitlesEnabled', subtitlesEnabled);
+  ccMenuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setCCMenuOpen(!ccMenuOpen);
   });
+  ccPopoverClose.addEventListener('click', () => setCCMenuOpen(false));
+  ccAnalyzeBtn.addEventListener('click', () => {
+    setCCMenuOpen(false);
+    onAnalyze?.();
+  });
+
+  toggleEnCCBtn.addEventListener('click', async () => {
+    englishCCEnabled = !englishCCEnabled;
+    ytController?.setCaptionsEnabled(englishCCEnabled, 'en');
+    updateCaptionsUI();
+    await setSetting('ytEnglishCCEnabled', englishCCEnabled);
+  });
+
+  toggleZhSubsBtn.addEventListener('click', async () => {
+    if (transcriptLines.length === 0) return;
+    chineseSubsEnabled = !chineseSubsEnabled;
+    updateCaptionsUI();
+    const settingKey =
+      transcriptSource === 'gemini-ocr'
+        ? 'zhOverlayBurnedIn'
+        : 'zhOverlaySoft';
+    await setSetting(settingKey, chineseSubsEnabled);
+  });
+
+  const handleDocumentClick = (e) => {
+    if (ccMenuOpen && !e.target.closest('.cc-menu-wrap')) {
+      setCCMenuOpen(false);
+    }
+  };
+  document.addEventListener('click', handleDocumentClick);
+
+  function togglePlayPause() {
+    if (!ytController?.isReady()) return;
+    resetControlsTimer();
+    if (ytController.isPlaying()) {
+      ytController.pause();
+    } else {
+      ytController.play();
+    }
+  }
+
+  playPauseBtn.addEventListener('click', togglePlayPause);
+
+  const handleKeydown = (e) => {
+    if (e.key === 'Escape') {
+      if (ccMenuOpen) setCCMenuOpen(false);
+      else if (drawerOpen) setDrawerOpen(false);
+      return;
+    }
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || activeModal) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      togglePlayPause();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      seekByDelta(-10);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      seekByDelta(10);
+    }
+  };
+  window.addEventListener('keydown', handleKeydown);
 
   quizToggleBtn.addEventListener('click', async () => {
     resetControlsTimer();
@@ -745,20 +932,22 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function seekByDelta(deltaSeconds) {
     resetControlsTimer();
-    const base = ytController?.isReady() ? ytController.getCurrentTime() : currentTimeDisplay;
+    const base = pendingSeek
+      ? pendingSeek.target
+      : ytController?.isReady()
+        ? ytController.getCurrentTime()
+        : currentTimeDisplay;
     const duration = ytController?.isReady() ? ytController.getDuration() : 0;
     let target = Math.max(0, base + deltaSeconds);
     if (duration > 0) target = Math.min(duration, target);
 
     if (deltaSeconds < 0) {
-      // Seeking back resets any stops ahead of the new position so they can quiz again
       for (const c of clips) {
         if (c.timestamp > target - 0.5) {
           triggeredClipIds.delete(c.id);
         }
       }
     } else {
-      // Seeking forward marks skipped stops as passed so they don't pop retroactively
       for (const c of clips) {
         if (c.timestamp <= target) {
           triggeredClipIds.add(c.id);
@@ -766,6 +955,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       }
     }
 
+    pendingSeek = { target, expiresAt: Date.now() + 1200 };
     lastPolledTime = target;
     currentTimeDisplay = target;
     timeReadoutEl.textContent = formatTime(target);
@@ -794,6 +984,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       }
     }
 
+    pendingSeek = { target: targetTime, expiresAt: Date.now() + 1200 };
     lastPolledTime = targetTime;
     currentTimeDisplay = targetTime;
     timeReadoutEl.textContent = formatTime(targetTime);
@@ -840,6 +1031,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     if (action === 'edit') {
       if (activeModal) return;
+      setCCMenuOpen(false);
       setDrawerOpen(false);
       ytController?.pause();
       activeModal = openClipModal({
@@ -848,13 +1040,20 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         onSaved: async () => {
           activeModal = null;
           await refreshClips();
+          updateSubtitleDisplay(currentTimeDisplay);
+          updateSkipIntroButton(currentTimeDisplay);
         },
         onDeleted: async () => {
           activeModal = null;
           await refreshClips();
+          updateSubtitleDisplay(currentTimeDisplay);
+          updateSkipIntroButton(currentTimeDisplay);
         },
         onClose: () => {
           activeModal = null;
+          updateSubtitleDisplay(currentTimeDisplay);
+          updateSkipIntroButton(currentTimeDisplay);
+          scheduleControlsFade();
         },
       });
       return;
@@ -872,25 +1071,15 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   // --- Initialize ---
 
   async function init() {
-    const [savedVideo, savedQuizMode, savedSubs, cachedTr] = await Promise.all([
+    const [savedVideo, savedQuizMode, savedEnCC, savedSoftZh, savedBurnedZh, cachedTr] = await Promise.all([
       getVideo(videoId),
       getSetting('quizModeEnabled', true),
-      getSetting('subtitlesEnabled', true),
+      getSetting('ytEnglishCCEnabled', true),
+      getSetting('zhOverlaySoft', true),
+      getSetting('zhOverlayBurnedIn', false),
       getTranscript(videoId),
     ]);
     if (destroyed) return;
-
-    quizMode = savedQuizMode !== false;
-    // If the episode already has burned-in subtitles (read via Gemini OCR), hide DramaClip's overlay by default
-    // so you don't see duplicate Chinese subtitles; user can still toggle "Subs" ON anytime.
-    const isBurnedIn = cachedTr?.source === 'gemini-ocr';
-    subtitlesEnabled = isBurnedIn ? false : savedSubs !== false;
-    transcriptLines = cachedTr?.lines || [];
-    introWindows = detectIntroWindows(transcriptLines);
-
-    updateQuizToggleUI();
-    updateSubtitlesToggleUI();
-    updateSkipIntroButton(initialTime != null ? initialTime : 0);
 
     video = savedVideo || {
       id: videoId,
@@ -899,27 +1088,54 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     };
     titleEl.textContent = video.title;
 
+    quizMode = savedQuizMode !== false;
+    englishCCEnabled = savedEnCC !== false;
+    transcriptLines = cachedTr?.lines || [];
+    transcriptSource = cachedTr?.source || null;
+    introWindows = detectIntroWindows(transcriptLines);
+
+    // Separate preferences for soft-sub vs burned-in episodes so you never accidentally
+    // get duplicate Chinese subtitles on a burned-in cdrama
+    const isBurnedIn = transcriptSource === 'gemini-ocr';
+    chineseSubsEnabled = isBurnedIn ? savedBurnedZh === true : savedSoftZh !== false;
+
+    const previewResumeTime =
+      initialTime != null && Number.isFinite(initialTime) && initialTime >= 0
+        ? initialTime
+        : video?.lastPosition >= 15
+          ? video.lastPosition
+          : 0;
+    currentTimeDisplay = previewResumeTime;
+    timeReadoutEl.textContent = formatTime(previewResumeTime);
+
     await refreshClips();
     if (destroyed) return;
 
-    // Show the first subtitle if available at t=0
-    updateSubtitleDisplay(0);
+    updateQuizToggleUI();
+    updateCaptionsUI();
+    updateSkipIntroButton(previewResumeTime);
+    updateSubtitleDisplay(previewResumeTime);
 
     try {
       ytController = await createYouTubeController('yt-player-mount', videoId, {
+        initialEnglishCC: englishCCEnabled,
         onStateChange: (state) => {
           if (destroyed) return;
           const t = ytController?.getCurrentTime?.() ?? currentTimeDisplay;
-          currentTimeDisplay = t;
-          timeReadoutEl.textContent = formatTime(t);
-          updateSubtitleDisplay(t);
-          updateSkipIntroButton(t);
+          if (!pendingSeek) {
+            currentTimeDisplay = t;
+            timeReadoutEl.textContent = formatTime(t);
+            updateSubtitleDisplay(t);
+            updateSkipIntroButton(t);
+          }
           if (state === YT_STATE.PLAYING) {
+            updatePlayPauseUI(true);
             scheduleControlsFade();
           } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
+            updatePlayPauseUI(false);
             clearFadeTimer();
             setControlsVisible(true);
-            saveVideoProgress(videoId, t, ytController?.getDuration?.() || 0).catch(() => {});
+            saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
           }
         },
         onError: (code) => {
@@ -990,6 +1206,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   return {
     destroy() {
       destroyed = true;
+      document.removeEventListener('click', handleDocumentClick);
+      window.removeEventListener('keydown', handleKeydown);
       if (currentTimeDisplay >= 5) {
         saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
       }

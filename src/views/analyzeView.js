@@ -204,9 +204,15 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             <button type="button" id="ocr-cancel-btn" class="btn btn-ghost">
               <span>Cancel</span>
             </button>
-            <button type="button" id="ocr-use-so-far-btn" class="btn btn-secondary" hidden>
-              <span>Stop &amp; analyze lines so far</span>
-            </button>
+            <div class="ocr-actions-right">
+              <button type="button" id="ocr-retry-btn" class="btn btn-secondary" hidden>
+                ${icon('refresh-cw', 15)}
+                <span>Retry</span>
+              </button>
+              <button type="button" id="ocr-use-so-far-btn" class="btn btn-primary" hidden>
+                <span>Stop &amp; analyze lines so far</span>
+              </button>
+            </div>
           </div>
         </section>
 
@@ -291,6 +297,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   const ocrSampleList = container.querySelector('#ocr-sample-list');
   const ocrErrorNote = container.querySelector('#ocr-error-note');
   const ocrCancelBtn = container.querySelector('#ocr-cancel-btn');
+  const ocrRetryBtn = container.querySelector('#ocr-retry-btn');
   const ocrUseSoFarBtn = container.querySelector('#ocr-use-so-far-btn');
 
   const previewView = container.querySelector('#analyze-preview-view');
@@ -428,6 +435,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
     ocrErrorNote.hidden = true;
     ocrErrorNote.textContent = '';
+    ocrRetryBtn.hidden = true;
     ocrUseSoFarBtn.hidden = true;
     ocrLiveSample.hidden = true;
     ocrSampleList.innerHTML = '';
@@ -585,11 +593,13 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       if (ocrCollectedLines.length > 0) {
         ocrErrorNote.textContent = `${err?.message || 'Stopped early.'} You can still click "Stop & analyze lines so far" to use the ${ocrCollectedLines.length} lines already extracted.`;
         ocrErrorNote.hidden = false;
+        ocrRetryBtn.hidden = false;
         ocrUseSoFarBtn.hidden = false;
       } else {
         ocrErrorNote.textContent =
           err?.message || 'Gemini subtitle extraction failed.';
         ocrErrorNote.hidden = false;
+        ocrRetryBtn.hidden = false;
       }
     } finally {
       ocrAbortController = null;
@@ -804,6 +814,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
   startGeminiOcrBtn.addEventListener('click', startGeminiBurnedInOcr);
   previewOcrBtn.addEventListener('click', startGeminiBurnedInOcr);
+  ocrRetryBtn.addEventListener('click', startGeminiBurnedInOcr);
 
   ocrCancelBtn.addEventListener('click', () => {
     cancelOcr();

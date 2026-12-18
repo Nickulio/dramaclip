@@ -72,6 +72,7 @@ export async function listVideosWithClipCounts() {
         ...v,
         clipCount: counts.get(v.id) || 0,
         hasTranscript: Boolean(tr?.lines?.length),
+        transcriptSource: tr?.source || null,
         transcriptLines: tr?.lines?.length || 0,
       };
     })
