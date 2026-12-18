@@ -2610,7 +2610,8 @@ button {
 
 .starter-card {
   display: grid;
-  grid-template-columns: minmax(260px, 340px) 1fr;
+  grid-template-columns: minmax(280px, 420px) 1fr;
+  align-items: stretch;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -2621,11 +2622,11 @@ button {
   display: block;
   padding: 0;
   border: 0;
-  border-right: 1px solid var(--border);
-  background: var(--stage-bg);
+  background: var(--bg-paper);
   aspect-ratio: 16 / 9;
   width: 100%;
-  height: 100%;
+  height: auto;
+  align-self: center;
   overflow: hidden;
 }
 
@@ -2637,11 +2638,12 @@ button {
 }
 
 .starter-body {
-  padding: 20px 24px;
+  padding: 18px 24px;
+  border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .starter-kicker-row {
@@ -2770,13 +2772,13 @@ button {
   }
 
   .starter-thumb-btn {
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
     height: auto;
   }
 
   .starter-body {
     padding: 16px;
+    border-left: 0;
+    border-top: 1px solid var(--border);
   }
 }
 
