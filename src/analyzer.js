@@ -93,7 +93,7 @@ function extractLineTokens(simplifiedText, segmenter, lexicon) {
  * - Frequency inside this episode
  * - Multi-word phrase / chengyu richness
  */
-function scoreCandidate({ word, hskLevel, freqRank, episodeCount, isChengyu }) {
+function scoreCandidate({ word, hskLevel, freqRank, episodeCount, isChengyu, feedbackRating = null }) {
   let score = 0;
 
   // 1. General dialogue frequency (top 10,000)
@@ -132,6 +132,13 @@ function scoreCandidate({ word, hskLevel, freqRank, episodeCount, isChengyu }) {
     score -= 4;
   }
 
+  // 5. User usefulness feedback loop (demote unhelpful picks, gently nudge helpful ones)
+  if (feedbackRating === 'not_useful') {
+    score -= 45;
+  } else if (feedbackRating === 'useful') {
+    score += 8;
+  }
+
   return Number(score.toFixed(2));
 }
 
@@ -148,6 +155,7 @@ export function analyzeTranscript({
   lines,
   lexicon,
   knownWords = new Set(),
+  feedbackMap = new Map(),
   targetCount = 10,
   minSpacingSeconds = MIN_SPACING_SECONDS,
 }) {
@@ -254,6 +262,7 @@ export function analyzeTranscript({
       freqRank: info.freqRank,
       episodeCount,
       isChengyu: info.isChengyu,
+      feedbackRating: feedbackMap?.get?.(word) || null,
     });
 
     // Rank this word's example lines: prefer clearest context (fewest other unknown words, 5-22 chars)

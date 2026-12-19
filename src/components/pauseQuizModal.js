@@ -1,9 +1,11 @@
 import {
+  getPhraseFeedback,
   markWordKnown,
   recordClipQuizResult,
   recordDeckReview,
   saveClipTranslation,
 } from '../db.js';
+import { clearPhraseFeedback, submitPhraseFeedback } from '../feedback.js';
 import { fetchSentenceTranslation, gradeAnswer } from '../grader.js';
 import { icon } from '../icons.js';
 import { formatDueLabel, ratingLabel } from '../sm2.js';
@@ -60,6 +62,8 @@ export function openPauseQuizModal({
   let recognition = null;
   let cancelReplayFn = null;
   let activeHandwritingModal = null;
+  let feedbackRating = null; // 'useful' | 'not_useful' | null
+  let feedbackNote = '';
   let closed = false;
 
   const SpeechRecognitionCtor = getSpeechRecognitionCtor();
@@ -176,8 +180,13 @@ export function openPauseQuizModal({
           ? 'okay'
           : 'missed';
 
-    const updated = clip.id ? await recordClipQuizResult(clip.id, mappedGrade) : null;
-    const deckUpdated = await recordDeckReview(clip, verdict);
+    const [updated, deckUpdated, existingFeedback] = await Promise.all([
+      clip.id ? recordClipQuizResult(clip.id, mappedGrade) : Promise.resolve(null),
+      recordDeckReview(clip, verdict),
+      getPhraseFeedback(clip.hanzi).catch(() => null),
+    ]);
+    feedbackRating = existingFeedback?.rating || null;
+    feedbackNote = feedbackRating ? 'Saved' : '';
     if (deckUpdated) {
       lastResult.rating = deckUpdated.lastRating;
       lastResult.nextDueLabel = formatDueLabel(deckUpdated.dueAt);
@@ -627,6 +636,35 @@ export function openPauseQuizModal({
             <span>${escapeHtml(continueLabel)}</span>
             ${icon('arrow-right', 17)}
           </button>
+
+          <div class="teach-feedback-row">
+            <span class="teach-feedback-prompt">
+              <span>Helpful phrase?</span>
+              <span id="teach-feedback-status" class="teach-feedback-status" ${feedbackNote ? '' : 'hidden'}>${escapeHtml(feedbackNote)}</span>
+            </span>
+            <div class="teach-feedback-btns" role="group" aria-label="Rate phrase usefulness">
+              <button
+                type="button"
+                class="feedback-icon-btn ${feedbackRating === 'useful' ? 'is-selected' : ''}"
+                data-feedback="useful"
+                aria-label="Useful phrase"
+                aria-pressed="${feedbackRating === 'useful' ? 'true' : 'false'}"
+                title="Useful phrase"
+              >
+                ${icon('thumbs-up', 14)}
+              </button>
+              <button
+                type="button"
+                class="feedback-icon-btn ${feedbackRating === 'not_useful' ? 'is-selected is-down' : ''}"
+                data-feedback="not_useful"
+                aria-label="Not useful"
+                aria-pressed="${feedbackRating === 'not_useful' ? 'true' : 'false'}"
+                title="Not useful"
+              >
+                ${icon('thumbs-down', 14)}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -640,6 +678,48 @@ export function openPauseQuizModal({
     overlay.querySelector('#btn-practice-writing')?.addEventListener('click', openHandwritingPractice);
     overlay.querySelector('#teach-known-btn').addEventListener('click', handleMarkKnown);
     overlay.querySelector('#btn-teach-continue').addEventListener('click', () => cleanupAndClose(true));
+
+    const feedbackBtnsWrap = overlay.querySelector('.teach-feedback-btns');
+    const feedbackStatusEl = overlay.querySelector('#teach-feedback-status');
+    feedbackBtnsWrap?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-feedback]');
+      if (!btn) return;
+      const chosen = btn.dataset.feedback;
+      const nextRating = feedbackRating === chosen ? null : chosen;
+      feedbackRating = nextRating;
+      feedbackNote = nextRating ? 'Noted' : 'Cleared';
+
+      feedbackBtnsWrap.querySelectorAll('[data-feedback]').forEach((el) => {
+        const isOn = el.dataset.feedback === feedbackRating;
+        el.classList.toggle('is-selected', isOn);
+        el.classList.toggle('is-down', isOn && el.dataset.feedback === 'not_useful');
+        el.setAttribute('aria-pressed', String(isOn));
+      });
+      if (feedbackStatusEl) {
+        feedbackStatusEl.textContent = feedbackNote;
+        feedbackStatusEl.hidden = false;
+      }
+
+      try {
+        if (nextRating) {
+          await submitPhraseFeedback({
+            word: clip.hanzi,
+            rating: nextRating,
+            pinyin: clip.pinyin,
+            meaning: clip.meaning,
+            videoId: clip.videoId,
+            sentence: clip.sentence,
+            hskLevel: clip.hskLevel,
+            isChengyu: clip.isChengyu,
+            source: progressLabel ? 'review' : 'teach_card',
+          });
+        } else {
+          await clearPhraseFeedback(clip.hanzi, progressLabel ? 'review' : 'teach_card');
+        }
+      } catch {
+        // Non-fatal
+      }
+    });
   }
 
   function render() {

@@ -5,15 +5,18 @@ import {
   getStudyStats,
   importAllData,
   listKnownWords,
+  listPhraseFeedback,
   setSetting,
   unmarkWordKnown,
 } from '../db.js';
+import { clearPhraseFeedback } from '../feedback.js';
 import { icon } from '../icons.js';
 import { escapeHtml } from '../utils.js';
 
 export function renderSettingsView(container, { onNavigate }) {
   let destroyed = false;
   let knownWords = [];
+  let feedbackRows = [];
 
   const header = renderAppHeader('settings', { onNavigate });
 
@@ -113,6 +116,23 @@ export function renderSettingsView(container, { onNavigate }) {
           </p>
           <div id="known-words-list" class="known-words-list"></div>
         </section>
+
+        <section class="settings-section">
+          <div class="section-header">
+            <h2 class="section-title">Phrase Feedback</h2>
+            <span id="feedback-summary-count" class="muted-count">0 rated</span>
+          </div>
+          <p class="muted-small" style="margin-top: 0;">
+            Optional thumbs up/down ratings at the bottom of Teach Cards. Unhelpful picks are deprioritized in future episodes on this device and sent to server logs for tuning.
+          </p>
+          <div id="feedback-words-list" class="known-words-list"></div>
+          <div class="feedback-export-row">
+            <button type="button" id="export-feedback-btn" class="btn btn-ghost btn-sm" hidden>
+              ${icon('download', 14)}
+              <span>Export feedback JSON</span>
+            </button>
+          </div>
+        </section>
       </main>
     </div>
   `;
@@ -131,6 +151,9 @@ export function renderSettingsView(container, { onNavigate }) {
   const backupStatusEl = container.querySelector('#backup-status');
   const knownCountEl = container.querySelector('#known-words-count');
   const knownListEl = container.querySelector('#known-words-list');
+  const feedbackCountEl = container.querySelector('#feedback-summary-count');
+  const feedbackListEl = container.querySelector('#feedback-words-list');
+  const exportFeedbackBtn = container.querySelector('#export-feedback-btn');
 
   let savedTimer = null;
   function flashSaved() {
@@ -168,12 +191,47 @@ export function renderSettingsView(container, { onNavigate }) {
       .join('');
   }
 
+  function renderFeedback() {
+    const usefulCount = feedbackRows.filter((r) => r.rating === 'useful').length;
+    const notUsefulCount = feedbackRows.length - usefulCount;
+    feedbackCountEl.textContent =
+      feedbackRows.length === 0
+        ? '0 rated'
+        : `${usefulCount} useful · ${notUsefulCount} not useful`;
+
+    exportFeedbackBtn.hidden = feedbackRows.length === 0;
+
+    if (feedbackRows.length === 0) {
+      feedbackListEl.innerHTML =
+        '<p class="muted-small">No phrases rated yet.</p>';
+      return;
+    }
+
+    feedbackListEl.innerHTML = feedbackRows
+      .map(
+        (row) => `
+        <button
+          type="button"
+          class="known-word-chip feedback-word-chip ${row.rating === 'not_useful' ? 'is-down' : ''}"
+          data-feedback-word="${escapeHtml(row.word)}"
+          title="Remove rating for ${escapeHtml(row.word)} (${row.rating === 'useful' ? 'useful' : 'not useful'})"
+        >
+          ${icon(row.rating === 'useful' ? 'thumbs-up' : 'thumbs-down', 12)}
+          <span lang="zh-CN">${escapeHtml(row.word)}</span>
+          ${icon('x', 12)}
+        </button>
+      `
+      )
+      .join('');
+  }
+
   async function refresh() {
-    const [stats, countSetting, spacingSetting, known] = await Promise.all([
+    const [stats, countSetting, spacingSetting, known, feedback] = await Promise.all([
       getStudyStats(),
       getSetting('autoStopCount', 10),
       getSetting('minSpacingSeconds', 90),
       listKnownWords(),
+      listPhraseFeedback(),
     ]);
     if (destroyed) return;
 
@@ -186,7 +244,9 @@ export function renderSettingsView(container, { onNavigate }) {
     spacingSelect.value = String(spacingSetting || 90);
 
     knownWords = known;
+    feedbackRows = feedback;
     renderKnownWords();
+    renderFeedback();
     navCtrl.refreshDue();
   }
 
@@ -247,6 +307,41 @@ export function renderSettingsView(container, { onNavigate }) {
     if (!btn) return;
     await unmarkWordKnown(btn.dataset.word);
     await refresh();
+  });
+
+  feedbackListEl.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-feedback-word]');
+    if (!btn) return;
+    await clearPhraseFeedback(btn.dataset.feedbackWord, 'settings');
+    await refresh();
+  });
+
+  exportFeedbackBtn.addEventListener('click', () => {
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          {
+            app: 'DramaClip',
+            exportedAt: new Date().toISOString(),
+            total: feedbackRows.length,
+            useful: feedbackRows.filter((r) => r.rating === 'useful').length,
+            notUseful: feedbackRows.filter((r) => r.rating === 'not_useful').length,
+            ratings: feedbackRows,
+          },
+          null,
+          2
+        ),
+      ],
+      { type: 'application/json' }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dramaclip-feedback-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   });
 
   refresh();

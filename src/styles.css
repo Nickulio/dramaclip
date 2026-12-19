@@ -2887,3 +2887,77 @@ button {
     border-top: 1px solid var(--border);
   }
 }
+
+/* ---------- Subtle Phrase Feedback Row (Teach Card footer & Settings) ---------- */
+
+.teach-feedback-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.teach-feedback-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+.teach-feedback-status {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.teach-feedback-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.feedback-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-secondary);
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
+  touch-action: manipulation;
+}
+
+.feedback-icon-btn:hover {
+  background: var(--bg-tint);
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+.feedback-icon-btn.is-selected {
+  background: var(--bg-tint);
+  border-color: var(--border-ink);
+  color: var(--ink);
+}
+
+.feedback-icon-btn.is-selected.is-down {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.feedback-word-chip.is-down {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.feedback-export-row {
+  margin-top: 12px;
+}

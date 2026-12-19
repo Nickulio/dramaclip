@@ -1,6 +1,7 @@
 import { analyzeTranscript } from '../analyzer.js';
 import {
   getKnownWordsSet,
+  getPhraseFeedbackMap,
   getSetting,
   getTranscript,
   getVideo,
@@ -735,7 +736,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       setStepState('dictionary', 'done', 'CC-CEDICT, HSK 1–6 & frequency lists ready');
 
       setStepState('segment', 'active', `Segmenting ${tr.lines.length} subtitle lines…`);
-      const knownWords = await getKnownWordsSet();
+      const [knownWords, feedbackMap] = await Promise.all([
+        getKnownWordsSet(),
+        getPhraseFeedbackMap(),
+      ]);
       if (destroyed) return;
 
       await new Promise((r) => setTimeout(r, 40));
@@ -746,6 +750,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         lines: tr.lines,
         lexicon,
         knownWords,
+        feedbackMap,
         targetCount,
         minSpacingSeconds,
       });

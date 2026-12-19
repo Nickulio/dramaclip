@@ -2,7 +2,7 @@ import { openDB } from 'idb';
 import { computeNextSM2, computeStreak, localDateKey, verdictToRating } from './sm2.js';
 
 const DB_NAME = 'dramaclip-db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const HANZI_CDN_BASE = 'https://cdn.jsdelivr.net/npm/hanzi-writer-data@2.0';
 
 let dbPromise = null;
@@ -38,6 +38,11 @@ export function getDB() {
         if (!db.objectStoreNames.contains('reviewDeck')) {
           const deckStore = db.createObjectStore('reviewDeck', { keyPath: 'word' });
           deckStore.createIndex('by-dueAt', 'dueAt');
+        }
+        // v4 store: inconspicuous per-phrase usefulness feedback (keyed by simplified word)
+        if (!db.objectStoreNames.contains('phraseFeedback')) {
+          const fbStore = db.createObjectStore('phraseFeedback', { keyPath: 'word' });
+          fbStore.createIndex('by-updatedAt', 'updatedAt');
         }
       },
     });
@@ -426,6 +431,73 @@ export async function unmarkWordKnown(word) {
   await db.delete('knownWords', clean);
 }
 
+// --- Phrase Feedback ---
+
+export async function getPhraseFeedback(word) {
+  const clean = String(word || '').trim();
+  if (!clean) return null;
+  const db = await getDB();
+  return db.get('phraseFeedback', clean);
+}
+
+export async function savePhraseFeedback({
+  word,
+  rating,
+  pinyin = '',
+  meaning = '',
+  videoId = null,
+  sentence = '',
+  hskLevel = null,
+  isChengyu = false,
+  source = 'teach_card',
+}) {
+  const clean = String(word || '').trim();
+  if (!clean || (rating !== 'useful' && rating !== 'not_useful')) return null;
+  const db = await getDB();
+  const existing = await db.get('phraseFeedback', clean);
+  const now = Date.now();
+  const record = {
+    word: clean,
+    rating,
+    pinyin: String(pinyin || existing?.pinyin || '').trim(),
+    meaning: String(meaning || existing?.meaning || '').trim(),
+    videoId: videoId || existing?.videoId || null,
+    sentence: String(sentence || existing?.sentence || '').trim(),
+    hskLevel: hskLevel ?? existing?.hskLevel ?? null,
+    isChengyu: Boolean(isChengyu ?? existing?.isChengyu ?? false),
+    source: source || existing?.source || 'teach_card',
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+  await db.put('phraseFeedback', record);
+  return record;
+}
+
+export async function deletePhraseFeedback(word) {
+  const clean = String(word || '').trim();
+  if (!clean) return;
+  const db = await getDB();
+  await db.delete('phraseFeedback', clean);
+}
+
+export async function listPhraseFeedback() {
+  const db = await getDB();
+  const rows = await db.getAll('phraseFeedback');
+  return rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export async function getPhraseFeedbackMap() {
+  const db = await getDB();
+  const rows = await db.getAll('phraseFeedback');
+  const map = new Map();
+  for (const row of rows) {
+    if (row?.word && (row.rating === 'useful' || row.rating === 'not_useful')) {
+      map.set(row.word, row.rating);
+    }
+  }
+  return map;
+}
+
 // --- Stats ---
 
 export async function getStudyStats() {
@@ -453,14 +525,16 @@ export async function getStudyStats() {
 
 export async function exportAllData() {
   const db = await getDB();
-  const [videos, clips, transcripts, reviewDeck, knownWords, settings] = await Promise.all([
-    db.getAll('videos'),
-    db.getAll('clips'),
-    db.getAll('transcripts'),
-    db.getAll('reviewDeck'),
-    db.getAll('knownWords'),
-    db.getAll('settings'),
-  ]);
+  const [videos, clips, transcripts, reviewDeck, knownWords, phraseFeedback, settings] =
+    await Promise.all([
+      db.getAll('videos'),
+      db.getAll('clips'),
+      db.getAll('transcripts'),
+      db.getAll('reviewDeck'),
+      db.getAll('knownWords'),
+      db.getAll('phraseFeedback'),
+      db.getAll('settings'),
+    ]);
 
   return {
     app: 'DramaClip',
@@ -472,6 +546,7 @@ export async function exportAllData() {
       transcripts,
       reviewDeck,
       knownWords,
+      phraseFeedback,
       settings,
     },
   };
@@ -484,7 +559,15 @@ export async function importAllData(payload) {
   }
 
   const db = await getDB();
-  const stores = ['videos', 'clips', 'transcripts', 'reviewDeck', 'knownWords', 'settings'];
+  const stores = [
+    'videos',
+    'clips',
+    'transcripts',
+    'reviewDeck',
+    'knownWords',
+    'phraseFeedback',
+    'settings',
+  ];
   const tx = db.transaction(stores, 'readwrite');
 
   let importedCounts = {};
