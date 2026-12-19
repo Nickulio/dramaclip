@@ -48,6 +48,22 @@ export function getDB() {
       terminated() {
         dbPromise = null;
       },
+    }).catch((err) => {
+      if (err?.name === 'VersionError') {
+        // Browser already upgraded dramaclip-db to a newer version (e.g., briefly deployed v4):
+        // open at its existing version so all data and v3 stores remain usable with zero errors.
+        return openDB(DB_NAME, undefined, {
+          blocking() {
+            dbPromise?.then((db) => db.close()).catch(() => {});
+            dbPromise = null;
+          },
+          terminated() {
+            dbPromise = null;
+          },
+        });
+      }
+      dbPromise = null;
+      throw err;
     });
   }
   return dbPromise;
