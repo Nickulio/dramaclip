@@ -2427,18 +2427,19 @@ button {
 }
 
 .nav-add-btn {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  min-height: 34px;
-  margin-right: 4px;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-right: 8px;
+  padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--bg-surface);
   color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 500;
+  white-space: nowrap;
   transition: background-color var(--motion), border-color var(--motion), color var(--motion);
   touch-action: manipulation;
 }
@@ -2633,6 +2634,11 @@ button {
 
 .starter-section {
   margin-top: 40px;
+}
+
+.starter-section-top {
+  margin-top: 0;
+  margin-bottom: 36px;
 }
 
 .starter-card {

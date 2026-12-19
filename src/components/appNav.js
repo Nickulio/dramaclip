@@ -25,10 +25,11 @@ export function renderAppHeader(activeTab, { onNavigate }) {
             type="button"
             id="nav-add-btn"
             class="nav-add-btn"
-            aria-label="Add YouTube episode or clip"
-            title="Add YouTube episode"
+            aria-label="Add new series"
+            title="Add a new YouTube series or episode"
           >
-            ${icon('plus', 16)}
+            ${icon('plus', 15)}
+            <span>Add new series</span>
           </button>
           <button
             type="button"

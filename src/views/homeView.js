@@ -27,15 +27,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       ${header.html}
 
       <main class="home-main">
-        <section class="library-section" aria-label="Saved videos">
-          <div class="section-header">
-            <h2 class="section-title">Library</h2>
-            <span id="library-count" class="muted-count"></span>
-          </div>
-          <div id="video-grid" class="video-grid"></div>
-        </section>
-
-        <section class="starter-section" aria-label="Starter recommendation">
+        <section class="starter-section starter-section-top" aria-label="Starter recommendation">
           <div class="section-header">
             <h2 class="section-title">Starter Recommendation</h2>
             <span class="muted-count">${STARTER_SERIES.episodes.length} public episodes · ${STARTER_SERIES.totalEpisodes} total</span>
@@ -135,7 +127,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
               })
               .join('')}
             <div class="starter-ep-footer">
-              <span class="muted-small">Episodes 16–${STARTER_SERIES.totalEpisodes} aren't listed publicly via YouTube's feed — use the <strong>+</strong> button beside Library to paste any episode link from the playlist.</span>
+              <span class="muted-small">Episodes 16–${STARTER_SERIES.totalEpisodes} aren't listed publicly via YouTube's feed — use <strong>Add new series</strong> beside Library to paste any episode link from the playlist.</span>
               <a
                 class="starter-playlist-link"
                 href="${escapeHtml(STARTER_SERIES.playlistUrl)}"
@@ -147,6 +139,14 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
               </a>
             </div>
           </div>
+        </section>
+
+        <section class="library-section" aria-label="Saved videos">
+          <div class="section-header">
+            <h2 class="section-title">Library</h2>
+            <span id="library-count" class="muted-count"></span>
+          </div>
+          <div id="video-grid" class="video-grid"></div>
         </section>
       </main>
     </div>
@@ -193,22 +193,41 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     });
   }
 
-  function renderGrid() {
-    countEl.textContent =
-      videos.length === 1 ? '1 video' : `${videos.length} videos`;
+  function sortLibraryVideos(list) {
+    const starterOrder = new Map(STARTER_SERIES.episodes.map((ep, idx) => [ep.id, idx]));
+    return [...list].sort((a, b) => {
+      const aStarter = starterOrder.has(a.id);
+      const bStarter = starterOrder.has(b.id);
+      // Keep starter episodes together in ascending EP01 -> EP15 order going down
+      if (aStarter && bStarter) {
+        return starterOrder.get(a.id) - starterOrder.get(b.id);
+      }
+      // Put starter series first so EP01 starts right at the top
+      if (aStarter !== bStarter) {
+        return aStarter ? -1 : 1;
+      }
+      // Non-starter episodes sorted newest first
+      return (b.addedAt || 0) - (a.addedAt || 0);
+    });
+  }
 
-    if (videos.length === 0) {
+  function renderGrid() {
+    const ordered = sortLibraryVideos(videos);
+    countEl.textContent =
+      ordered.length === 1 ? '1 video' : `${ordered.length} videos`;
+
+    if (ordered.length === 0) {
       gridEl.innerHTML = `
         <div class="empty-state">
           <div class="empty-hanzi" lang="zh-CN">开始看剧</div>
           <p class="empty-title">Your notebook is empty</p>
           <p class="empty-desc">
-            Tap the <strong>+</strong> button beside Library to add a YouTube episode, or start with the recommended series below.
+            Tap <strong>Add new series</strong> beside Library to add a YouTube episode, or start with the recommended series above.
           </p>
         </div>
       `;
     } else {
-      gridEl.innerHTML = videos
+      gridEl.innerHTML = ordered
         .map((video) => {
           const stopLabel =
             video.clipCount === 1 ? '1 stop' : `${video.clipCount} stops`;

@@ -25,7 +25,7 @@ export function openAddVideoModal({ onAdded, onClose } = {}) {
   overlay.innerHTML = `
     <div class="paper-sheet modal-card add-video-modal-card">
       <div class="modal-header">
-        <h2 id="add-video-modal-title" class="modal-title">Add YouTube Episode</h2>
+        <h2 id="add-video-modal-title" class="modal-title">Add New Series</h2>
         <button type="button" id="add-modal-close" class="icon-btn" aria-label="Close">
           ${icon('x', 18)}
         </button>
