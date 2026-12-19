@@ -2,8 +2,9 @@ import { openDB } from 'idb';
 import { computeNextSM2, computeStreak, localDateKey, verdictToRating } from './sm2.js';
 
 const DB_NAME = 'dramaclip-db';
-const DB_VERSION = 4;
+const DB_VERSION = 3;
 const HANZI_CDN_BASE = 'https://cdn.jsdelivr.net/npm/hanzi-writer-data@2.0';
+const PHRASE_FEEDBACK_KEY = 'phraseFeedback';
 
 let dbPromise = null;
 
@@ -39,11 +40,13 @@ export function getDB() {
           const deckStore = db.createObjectStore('reviewDeck', { keyPath: 'word' });
           deckStore.createIndex('by-dueAt', 'dueAt');
         }
-        // v4 store: inconspicuous per-phrase usefulness feedback (keyed by simplified word)
-        if (!db.objectStoreNames.contains('phraseFeedback')) {
-          const fbStore = db.createObjectStore('phraseFeedback', { keyPath: 'word' });
-          fbStore.createIndex('by-updatedAt', 'updatedAt');
-        }
+      },
+      blocking() {
+        dbPromise?.then((db) => db.close()).catch(() => {});
+        dbPromise = null;
+      },
+      terminated() {
+        dbPromise = null;
       },
     });
   }
@@ -431,13 +434,19 @@ export async function unmarkWordKnown(word) {
   await db.delete('knownWords', clean);
 }
 
-// --- Phrase Feedback ---
+// --- Phrase Feedback (stored in existing settings store to avoid blocking open tabs on schema bumps) ---
+
+async function readPhraseFeedbackStore() {
+  const db = await getDB();
+  const row = await db.get('settings', PHRASE_FEEDBACK_KEY);
+  return row?.value && typeof row.value === 'object' ? row.value : {};
+}
 
 export async function getPhraseFeedback(word) {
   const clean = String(word || '').trim();
   if (!clean) return null;
-  const db = await getDB();
-  return db.get('phraseFeedback', clean);
+  const store = await readPhraseFeedbackStore();
+  return store[clean] || null;
 }
 
 export async function savePhraseFeedback({
@@ -454,7 +463,9 @@ export async function savePhraseFeedback({
   const clean = String(word || '').trim();
   if (!clean || (rating !== 'useful' && rating !== 'not_useful')) return null;
   const db = await getDB();
-  const existing = await db.get('phraseFeedback', clean);
+  const row = await db.get('settings', PHRASE_FEEDBACK_KEY);
+  const store = row?.value && typeof row.value === 'object' ? { ...row.value } : {};
+  const existing = store[clean] || null;
   const now = Date.now();
   const record = {
     word: clean,
@@ -469,7 +480,8 @@ export async function savePhraseFeedback({
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
-  await db.put('phraseFeedback', record);
+  store[clean] = record;
+  await db.put('settings', { key: PHRASE_FEEDBACK_KEY, value: store });
   return record;
 }
 
@@ -477,23 +489,25 @@ export async function deletePhraseFeedback(word) {
   const clean = String(word || '').trim();
   if (!clean) return;
   const db = await getDB();
-  await db.delete('phraseFeedback', clean);
+  const row = await db.get('settings', PHRASE_FEEDBACK_KEY);
+  const store = row?.value && typeof row.value === 'object' ? { ...row.value } : {};
+  if (!(clean in store)) return;
+  delete store[clean];
+  await db.put('settings', { key: PHRASE_FEEDBACK_KEY, value: store });
 }
 
 export async function listPhraseFeedback() {
-  const db = await getDB();
-  const rows = await db.getAll('phraseFeedback');
-  return rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const store = await readPhraseFeedbackStore();
+  return Object.values(store)
+    .filter((row) => row && row.word && (row.rating === 'useful' || row.rating === 'not_useful'))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
 export async function getPhraseFeedbackMap() {
-  const db = await getDB();
-  const rows = await db.getAll('phraseFeedback');
+  const rows = await listPhraseFeedback();
   const map = new Map();
   for (const row of rows) {
-    if (row?.word && (row.rating === 'useful' || row.rating === 'not_useful')) {
-      map.set(row.word, row.rating);
-    }
+    map.set(row.word, row.rating);
   }
   return map;
 }
@@ -525,16 +539,14 @@ export async function getStudyStats() {
 
 export async function exportAllData() {
   const db = await getDB();
-  const [videos, clips, transcripts, reviewDeck, knownWords, phraseFeedback, settings] =
-    await Promise.all([
-      db.getAll('videos'),
-      db.getAll('clips'),
-      db.getAll('transcripts'),
-      db.getAll('reviewDeck'),
-      db.getAll('knownWords'),
-      db.getAll('phraseFeedback'),
-      db.getAll('settings'),
-    ]);
+  const [videos, clips, transcripts, reviewDeck, knownWords, settings] = await Promise.all([
+    db.getAll('videos'),
+    db.getAll('clips'),
+    db.getAll('transcripts'),
+    db.getAll('reviewDeck'),
+    db.getAll('knownWords'),
+    db.getAll('settings'),
+  ]);
 
   return {
     app: 'DramaClip',
@@ -546,7 +558,6 @@ export async function exportAllData() {
       transcripts,
       reviewDeck,
       knownWords,
-      phraseFeedback,
       settings,
     },
   };
@@ -559,15 +570,7 @@ export async function importAllData(payload) {
   }
 
   const db = await getDB();
-  const stores = [
-    'videos',
-    'clips',
-    'transcripts',
-    'reviewDeck',
-    'knownWords',
-    'phraseFeedback',
-    'settings',
-  ];
+  const stores = ['videos', 'clips', 'transcripts', 'reviewDeck', 'knownWords', 'settings'];
   const tx = db.transaction(stores, 'readwrite');
 
   let importedCounts = {};
@@ -579,6 +582,18 @@ export async function importAllData(payload) {
       }
     }
     importedCounts[storeName] = items.length;
+  }
+
+  // Accept legacy v4 backups that stored phraseFeedback as a top-level array
+  if (Array.isArray(data.phraseFeedback) && data.phraseFeedback.length > 0) {
+    const row = await tx.objectStore('settings').get(PHRASE_FEEDBACK_KEY);
+    const merged = row?.value && typeof row.value === 'object' ? { ...row.value } : {};
+    for (const entry of data.phraseFeedback) {
+      if (entry?.word && (entry.rating === 'useful' || entry.rating === 'not_useful')) {
+        merged[entry.word] = entry;
+      }
+    }
+    await tx.objectStore('settings').put({ key: PHRASE_FEEDBACK_KEY, value: merged });
   }
 
   await tx.done;

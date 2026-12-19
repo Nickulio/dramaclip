@@ -1,7 +1,24 @@
 import { getSetting, setSetting } from './db.js';
 
+const THEME_STORAGE_KEY = 'dramaclip-theme';
 let currentTheme = 'light';
 const listeners = new Set();
+
+function readCachedTheme() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+function writeCachedTheme(theme) {
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Non-fatal
+  }
+}
 
 function applyThemeToDOM(theme) {
   currentTheme = theme === 'dark' ? 'dark' : 'light';
@@ -17,12 +34,15 @@ function applyThemeToDOM(theme) {
 }
 
 export async function initTheme() {
-  applyThemeToDOM('light');
+  const cached = readCachedTheme();
+  applyThemeToDOM(cached);
   try {
-    const saved = await getSetting('theme', 'light');
-    applyThemeToDOM(saved === 'dark' ? 'dark' : 'light');
+    const saved = await getSetting('theme', cached);
+    const resolved = saved === 'dark' ? 'dark' : 'light';
+    applyThemeToDOM(resolved);
+    writeCachedTheme(resolved);
   } catch {
-    applyThemeToDOM('light');
+    // Keep cached theme
   }
   return currentTheme;
 }
@@ -34,6 +54,7 @@ export function getTheme() {
 export async function toggleTheme() {
   const next = currentTheme === 'light' ? 'dark' : 'light';
   applyThemeToDOM(next);
+  writeCachedTheme(next);
   try {
     await setSetting('theme', next);
   } catch {

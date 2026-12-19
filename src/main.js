@@ -70,9 +70,9 @@ function navigate(hash) {
 
 window.addEventListener('hashchange', mountRoute);
 
-initTheme().then(() => {
-  mountRoute();
-});
+// Mount immediately so a slow or blocked IndexedDB connection can never leave a blank page
+mountRoute();
+initTheme();
 
 // Register Service Worker only in production builds; in local dev, unregister stale SWs so Vite HMR is never shadowed
 if ('serviceWorker' in navigator) {

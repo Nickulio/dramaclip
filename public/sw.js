@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dramaclip-shell-v4';
+const CACHE_NAME = 'dramaclip-shell-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
