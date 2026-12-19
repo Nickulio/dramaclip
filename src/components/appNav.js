@@ -1,6 +1,7 @@
 import { getDueReviewCount } from '../db.js';
 import { icon } from '../icons.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
+import { openAddVideoModal } from './addVideoModal.js';
 
 /**
  * Render the shared flat ink-on-paper top navigation bar for Library, Review, and Stats & Settings.
@@ -20,6 +21,15 @@ export function renderAppHeader(activeTab, { onNavigate }) {
         </a>
 
         <nav class="main-nav" aria-label="Primary navigation">
+          <button
+            type="button"
+            id="nav-add-btn"
+            class="nav-add-btn"
+            aria-label="Add YouTube episode or clip"
+            title="Add YouTube episode"
+          >
+            ${icon('plus', 16)}
+          </button>
           <button
             type="button"
             class="nav-tab ${activeTab === 'home' ? 'is-active' : ''}"
@@ -65,6 +75,20 @@ export function renderAppHeader(activeTab, { onNavigate }) {
   function bind(rootEl) {
     const themeBtn = rootEl.querySelector('#theme-toggle-btn');
     const dueEl = rootEl.querySelector('#nav-due-count');
+    const addBtn = rootEl.querySelector('#nav-add-btn');
+    let addModal = null;
+
+    addBtn?.addEventListener('click', () => {
+      addModal = openAddVideoModal({
+        onAdded: (videoId) => {
+          addModal = null;
+          onNavigate?.(`#/video/${videoId}/analyze`);
+        },
+        onClose: () => {
+          addModal = null;
+        },
+      });
+    });
 
     const unsubTheme = onThemeChange(() => {
       if (themeBtn) themeBtn.innerHTML = themeIcon();
@@ -98,6 +122,8 @@ export function renderAppHeader(activeTab, { onNavigate }) {
     return {
       refreshDue,
       destroy() {
+        addModal?.close?.();
+        addModal = null;
         unsubTheme();
       },
     };

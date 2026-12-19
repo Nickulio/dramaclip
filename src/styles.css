@@ -2426,6 +2426,33 @@ button {
   gap: 4px;
 }
 
+.nav-add-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  margin-right: 4px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--ink);
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
+  touch-action: manipulation;
+}
+
+.nav-add-btn:hover {
+  background: var(--bg-tint);
+  border-color: var(--ink);
+}
+
+.add-video-modal-card {
+  width: min(560px, 100%);
+  padding: 22px 24px;
+}
+
 .nav-tab {
   display: inline-flex;
   align-items: center;

@@ -7,16 +7,17 @@ import {
 import { icon } from '../icons.js';
 import { STARTER_SERIES } from '../starter.js';
 import {
-  escapeHtml,
-  extractYouTubeId,
-  fetchYouTubeTitle,
-  formatTime,
-} from '../utils.js';
+  addAllStarterEpisodes,
+  ensureStarterSeriesSeeded,
+  fetchPreAnalyzedStarter,
+} from '../starterSeed.js';
+import { escapeHtml, formatTime } from '../utils.js';
 
 export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVideo }) {
   let videos = [];
-  let isAdding = false;
   let episodesOpen = false;
+  let preAnalyzedIds = new Set();
+  let destroyed = false;
 
   const header = renderAppHeader('home', { onNavigate });
   const firstEpisode = STARTER_SERIES.episodes[0];
@@ -26,31 +27,6 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       ${header.html}
 
       <main class="home-main">
-        <section class="add-video-bar" aria-label="Add YouTube video">
-          <form id="add-video-form" class="add-video-form" novalidate>
-            <label class="add-video-label" for="yt-url-input">Add a YouTube episode or clip</label>
-            <div class="add-video-inputs">
-              <input
-                id="yt-url-input"
-                name="url"
-                type="text"
-                class="text-input input-lg"
-                placeholder="Paste a YouTube URL or 11-character video ID"
-                autocomplete="off"
-                autocorrect="off"
-                autocapitalize="off"
-                spellcheck="false"
-                enterkeyhint="go"
-              />
-              <button type="submit" id="add-video-btn" class="btn btn-primary btn-lg">
-                ${icon('plus', 18)}
-                <span>Add &amp; Analyze</span>
-              </button>
-            </div>
-            <p id="add-video-error" class="form-error" role="alert" hidden></p>
-          </form>
-        </section>
-
         <section class="library-section" aria-label="Saved videos">
           <div class="section-header">
             <h2 class="section-title">Library</h2>
@@ -62,7 +38,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
         <section class="starter-section" aria-label="Starter recommendation">
           <div class="section-header">
             <h2 class="section-title">Starter Recommendation</h2>
-            <span class="muted-count">${STARTER_SERIES.totalEpisodes}-episode playlist</span>
+            <span class="muted-count">${STARTER_SERIES.episodes.length} public episodes · ${STARTER_SERIES.totalEpisodes} total</span>
           </div>
 
           <article class="starter-card">
@@ -112,6 +88,16 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                   ${icon('chevron-down', 16)}
                 </button>
 
+                <button
+                  type="button"
+                  id="starter-add-all"
+                  class="btn btn-ghost"
+                  hidden
+                >
+                  ${icon('plus', 15)}
+                  <span>Add all ${STARTER_SERIES.episodes.length}</span>
+                </button>
+
                 <a
                   class="btn btn-ghost"
                   href="${escapeHtml(STARTER_SERIES.playlistUrl)}"
@@ -134,7 +120,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                     <span class="starter-ep-num">${epLabel}</span>
                     <div class="starter-ep-info">
                       <span class="starter-ep-title" lang="zh-CN">${escapeHtml(ep.subtitle)}</span>
-                      <span class="starter-ep-meta">${ep.duration ? escapeHtml(ep.duration) : 'Full episode'}</span>
+                      <span class="starter-ep-meta" data-ep-meta="${escapeHtml(ep.id)}">${ep.duration ? escapeHtml(ep.duration) : 'Full episode'}</span>
                     </div>
                     <button
                       type="button"
@@ -149,7 +135,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
               })
               .join('')}
             <div class="starter-ep-footer">
-              <span class="muted-small">Episodes 16–${STARTER_SERIES.totalEpisodes} are on the YouTube playlist — copy any episode URL and paste it above.</span>
+              <span class="muted-small">Episodes 16–${STARTER_SERIES.totalEpisodes} aren't listed publicly via YouTube's feed — use the <strong>+</strong> button beside Library to paste any episode link from the playlist.</span>
               <a
                 class="starter-playlist-link"
                 href="${escapeHtml(STARTER_SERIES.playlistUrl)}"
@@ -168,26 +154,13 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
 
   const navCtrl = header.bind(container);
 
-  const form = container.querySelector('#add-video-form');
-  const urlInput = container.querySelector('#yt-url-input');
-  const addBtn = container.querySelector('#add-video-btn');
-  const errorEl = container.querySelector('#add-video-error');
   const gridEl = container.querySelector('#video-grid');
   const countEl = container.querySelector('#library-count');
   const starterSection = container.querySelector('.starter-section');
   const starterEp1Label = container.querySelector('#starter-ep1-label');
+  const addAllBtn = container.querySelector('#starter-add-all');
   const toggleEpsBtn = container.querySelector('#starter-toggle-eps');
   const episodeListEl = container.querySelector('#starter-episode-list');
-
-  function showError(msg) {
-    if (!msg) {
-      errorEl.hidden = true;
-      errorEl.textContent = '';
-    } else {
-      errorEl.hidden = false;
-      errorEl.textContent = msg;
-    }
-  }
 
   function updateStarterStates() {
     const savedIds = new Set(videos.map((v) => v.id));
@@ -196,9 +169,21 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
         ? 'Open Episode 1'
         : 'Try Episode 1';
     }
+    const missingCount = STARTER_SERIES.episodes.filter((ep) => !savedIds.has(ep.id)).length;
+    if (addAllBtn) {
+      addAllBtn.hidden = missingCount === 0;
+      const span = addAllBtn.querySelector('span');
+      if (span) span.textContent = `Add missing (${missingCount})`;
+    }
     episodeListEl.querySelectorAll('.starter-ep-row').forEach((row) => {
       const id = row.dataset.epId;
       const btn = row.querySelector('.starter-ep-btn');
+      const meta = row.querySelector('[data-ep-meta]');
+      const ep = STARTER_SERIES.episodes.find((e) => e.id === id);
+      if (meta && ep) {
+        const base = ep.duration || 'Full episode';
+        meta.textContent = preAnalyzedIds.has(id) ? `${base} · Pre-analyzed` : base;
+      }
       if (!btn) return;
       if (savedIds.has(id)) {
         btn.innerHTML = `${icon('play', 14)}<span>Open</span>`;
@@ -218,7 +203,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
           <div class="empty-hanzi" lang="zh-CN">开始看剧</div>
           <p class="empty-title">Your notebook is empty</p>
           <p class="empty-desc">
-            Paste any YouTube cdrama link above, or start right away with the recommended series below.
+            Tap the <strong>+</strong> button beside Library to add a YouTube episode, or start with the recommended series below.
           </p>
         </div>
       `;
@@ -287,8 +272,31 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
 
   async function refresh() {
     videos = await listVideosWithClipCounts();
+    if (destroyed) return;
     renderGrid();
     navCtrl.refreshDue();
+  }
+
+  async function initLibrary() {
+    // Paint existing library immediately, then seed starter episodes/pre-analyzed data cleanly
+    await refresh();
+    try {
+      const seedResult = await ensureStarterSeriesSeeded();
+      if (destroyed) return;
+      preAnalyzedIds = seedResult.preAnalyzedIds || new Set();
+      if (seedResult.changed) {
+        await refresh();
+      } else {
+        updateStarterStates();
+      }
+    } catch {
+      const data = await fetchPreAnalyzedStarter();
+      if (destroyed) return;
+      if (data?.episodes) {
+        preAnalyzedIds = new Set(Object.keys(data.episodes));
+        updateStarterStates();
+      }
+    }
   }
 
   async function openOrAddStarterEpisode(videoId) {
@@ -296,7 +304,11 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     if (!ep) return;
     const existing = videos.find((v) => v.id === videoId);
     if (existing) {
-      onOpenVideo(existing.id);
+      if (existing.clipCount === 0 && !preAnalyzedIds.has(videoId)) {
+        (onAnalyzeVideo || onOpenVideo)(existing.id);
+      } else {
+        onOpenVideo(existing.id);
+      }
       return;
     }
 
@@ -308,46 +320,6 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     await refresh();
     (onAnalyzeVideo || onOpenVideo)(saved.id);
   }
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (isAdding) return;
-
-    const raw = urlInput.value.trim();
-    const videoId = extractYouTubeId(raw);
-    if (!videoId) {
-      if (raw.includes('playlist?list=') || raw.includes('list=PL')) {
-        showError('Paste an individual episode URL from that playlist (single YouTube video link or 11-character ID).');
-      } else {
-        showError('Please paste a valid YouTube link or 11-character video ID.');
-      }
-      urlInput.focus();
-      return;
-    }
-
-    showError('');
-    isAdding = true;
-    addBtn.disabled = true;
-    addBtn.innerHTML = '<span>Adding…</span>';
-
-    try {
-      const fetchedTitle = await fetchYouTubeTitle(videoId);
-      const saved = await saveVideo({
-        id: videoId,
-        title: fetchedTitle || `YouTube Video (${videoId})`,
-        thumbnailUrl: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
-      });
-      urlInput.value = '';
-      await refresh();
-      (onAnalyzeVideo || onOpenVideo)(saved.id);
-    } catch (err) {
-      showError(err?.message || 'Could not save video. Please try again.');
-    } finally {
-      isAdding = false;
-      addBtn.disabled = false;
-      addBtn.innerHTML = `${icon('plus', 18)}<span>Add &amp; Analyze</span>`;
-    }
-  });
 
   gridEl.addEventListener('click', async (e) => {
     const deleteBtn = e.target.closest('[data-action="delete"]');
@@ -388,6 +360,16 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     )}`;
   });
 
+  addAllBtn?.addEventListener('click', async () => {
+    addAllBtn.disabled = true;
+    try {
+      await addAllStarterEpisodes();
+      await refresh();
+    } finally {
+      addAllBtn.disabled = false;
+    }
+  });
+
   starterSection.addEventListener('click', async (e) => {
     const epBtn = e.target.closest('[data-starter-ep]');
     if (!epBtn) return;
@@ -399,10 +381,11 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     }
   });
 
-  refresh();
+  initLibrary();
 
   return {
     destroy() {
+      destroyed = true;
       navCtrl.destroy();
     },
   };
