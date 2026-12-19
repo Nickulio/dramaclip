@@ -458,7 +458,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           if (meta?.durationSeconds > 0) {
             videoDurationSeconds = meta.durationSeconds;
           }
-          if (meta?.title && meta.title !== video?.title) {
+          if (
+            meta?.title &&
+            (!video?.title || /^YouTube Video \(/.test(video.title))
+          ) {
             video = await saveVideo({ ...video, title: meta.title });
             if (!destroyed) titleEl.textContent = video.title;
           }
@@ -1033,7 +1036,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         videoDurationSeconds = payload.durationSeconds;
       }
 
-      if (payload?.title && payload.title !== video.title) {
+      if (
+        payload?.title &&
+        (!video.title || /^YouTube Video \(/.test(video.title))
+      ) {
         video = await saveVideo({ ...video, title: payload.title });
         if (!destroyed) {
           titleEl.textContent = video.title;

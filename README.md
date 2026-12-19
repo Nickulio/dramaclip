@@ -1,4 +1,4 @@
-# DramaClip
+# Dramaclip
 
 A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube cdramas and shows on iPad (Safari → Add to Home Screen) with Apple Pencil support. Styled as a calm, flat ink-on-paper study notebook in warm light paper (default) and warm charcoal dark mode.
 
@@ -32,7 +32,7 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
 
 ## How Words Are Chosen
 
-When DramaClip analyzes an episode transcript ([`src/analyzer.js`](src/analyzer.js)), it runs a 4-stage pipeline locally in the browser using bundled, IndexedDB-cached lexical datasets (`public/data/`):
+When Dramaclip analyzes an episode transcript ([`src/analyzer.js`](src/analyzer.js)), it runs a conversational-first pipeline using bundled, IndexedDB-cached lexical datasets (`public/data/`) and curated spoken phrases ([`src/conversationalPhrases.js`](src/conversationalPhrases.js)), plus an optional Gemini curator pass (`/api/curate-phrases`) for natural meanings and usage tips:
 
 1. **Segmentation & Multi-Word / Chengyu Detection**
    - Traditional captions (e.g. `zh-Hant`/`zh-TW`) are normalized to Simplified via a CC-CEDICT Traditional→Simplified table (`3,490` characters) for lookup consistency.
@@ -83,7 +83,7 @@ To test on your iPad on the same Wi-Fi network, Vite binds with `host: true`—o
    ```env
    GEMINI_API_KEY=your_key_here
    ```
-3. Restart `npm run dev`. Without a key, DramaClip automatically falls back to local CC-CEDICT fuzzy matching.
+3. Restart `npm run dev`. Without a key, Dramaclip automatically falls back to local CC-CEDICT fuzzy matching.
 
 ---
 
@@ -101,4 +101,4 @@ To test on your iPad on the same Wi-Fi network, Vite binds with `host: true`—o
 1. Open your deployed Vercel URL in **Safari** on your iPad.
 2. Tap the **Share** button (square with upward arrow) in Safari's toolbar.
 3. Scroll down and tap **Add to Home Screen**.
-4. Tap **Add**, then launch **DramaClip** from your Home Screen in landscape orientation for edge-to-edge fullscreen watching.
+4. Tap **Add**, then launch **Dramaclip** from your Home Screen in landscape orientation for edge-to-edge fullscreen watching.

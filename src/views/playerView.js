@@ -138,7 +138,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
               <button type="button" id="toggle-zh-subs" class="cc-option-row" role="menuitemcheckbox" aria-checked="false">
                 <div class="cc-option-text">
                   <span class="cc-option-title">Chinese overlay</span>
-                  <span id="zh-subs-desc" class="cc-option-desc">DramaClip synced Chinese text</span>
+                  <span id="zh-subs-desc" class="cc-option-desc">Dramaclip synced Chinese text</span>
                 </div>
                 <span id="zh-subs-state" class="cc-state-pill">OFF</span>
               </button>
@@ -1151,10 +1151,12 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
       const ytTitle = ytController?.getVideoTitle();
       const ytDuration = ytController?.getDuration?.() || 0;
-      if ((ytTitle && ytTitle !== video.title) || (ytDuration > 0 && ytDuration !== video.duration)) {
+      const shouldUpdateTitle =
+        ytTitle && (!video.title || /^YouTube Video \(/.test(video.title));
+      if (shouldUpdateTitle || (ytDuration > 0 && ytDuration !== video.duration)) {
         video = await saveVideo({
           ...video,
-          title: ytTitle || video.title,
+          title: shouldUpdateTitle ? ytTitle : video.title,
           duration: ytDuration || video.duration || 0,
         });
         if (!destroyed) titleEl.textContent = video.title;

@@ -1769,6 +1769,8 @@ button {
 .immersive-video-stage {
   position: absolute;
   inset: 0;
+  z-index: 1;
+  isolation: isolate;
   width: 100%;
   height: 100%;
   background: var(--stage-bg);
@@ -1816,6 +1818,7 @@ button {
   background: var(--bg-paper);
   border-bottom: 1px solid var(--border);
   opacity: 1;
+  transform: translateZ(0);
   transition: opacity var(--motion), transform var(--motion);
 }
 
@@ -1835,6 +1838,7 @@ button {
   background: var(--bg-paper);
   border-top: 1px solid var(--border);
   opacity: 1;
+  transform: translateZ(0);
   transition: opacity var(--motion), transform var(--motion);
 }
 
@@ -1869,6 +1873,7 @@ button {
   width: min(310px, calc(100vw - 32px));
   padding: 12px;
   z-index: 40;
+  transform: translateZ(0);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2816,9 +2821,48 @@ button {
 }
 
 @media (max-width: 780px) {
-  .header-left-group {
-    gap: 12px;
+  .app-header {
     flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    padding: calc(10px + env(safe-area-inset-top, 0px))
+      max(16px, env(safe-area-inset-right, 16px))
+      10px
+      max(16px, env(safe-area-inset-left, 16px));
+  }
+
+  .header-left-group {
+    display: contents;
+  }
+
+  .brand {
+    order: 1;
+    margin-right: auto;
+  }
+
+  .header-actions {
+    order: 2;
+  }
+
+  .main-nav {
+    order: 3;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+
+  .nav-add-btn {
+    min-height: 36px;
+    margin-right: 2px;
+    padding: 0 10px;
+    font-size: 0.82rem;
+  }
+
+  .nav-tab {
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 0.86rem;
+    white-space: nowrap;
   }
 
   .stats-strip {
@@ -2918,6 +2962,24 @@ button {
     justify-content: flex-end;
     padding-top: 8px;
     border-top: 1px solid var(--border);
+  }
+}
+
+@media (max-width: 520px) {
+  .section-header {
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+
+  .nav-tab {
+    padding: 0 8px;
+    font-size: 0.82rem;
+  }
+
+  .nav-add-btn {
+    padding: 0 9px;
+    font-size: 0.8rem;
   }
 }
 
