@@ -1,4 +1,4 @@
-import { analyzeTranscript } from '../analyzer.js';
+import { analyzeTranscript, buildStopsFromCuratedPicks } from '../analyzer.js';
 import {
   getKnownWordsSet,
   getPhraseFeedbackMap,
@@ -655,7 +655,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     previewListEl.innerHTML = previewStops
       .map((stop, idx) => {
         const tags = [];
-        if (stop.isChengyu) {
+        if (stop.isConversational || stop.isCurated) {
+          tags.push('<span class="tag tag-accent">Spoken</span>');
+        } else if (stop.isChengyu) {
           tags.push('<span class="tag tag-accent">Chengyu</span>');
         }
         if (stop.hskLevel) {
@@ -686,6 +688,12 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                   <div class="preview-tags">${tags.join('')}</div>
                 </div>
               </div>
+
+              ${
+                stop.note
+                  ? `<div class="muted-small" style="margin-top: 2px;">${escapeHtml(stop.note)}</div>`
+                  : ''
+              }
 
               <div class="preview-sentence" lang="zh-CN">
                 <span class="preview-sentence-time">${escapeHtml(formatTime(stop.lineStart))}</span>
@@ -745,7 +753,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       await new Promise((r) => setTimeout(r, 40));
       if (destroyed) return;
 
-      setStepState('select', 'active', `Picking up to ${targetCount} stops (≥${minSpacingSeconds}s apart)…`);
+      setStepState('select', 'active', `Picking up to ${targetCount} conversational phrases (≥${minSpacingSeconds}s apart)…`);
       const result = analyzeTranscript({
         lines: tr.lines,
         lexicon,
@@ -755,11 +763,60 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         minSpacingSeconds,
       });
 
-      previewStops = result.stops;
+      let finalStops = result.stops;
+      let curatedCount = 0;
+
+      // Optional Gemini conversational curator pass (silent fallback to local ranking on error/offline)
+      if (result.candidates?.length >= 4) {
+        setStepState('select', 'active', 'Curating the most natural everyday phrases…');
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 14000);
+        try {
+          const resp = await fetch('/api/curate-phrases', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              videoTitle: video?.title || '',
+              targetCount,
+              candidates: result.candidates.map(({ _raw, ...c }) => c),
+            }),
+          });
+          if (resp.ok) {
+            const payload = await resp.json();
+            if (Array.isArray(payload?.picks) && payload.picks.length > 0) {
+              const merged = buildStopsFromCuratedPicks({
+                curatorPool: result.candidates,
+                fallbackStops: result.stops,
+                picks: payload.picks,
+                targetCount,
+                minSpacingSeconds,
+              });
+              if (merged.length > 0) {
+                finalStops = merged;
+                curatedCount = merged.filter((s) => s.isCurated).length;
+              }
+            }
+          }
+        } catch {
+          // Offline or timeout — seamlessly keep upgraded local conversational ranking
+        } finally {
+          window.clearTimeout(timer);
+        }
+      }
+
+      if (destroyed) return;
+      previewStops = finalStops;
       episodeStats = result.stats;
 
       setStepState('segment', 'done', `Scored ${result.stats.totalCandidates} candidate words`);
-      setStepState('select', 'done', `Selected ${result.stops.length} spaced stops`);
+      setStepState(
+        'select',
+        'done',
+        curatedCount > 0
+          ? `Curated ${curatedCount} spoken phrases (${finalStops.length} stops)`
+          : `Selected ${finalStops.length} conversational stops`
+      );
 
       await new Promise((r) => setTimeout(r, 120));
       if (destroyed) return;

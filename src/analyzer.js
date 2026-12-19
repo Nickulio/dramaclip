@@ -1,24 +1,37 @@
 import { pinyin as computePinyin } from 'pinyin-pro';
+import {
+  COLLOQUIAL_MEANING_RE,
+  CONVERSATIONAL_PHRASES,
+  CONVERSATIONAL_PHRASE_KEYS,
+  NOISE_MEANING_RE,
+} from './conversationalPhrases.js';
 
 const HANZI_WORD_RE = /^[\u3400-\u4DBF\u4E00-\u9FFF]+$/;
 const MIN_SPACING_SECONDS = 90;
 
 /**
- * Ultra-common grammatical particles, pronouns, interjections, and bare copulas
- * skipped during automatic stop selection so learners get meaningful everyday words & phrases.
+ * Ultra-common grammatical particles, pronouns, interjections, bare copulas,
+ * and Day-1 textbook filler words skipped during stop selection so learners
+ * get real, high-value conversational phrases instead of basic glue words.
  */
 const STOP_WORDS = new Set([
   '的', '了', '吗', '呢', '啊', '吧', '呀', '哦', '噢', '哈', '哈哈', '嗯', '哎', '哎呀',
-  '嘛', '啦', '哇', '呗', '哪', '呐', '呃', '嘿', '喂', '哟', '唉',
-  '我', '你', '您', '他', '她', '它', '我们', '你们', '他们', '她们', '咱们',
+  '嘛', '啦', '哇', '呗', '哪', '呐', '呃', '嘿', '喂', '哟', '唉', '哼', '啧',
+  '我', '你', '您', '他', '她', '它', '我们', '你们', '他们', '她们', '咱们', '自己', '大家', '人家',
   '这', '那', '这个', '那个', '这些', '那些', '这里', '那里', '这儿', '那儿', '这么', '那么',
-  '是', '不是', '在', '有', '没有', '没', '不', '别', '也', '都', '就', '还', '又', '再',
-  '很', '太', '真', '挺', '非常', '最', '更', '才', '只', '已经',
-  '把', '被', '给', '和', '跟', '与', '对', '从', '到', '向', '为', '于', '比', '让', '叫',
-  '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '两', '个', '些', '点',
-  '什么', '怎么', '怎样', '为什么', '谁', '哪儿', '哪里', '几', '多少',
-  '得', '地', '着', '过', '会', '能', '要', '想', '去', '来', '说', '看', '听', '做', '好',
-  '人', '大', '小', '多', '少', '上', '下', '里', '中', '年', '月', '日', '天',
+  '这样', '那样', '这种', '那种', '这边', '那边',
+  '是', '不是', '在', '有', '没有', '没', '不', '别', '不要', '不用', '不能', '不会', '不想',
+  '也', '都', '就', '还', '又', '再', '很', '太', '真', '挺', '非常', '最', '更', '才', '只',
+  '已经', '还是', '就是', '可是', '但是', '因为', '所以', '如果', '然后', '虽然', '而且', '或者',
+  '把', '被', '给', '和', '跟', '与', '对', '从', '到', '向', '为', '于', '比', '让', '叫', '用',
+  '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '两', '个', '些', '点', '一下', '一点',
+  '什么', '怎么', '怎样', '为什么', '谁', '哪儿', '哪里', '几', '多少', '哪个', '哪些',
+  '得', '地', '着', '过', '会', '能', '要', '想', '去', '来', '说', '看', '听', '做', '好', '行',
+  '人', '大', '小', '多', '少', '上', '下', '里', '中', '年', '月', '日', '天', '号', '次', '种',
+  '今天', '明天', '昨天', '现在', '时候', '东西', '地方', '问题', '事情', '时间', '一起', '一直',
+  '知道', '觉得', '可以', '应该', '喜欢', '开始', '可能', '必须', '需要', '感觉', '意思', '起来',
+  '出来', '进来', '回来', '过去', '过来', '下去', '上去',
+  '你好', '谢谢', '再见', '您好', '早上好', '晚安', '对不起',
 ]);
 
 function createWordSegmenter() {
@@ -30,7 +43,8 @@ function createWordSegmenter() {
 
 /**
  * Segment a line into Hanzi word tokens using Intl.Segmenter('zh', { granularity: 'word' }),
- * plus detect multi-word phrases and 4-char chengyu present in CC-CEDICT.
+ * detect curated everyday spoken Mandarin phrases directly (even when missing from CC-CEDICT),
+ * and detect multi-word colloquial phrases & chengyu present in CC-CEDICT.
  */
 function extractLineTokens(simplifiedText, segmenter, lexicon) {
   const baseTokens = [];
@@ -44,14 +58,20 @@ function extractLineTokens(simplifiedText, segmenter, lexicon) {
       }
     }
   } else {
-    // Fallback if Intl.Segmenter is unavailable
     const matches = simplifiedText.match(/[\u3400-\u4DBF\u4E00-\u9FFF]+/g) || [];
     for (const chunk of matches) baseTokens.push(chunk);
   }
 
   const found = new Set(baseTokens);
 
-  // Detect contiguous multi-word phrases & chengyu in CC-CEDICT (2 to 4 adjacent segments)
+  // 1. Direct scan for curated everyday conversational phrases (longest-first)
+  for (const phrase of CONVERSATIONAL_PHRASE_KEYS) {
+    if (simplifiedText.includes(phrase)) {
+      found.add(phrase);
+    }
+  }
+
+  // 2. Detect contiguous multi-word phrases & chengyu in CC-CEDICT (2 to 4 adjacent segments)
   for (let i = 0; i < baseTokens.length; i++) {
     let combined = baseTokens[i];
     for (let j = i + 1; j < Math.min(baseTokens.length, i + 4); j++) {
@@ -59,22 +79,29 @@ function extractLineTokens(simplifiedText, segmenter, lexicon) {
       if (combined.length > 6) break;
       const entry = lexicon.cedict[combined];
       if (entry) {
-        // Keep idioms/chengyu, HSK phrases, or top-10k phrases
+        const meaning = entry[1] || '';
         const isIdiom = Boolean(entry[2]);
-        if (isIdiom || lexicon.hsk[combined] || lexicon.freq[combined]) {
+        const isColloq = COLLOQUIAL_MEANING_RE.test(meaning);
+        if (
+          isIdiom ||
+          isColloq ||
+          CONVERSATIONAL_PHRASES[combined] ||
+          lexicon.hsk[combined] ||
+          lexicon.freq[combined]
+        ) {
           found.add(combined);
         }
       }
     }
   }
 
-  // Also scan sliding 4-character windows inside contiguous Hanzi runs for chengyu
+  // 3. Sliding 4-character windows inside contiguous Hanzi runs for idioms/chengyu
   const runs = simplifiedText.match(/[\u3400-\u4DBF\u4E00-\u9FFF]{4,}/g) || [];
   for (const run of runs) {
     for (let i = 0; i <= run.length - 4; i++) {
       const quad = run.slice(i, i + 4);
       const entry = lexicon.cedict[quad];
-      if (entry && entry[2]) {
+      if (entry && (entry[2] || COLLOQUIAL_MEANING_RE.test(entry[1] || ''))) {
         found.add(quad);
       }
     }
@@ -86,53 +113,98 @@ function extractLineTokens(simplifiedText, segmenter, lexicon) {
   };
 }
 
+function lookupEnhancedWord(word, lexicon) {
+  const conv = CONVERSATIONAL_PHRASES[word] || null;
+  const base = lexicon.lookupWord(word);
+
+  if (!conv && !base) return null;
+
+  const meaning = conv ? conv[1] : base.meaning;
+  if (!meaning) return null;
+  if (!conv && NOISE_MEANING_RE.test(meaning)) return null;
+
+  const isColloquial = Boolean(conv) || COLLOQUIAL_MEANING_RE.test(meaning);
+
+  return {
+    word,
+    pinyin: conv?.[0] || base?.pinyin || computePinyin(word),
+    meaning,
+    isChengyu: Boolean(base?.isChengyu),
+    isConversational: isColloquial,
+    convTier: conv ? conv[2] : 0,
+    hskLevel: base?.hskLevel ?? lexicon.hsk[word] ?? null,
+    freqRank: base?.freqRank ?? lexicon.freq[word] ?? null,
+  };
+}
+
 /**
- * Score a candidate word/phrase by:
- * - General subtitle frequency (SUBTLEX/OpenSubtitles top-10k)
- * - HSK 1-6 level (strongly favoring HSK 1-4)
- * - Frequency inside this episode
- * - Multi-word phrase / chengyu richness
+ * Score a candidate word/phrase around REAL conversational usefulness:
+ * - Curated everyday spoken drama phrases & reactions (highest priority)
+ * - CC-CEDICT colloquial/figurative/slang register markers
+ * - General subtitle dialogue frequency (SUBTLEX/OpenSubtitles top-10k)
+ * - Practical HSK 2-5 balance (without letting Day-1 textbook words crowd out phrases)
+ * - Multi-word phrase preference (strongly penalizes bare single characters)
+ * - Moderate chengyu boost (so literary 4-char idioms don't bury everyday speech)
+ * - User usefulness feedback from Teach Card ratings
  */
-function scoreCandidate({ word, hskLevel, freqRank, episodeCount, isChengyu, feedbackRating = null }) {
+function scoreCandidate({
+  word,
+  hskLevel,
+  freqRank,
+  episodeCount,
+  isChengyu,
+  isConversational,
+  convTier,
+  feedbackRating = null,
+}) {
   let score = 0;
 
-  // 1. General dialogue frequency (top 10,000)
+  // 1. Curated everyday spoken Chinese boost (always beats generic single nouns/adverbs)
+  if (convTier === 1) score += 68;
+  else if (convTier === 2) score += 58;
+  else if (isConversational) score += 22;
+
+  // 2. General dialogue frequency (top 10,000 spoken subtitles)
   if (freqRank != null) {
     if (freqRank <= 120) {
-      score += 14; // Very common (often already familiar)
-    } else if (freqRank <= 1500) {
-      score += 34; // Everyday core dialogue sweet spot
-    } else if (freqRank <= 4000) {
-      score += 30;
-    } else if (freqRank <= 7000) {
+      score += 8; // Ultra-common glue (often already familiar)
+    } else if (freqRank <= 1800) {
+      score += 24; // Everyday core dialogue sweet spot
+    } else if (freqRank <= 4500) {
       score += 22;
+    } else if (freqRank <= 7500) {
+      score += 16;
     } else {
-      score += 15;
+      score += 10;
     }
   }
 
-  // 2. HSK 1-6 weighting (favor HSK 1-4)
-  if (hskLevel === 1) score += 22;
-  else if (hskLevel === 2) score += 28;
-  else if (hskLevel === 3) score += 30;
-  else if (hskLevel === 4) score += 26;
-  else if (hskLevel === 5) score += 14;
-  else if (hskLevel === 6) score += 8;
+  // 3. Practical HSK weighting (favor HSK 3-5, lighter on basic HSK 1-2)
+  if (hskLevel === 1) score += 8;
+  else if (hskLevel === 2) score += 14;
+  else if (hskLevel === 3) score += 18;
+  else if (hskLevel === 4) score += 20;
+  else if (hskLevel === 5) score += 16;
+  else if (hskLevel === 6) score += 12;
 
-  // 3. Episode recurrence (appearing 2-6 times in this episode makes it stick)
-  score += Math.min(20, Math.log2(1 + episodeCount) * 7.5);
+  // 4. Episode recurrence (hearing it 2+ times in one episode makes it stick)
+  score += Math.min(16, Math.log2(1 + episodeCount) * 6.5);
 
-  // 4. Multi-character phrase / chengyu bonus
-  if (isChengyu) {
-    score += 75;
-  } else if (word.length >= 2 && word.length <= 4) {
-    score += 10;
+  // 5. Multi-word phrase priority over bare single characters
+  if (word.length >= 2 && word.length <= 4) {
+    score += 16;
   } else if (word.length === 1) {
-    // Single chars need strong HSK or high frequency to beat multi-char phrases
-    score -= 4;
+    score -= 18;
+  } else if (word.length >= 5) {
+    score += 10;
   }
 
-  // 5. User usefulness feedback loop (demote unhelpful picks, gently nudge helpful ones)
+  // 6. Moderate chengyu boost (keeps expressive idioms in the mix without drowning spoken speech)
+  if (isChengyu) {
+    score += convTier ? 8 : 22;
+  }
+
+  // 7. User usefulness feedback loop
   if (feedbackRating === 'not_useful') {
     score -= 45;
   } else if (feedbackRating === 'useful') {
@@ -147,9 +219,64 @@ function lineHanziLength(text) {
   return m ? m.length : 0;
 }
 
+function computeStopTiming(line) {
+  const lineStart = Math.max(0, Number(line.start) || 0);
+  const dur = Math.min(8, Math.max(1.2, Number(line.dur) || 2.5));
+  const lineEnd = Number((lineStart + dur).toFixed(2));
+  // Pause right AFTER the subtitle line finishes (+0.2s natural breath)
+  const stopTimestamp = Number((lineEnd + 0.2).toFixed(2));
+  return { lineStart, lineEnd, stopTimestamp };
+}
+
+function isSpacedEnough(selectedStops, stopTime, spacing) {
+  return selectedStops.every(
+    (existing) => Math.abs(existing.timestamp - stopTime) >= spacing
+  );
+}
+
+function buildStopFromOccurrence(cand, occ, extra = {}) {
+  const { lineStart, lineEnd, stopTimestamp } = computeStopTiming(occ.line);
+  return {
+    id: `auto-${cand.word}-${Math.round(stopTimestamp * 10)}`,
+    hanzi: cand.word,
+    pinyin: cand.info.pinyin || computePinyin(cand.word),
+    meaning: extra.meaning || cand.info.meaning,
+    note: extra.note || '',
+    hskLevel: cand.info.hskLevel,
+    freqRank: cand.info.freqRank,
+    episodeCount: cand.episodeCount,
+    isChengyu: cand.info.isChengyu,
+    isConversational: Boolean(cand.info.isConversational || extra.isCurated),
+    isCurated: Boolean(extra.isCurated),
+    score: cand.score,
+    type: cand.word.length === 1 ? 'character' : 'phrase',
+    timestamp: stopTimestamp,
+    lineStart,
+    lineEnd,
+    sentence: occ.simplifiedLine,
+    lineIndex: occ.index,
+    autoGenerated: true,
+  };
+}
+
 /**
- * Analyze a full episode transcript and pick the top N learning stops spaced at least 90s apart.
- * Each stop timestamp is placed right AFTER the subtitle line containing the word finishes.
+ * Check if a candidate word substantially duplicates an already-selected phrase
+ * (e.g., picking both 没关系 and 关系, or 算了 and 算了吧).
+ */
+function overlapsSelected(selectedStops, word) {
+  return selectedStops.some((existing) => {
+    if (existing.hanzi === word) return true;
+    if (word.length >= 2 && existing.hanzi.length >= 2) {
+      return existing.hanzi.includes(word) || word.includes(existing.hanzi);
+    }
+    return false;
+  });
+}
+
+/**
+ * Analyze a full episode transcript and pick the top N conversational learning stops
+ * spaced >= minSpacingSeconds apart. Also returns the top candidate pool so an optional
+ * LLM curator can pick the most natural everyday spoken phrases with usage notes.
  */
 export function analyzeTranscript({
   lines,
@@ -164,19 +291,18 @@ export function analyzeTranscript({
     (l) => l && l.text && Number.isFinite(l.start)
   );
 
-  // Map word -> { occurrences: [{ lineIndex, line, simplifiedLine, unknownOthers }] }
   const wordOccurrences = new Map();
   const allRecognizedWords = new Set();
   const knownInEpisode = new Set();
 
-  // Pass 1: Segment every line and gather base tokens + phrase/chengyu candidates
+  // Pass 1: Segment every line and gather base tokens + phrase/conversational candidates
   const parsedLines = cleanLines.map((line, index) => {
     const simplifiedLine = lexicon.toSimplified(line.text);
     const { baseTokens, candidates } = extractLineTokens(simplifiedLine, segmenter, lexicon);
     const hanziCount = lineHanziLength(simplifiedLine);
 
     for (const tok of baseTokens) {
-      if (lexicon.cedict[tok] || lexicon.hsk[tok]) {
+      if (lexicon.cedict[tok] || lexicon.hsk[tok] || CONVERSATIONAL_PHRASES[tok]) {
         allRecognizedWords.add(tok);
         if (knownWords.has(tok) || STOP_WORDS.has(tok)) {
           knownInEpisode.add(tok);
@@ -198,7 +324,10 @@ export function analyzeTranscript({
   for (const item of parsedLines) {
     const unknownTokensInLine = new Set(
       item.baseTokens.filter(
-        (t) => !STOP_WORDS.has(t) && !knownWords.has(t) && Boolean(lexicon.cedict[t])
+        (t) =>
+          !STOP_WORDS.has(t) &&
+          !knownWords.has(t) &&
+          Boolean(lexicon.cedict[t] || CONVERSATIONAL_PHRASES[t])
       )
     );
 
@@ -206,11 +335,12 @@ export function analyzeTranscript({
       if (STOP_WORDS.has(word)) continue;
       if (knownWords.has(word)) continue;
 
-      const info = lexicon.lookupWord(word);
-      if (!info || !info.meaning) continue;
+      const info = lookupEnhancedWord(word, lexicon);
+      if (!info) continue;
 
-      // Require some signal of usefulness (HSK, top-10k frequency, chengyu, or repeated 2+ char word)
+      // Require some signal of real usefulness
       const isSignalWord =
+        info.isConversational ||
         info.hskLevel != null ||
         info.freqRank != null ||
         info.isChengyu ||
@@ -223,7 +353,6 @@ export function analyzeTranscript({
         wordOccurrences.set(word, bucket);
       }
 
-      // Avoid duplicate line entries for the same word
       if (bucket.lines[bucket.lines.length - 1]?.index !== item.index) {
         const otherUnknowns = Math.max(
           0,
@@ -246,8 +375,9 @@ export function analyzeTranscript({
     const { info, lines: occLines } = bucket;
     const episodeCount = occLines.length;
 
-    // Require non-HSK, non-top10k, non-chengyu words to appear at least twice so rare noise stays out
+    // Non-conversational, non-HSK, non-top10k, non-chengyu words must repeat at least twice
     if (
+      !info.isConversational &&
       info.hskLevel == null &&
       info.freqRank == null &&
       !info.isChengyu &&
@@ -262,10 +392,12 @@ export function analyzeTranscript({
       freqRank: info.freqRank,
       episodeCount,
       isChengyu: info.isChengyu,
+      isConversational: info.isConversational,
+      convTier: info.convTier,
       feedbackRating: feedbackMap?.get?.(word) || null,
     });
 
-    // Rank this word's example lines: prefer clearest context (fewest other unknown words, 5-22 chars)
+    // Prefer clear natural drama lines (5-22 chars, fewest other unknown words)
     const sortedLines = [...occLines].sort((a, b) => {
       const quality = (occ) => {
         let q = 0;
@@ -289,37 +421,26 @@ export function analyzeTranscript({
 
   rankedCandidates.sort((a, b) => b.score - a.score);
 
-  // Pass 4: Greedily pick top N stops spread across the episode (>= 90s between any two stops)
+  // Pass 4: Greedily pick top N conversational stops spread across the episode
   const desired = Math.max(1, Math.min(30, Number(targetCount) || 10));
-  const maxChengyu = Math.max(2, Math.floor(desired * 0.3));
+  const maxChengyu = Math.max(2, Math.floor(desired * 0.25));
+  const maxSingleChar = Math.max(1, Math.floor(desired * 0.15));
   let selectedChengyu = 0;
+  let selectedSingleChar = 0;
   const selectedStops = [];
   const usedLineIndices = new Set();
 
-  function computeStopTiming(line) {
-    const lineStart = Math.max(0, Number(line.start) || 0);
-    const dur = Math.min(8, Math.max(1.2, Number(line.dur) || 2.5));
-    const lineEnd = Number((lineStart + dur).toFixed(2));
-    // Pause right AFTER the subtitle line finishes (+0.2s natural breath)
-    const stopTimestamp = Number((lineEnd + 0.2).toFixed(2));
-    return { lineStart, lineEnd, stopTimestamp };
-  }
-
-  function isSpacedEnough(stopTime, spacing) {
-    return selectedStops.every(
-      (existing) => Math.abs(existing.timestamp - stopTime) >= spacing
-    );
-  }
-
   for (const cand of rankedCandidates) {
     if (selectedStops.length >= desired) break;
-    if (cand.info.isChengyu && selectedChengyu >= maxChengyu) continue;
+    if (cand.info.isChengyu && !cand.info.convTier && selectedChengyu >= maxChengyu) continue;
+    if (cand.word.length === 1 && selectedSingleChar >= maxSingleChar) continue;
+    if (overlapsSelected(selectedStops, cand.word)) continue;
 
     let chosenOcc = null;
     for (const occ of cand.occurrences) {
       if (usedLineIndices.has(occ.index)) continue;
       const { stopTimestamp } = computeStopTiming(occ.line);
-      if (isSpacedEnough(stopTimestamp, minSpacingSeconds)) {
+      if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
         chosenOcc = occ;
         break;
       }
@@ -328,29 +449,36 @@ export function analyzeTranscript({
     if (!chosenOcc) continue;
 
     usedLineIndices.add(chosenOcc.index);
-    if (cand.info.isChengyu) selectedChengyu += 1;
-    const { lineStart, lineEnd, stopTimestamp } = computeStopTiming(chosenOcc.line);
+    if (cand.info.isChengyu && !cand.info.convTier) selectedChengyu += 1;
+    if (cand.word.length === 1) selectedSingleChar += 1;
 
-    selectedStops.push({
-      id: `auto-${cand.word}-${Math.round(stopTimestamp * 10)}`,
-      hanzi: cand.word,
-      pinyin: cand.info.pinyin || computePinyin(cand.word),
+    selectedStops.push(buildStopFromOccurrence(cand, chosenOcc));
+  }
+
+  selectedStops.sort((a, b) => a.timestamp - b.timestamp);
+
+  // Build top candidate pool (prefer multi-char phrases) for optional Gemini conversational curation
+  const curatorPool = [];
+  for (const cand of rankedCandidates) {
+    if (curatorPool.length >= 55) break;
+    if (cand.word.length === 1 && curatorPool.length < 40) continue;
+    if (curatorPool.some((x) => x.word.includes(cand.word) || cand.word.includes(x.word))) continue;
+    const bestOcc = cand.occurrences[0];
+    if (!bestOcc) continue;
+    curatorPool.push({
+      word: cand.word,
+      pinyin: cand.info.pinyin,
       meaning: cand.info.meaning,
       hskLevel: cand.info.hskLevel,
       freqRank: cand.info.freqRank,
       episodeCount: cand.episodeCount,
+      isConversational: cand.info.isConversational,
       isChengyu: cand.info.isChengyu,
       score: cand.score,
-      type: cand.word.length === 1 ? 'character' : 'phrase',
-      timestamp: stopTimestamp,
-      lineStart,
-      lineEnd,
-      sentence: chosenOcc.simplifiedLine,
-      autoGenerated: true,
+      sentence: bestOcc.simplifiedLine,
+      _raw: cand,
     });
   }
-
-  selectedStops.sort((a, b) => a.timestamp - b.timestamp);
 
   const lastLine = cleanLines[cleanLines.length - 1];
   const durationSeconds = lastLine
@@ -364,6 +492,7 @@ export function analyzeTranscript({
 
   return {
     stops: selectedStops,
+    candidates: curatorPool,
     stats: {
       totalLines: cleanLines.length,
       durationSeconds,
@@ -374,4 +503,61 @@ export function analyzeTranscript({
       spacingSeconds: minSpacingSeconds,
     },
   };
+}
+
+/**
+ * Merge Gemini-curated conversational phrase picks back into timed, spaced stops,
+ * then backfill remaining slots from the local conversational ranking if needed.
+ */
+export function buildStopsFromCuratedPicks({
+  curatorPool,
+  fallbackStops = [],
+  picks = [],
+  targetCount = 10,
+  minSpacingSeconds = MIN_SPACING_SECONDS,
+}) {
+  const desired = Math.max(1, Math.min(30, Number(targetCount) || 10));
+  const poolMap = new Map(curatorPool.map((item) => [item.word, item._raw]));
+  const selectedStops = [];
+  const usedLineIndices = new Set();
+
+  // 1. Place curated picks first in the order Gemini ranked them
+  for (const pick of picks) {
+    if (selectedStops.length >= desired) break;
+    const cand = poolMap.get(pick.word);
+    if (!cand) continue;
+    if (overlapsSelected(selectedStops, cand.word)) continue;
+
+    let chosenOcc = null;
+    for (const occ of cand.occurrences) {
+      if (usedLineIndices.has(occ.index)) continue;
+      const { stopTimestamp } = computeStopTiming(occ.line);
+      if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
+        chosenOcc = occ;
+        break;
+      }
+    }
+    if (!chosenOcc) continue;
+
+    usedLineIndices.add(chosenOcc.index);
+    selectedStops.push(
+      buildStopFromOccurrence(cand, chosenOcc, {
+        meaning: pick.meaning || cand.info.meaning,
+        note: pick.note || '',
+        isCurated: true,
+      })
+    );
+  }
+
+  // 2. Backfill from local conversational stops if spacing eliminated any pick
+  for (const fb of fallbackStops) {
+    if (selectedStops.length >= desired) break;
+    if (overlapsSelected(selectedStops, fb.hanzi)) continue;
+    if (fb.lineIndex != null && usedLineIndices.has(fb.lineIndex)) continue;
+    if (!isSpacedEnough(selectedStops, fb.timestamp, minSpacingSeconds)) continue;
+    selectedStops.push(fb);
+    if (fb.lineIndex != null) usedLineIndices.add(fb.lineIndex);
+  }
+
+  return selectedStops.sort((a, b) => a.timestamp - b.timestamp);
 }

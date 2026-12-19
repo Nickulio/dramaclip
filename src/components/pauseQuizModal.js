@@ -592,6 +592,11 @@ export function openPauseQuizModal({
                 <div id="teach-sentence-en" class="teach-sentence-en" ${contextTranslation ? '' : 'hidden'}>
                   ${escapeHtml(contextTranslation)}
                 </div>
+                ${
+                  clip.note && clip.note !== contextTranslation
+                    ? `<div class="muted-small" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);">${escapeHtml(clip.note)}</div>`
+                    : ''
+                }
               </div>
             `
             : clip.note
