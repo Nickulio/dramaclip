@@ -14,7 +14,7 @@ export function renderAppHeader(activeTab, { onNavigate }) {
         <a href="#/" class="brand brand-link" data-nav="#/">
           <div class="brand-seal" aria-hidden="true" lang="zh-CN">剧</div>
           <div class="brand-text">
-            <span class="brand-title">DramaClip</span>
+            <span class="brand-title">Dramaclip</span>
             <span class="brand-sub">Mandarin Study Notebook</span>
           </div>
         </a>
