@@ -10,8 +10,7 @@ export const STARTER_SERIES = {
   englishTitle: 'Love Story in the 1970s',
   cast: 'Chen Feiyu · Sun Qian',
   totalEpisodes: 34,
-  recommendation:
-    'My starter recommendation — warm, everyday Mandarin dialogue with burned-in Chinese subs and English CC. Try Episode 1 to see auto-analysis in action.',
+  recommendation: 'My starter recommendation!',
   episodes: [
     {
       num: 1,
