@@ -13,6 +13,28 @@ import { clearPhraseFeedback } from '../feedback.js';
 import { icon } from '../icons.js';
 import { escapeHtml } from '../utils.js';
 
+const GAP_OPTIONS = [
+  { seconds: 60, label: '60 sec' },
+  { seconds: 90, label: '90 sec' },
+  { seconds: 120, label: '2 min' },
+  { seconds: 180, label: '3 min' },
+  { seconds: 300, label: '5 min' },
+];
+
+function gapSecondsToIndex(seconds) {
+  const num = Number(seconds) || 90;
+  let closestIdx = 1;
+  let bestDiff = Infinity;
+  GAP_OPTIONS.forEach((opt, idx) => {
+    const diff = Math.abs(opt.seconds - num);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      closestIdx = idx;
+    }
+  });
+  return closestIdx;
+}
+
 export function renderSettingsView(container, { onNavigate }) {
   let destroyed = false;
   let knownWords = [];
@@ -35,7 +57,7 @@ export function renderSettingsView(container, { onNavigate }) {
             <span id="set-stat-due" class="stat-value stat-value-accent">0</span>
           </div>
           <div class="stat-cell">
-            <span class="stat-label">Review deck</span>
+            <span class="stat-label">In review deck</span>
             <span id="set-stat-deck" class="stat-value">0</span>
           </div>
           <div class="stat-cell">
@@ -46,40 +68,69 @@ export function renderSettingsView(container, { onNavigate }) {
 
         <section class="settings-section">
           <div class="section-header">
-            <h2 class="section-title">Episode Preferences</h2>
-            <span id="settings-saved-note" class="muted-count" aria-live="polite" hidden>Saved on this device</span>
+            <h2 class="section-title">Episode Pacing</h2>
+            <span id="settings-saved-note" class="muted-count" role="status" aria-live="polite" hidden>Saved</span>
           </div>
-          <p class="muted-small" style="margin-top: 0;">
-            Saved automatically on this device. Adjust the pace of your episodes whenever you like.
+          <p class="muted-small editorial-intro">
+            Slide to tune how often Dramaclip pauses. Changes save automatically on this device.
           </p>
 
           <div class="settings-rows">
-            <div class="settings-row">
-              <div>
-                <label class="settings-label" for="setting-stop-count">Phrases chosen per episode</label>
-                <p class="muted-small">How many pause moments Dramaclip picks when preparing a new episode.</p>
+            <div class="settings-row settings-row-slider">
+              <div class="settings-slider-top">
+                <div>
+                  <label class="settings-label" for="setting-stop-count">Phrases per episode</label>
+                  <p class="muted-small">How many pause cards Dramaclip picks when analyzing a new episode.</p>
+                </div>
+                <span id="setting-stop-count-value" class="slider-live-value">10 words</span>
               </div>
-              <select id="setting-stop-count" class="select-input">
-                <option value="5">5 phrases</option>
-                <option value="8">8 phrases</option>
-                <option value="10">10 phrases</option>
-                <option value="15">15 phrases</option>
-                <option value="20">20 phrases</option>
-              </select>
+              <div class="editorial-range-wrap">
+                <div class="editorial-range-track">
+                  <div id="setting-stop-count-fill" class="editorial-range-fill"></div>
+                </div>
+                <input
+                  id="setting-stop-count"
+                  class="editorial-range"
+                  type="range"
+                  min="5"
+                  max="20"
+                  step="1"
+                  value="10"
+                />
+                <div class="editorial-range-ticks" aria-hidden="true">
+                  <span>5</span>
+                  <span>10</span>
+                  <span>15</span>
+                  <span>20</span>
+                </div>
+              </div>
             </div>
 
-            <div class="settings-row">
-              <div>
-                <label class="settings-label" for="setting-spacing">Breathing room between pauses</label>
-                <p class="muted-small">Keeps quizzes comfortably spaced so you stay immersed in the story.</p>
+            <div class="settings-row settings-row-slider">
+              <div class="settings-slider-top">
+                <div>
+                  <label class="settings-label" for="setting-spacing">Minimum gap between quizzes</label>
+                  <p class="muted-small">Keeps pauses comfortably spaced so you stay inside the story.</p>
+                </div>
+                <span id="setting-spacing-value" class="slider-live-value">90 sec</span>
               </div>
-              <select id="setting-spacing" class="select-input">
-                <option value="60">60 seconds</option>
-                <option value="90">90 seconds</option>
-                <option value="120">2 minutes</option>
-                <option value="180">3 minutes</option>
-                <option value="300">5 minutes</option>
-              </select>
+              <div class="editorial-range-wrap">
+                <div class="editorial-range-track">
+                  <div id="setting-spacing-fill" class="editorial-range-fill"></div>
+                </div>
+                <input
+                  id="setting-spacing"
+                  class="editorial-range"
+                  type="range"
+                  min="0"
+                  max="${GAP_OPTIONS.length - 1}"
+                  step="1"
+                  value="1"
+                />
+                <div class="editorial-range-ticks" aria-hidden="true">
+                  ${GAP_OPTIONS.map((opt) => `<span>${opt.label}</span>`).join('')}
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -88,19 +139,19 @@ export function renderSettingsView(container, { onNavigate }) {
           <div class="section-header">
             <h2 class="section-title">Backup &amp; Restore</h2>
           </div>
-          <p class="muted-small" style="margin-top: 0;">
-            Stored locally — export anytime if you switch devices or want a spare copy of your notebook.
+          <p class="muted-small editorial-intro">
+            Stored locally on this device — export a backup anytime if you switch browsers or move between devices.
           </p>
 
           <div class="backup-actions">
             <button type="button" id="export-data-btn" class="btn btn-secondary">
               ${icon('download', 16)}
-              <span>Export notebook (JSON)</span>
+              <span>Export backup (JSON)</span>
             </button>
 
             <label class="btn btn-ghost upload-file-label" for="import-data-input">
               ${icon('upload', 16)}
-              <span>Import JSON backup</span>
+              <span>Restore from JSON</span>
             </label>
             <input
               id="import-data-input"
@@ -117,11 +168,11 @@ export function renderSettingsView(container, { onNavigate }) {
             <h2 class="section-title">Known Words</h2>
             <span id="known-words-count" class="muted-count">0 words</span>
           </div>
-          <p class="muted-small" style="margin-top: 0;">
-            Words marked "I know this" are skipped in future episodes and cleared from review. Tap any word below to bring it back.
+          <p class="muted-small editorial-intro">
+            Phrases you already know are skipped in future episodes and cleared from review. Tap any word below if you want to study it again.
           </p>
+          <p id="known-words-status" class="muted-small settings-feedback-note" role="status" aria-live="polite" hidden></p>
           <div id="known-words-list" class="known-words-list"></div>
-          <p id="known-words-status" class="muted-small backup-status" role="status" aria-live="polite" hidden></p>
         </section>
 
         <section class="settings-section">
@@ -129,11 +180,11 @@ export function renderSettingsView(container, { onNavigate }) {
             <h2 class="section-title">Phrase Feedback</h2>
             <span id="feedback-summary-count" class="muted-count">0 rated</span>
           </div>
-          <p class="muted-small" style="margin-top: 0;">
-            Optional thumbs up or down on Teach Cards. Unhelpful picks show up less often on this device and help tune future suggestions. Tap a phrase below to clear its rating.
+          <p class="muted-small editorial-intro">
+            Optional thumbs up or down at the bottom of Study Cards. Unhelpful picks drop lower on this device and are logged so we can keep sharpening phrase selection.
           </p>
+          <p id="feedback-words-status" class="muted-small settings-feedback-note" role="status" aria-live="polite" hidden></p>
           <div id="feedback-words-list" class="known-words-list"></div>
-          <p id="feedback-words-status" class="muted-small backup-status" role="status" aria-live="polite" hidden></p>
           <div class="feedback-export-row">
             <button type="button" id="export-feedback-btn" class="btn btn-ghost btn-sm" hidden>
               ${icon('download', 14)}
@@ -151,58 +202,81 @@ export function renderSettingsView(container, { onNavigate }) {
   const statDueEl = container.querySelector('#set-stat-due');
   const statDeckEl = container.querySelector('#set-stat-deck');
   const statStreakEl = container.querySelector('#set-stat-streak');
-  const stopCountSelect = container.querySelector('#setting-stop-count');
-  const spacingSelect = container.querySelector('#setting-spacing');
+  const stopCountInput = container.querySelector('#setting-stop-count');
+  const stopCountValueEl = container.querySelector('#setting-stop-count-value');
+  const stopCountFillEl = container.querySelector('#setting-stop-count-fill');
+  const spacingInput = container.querySelector('#setting-spacing');
+  const spacingValueEl = container.querySelector('#setting-spacing-value');
+  const spacingFillEl = container.querySelector('#setting-spacing-fill');
   const savedNoteEl = container.querySelector('#settings-saved-note');
   const exportBtn = container.querySelector('#export-data-btn');
   const importInput = container.querySelector('#import-data-input');
   const backupStatusEl = container.querySelector('#backup-status');
   const knownCountEl = container.querySelector('#known-words-count');
-  const knownListEl = container.querySelector('#known-words-list');
   const knownStatusEl = container.querySelector('#known-words-status');
+  const knownListEl = container.querySelector('#known-words-list');
   const feedbackCountEl = container.querySelector('#feedback-summary-count');
-  const feedbackListEl = container.querySelector('#feedback-words-list');
   const feedbackStatusEl = container.querySelector('#feedback-words-status');
+  const feedbackListEl = container.querySelector('#feedback-words-list');
   const exportFeedbackBtn = container.querySelector('#export-feedback-btn');
 
   let savedTimer = null;
   let knownStatusTimer = null;
   let feedbackStatusTimer = null;
 
-  function flashSaved() {
+  function syncStopSliderUI(val) {
+    const num = Math.max(5, Math.min(20, Number(val) || 10));
+    stopCountInput.value = String(num);
+    stopCountValueEl.textContent = `${num} words`;
+    const pct = ((num - 5) / 15) * 100;
+    stopCountFillEl.style.width = `${pct}%`;
+  }
+
+  function syncGapSliderUI(idx) {
+    const safeIdx = Math.max(0, Math.min(GAP_OPTIONS.length - 1, Number(idx) || 0));
+    spacingInput.value = String(safeIdx);
+    spacingValueEl.textContent = GAP_OPTIONS[safeIdx].label;
+    const pct = (safeIdx / (GAP_OPTIONS.length - 1)) * 100;
+    spacingFillEl.style.width = `${pct}%`;
+  }
+
+  function flashSaved(label = 'Saved') {
+    savedNoteEl.textContent = label;
     savedNoteEl.hidden = false;
     if (savedTimer) window.clearTimeout(savedTimer);
     savedTimer = window.setTimeout(() => {
       if (!destroyed) savedNoteEl.hidden = true;
-    }, 2000);
+    }, 1800);
   }
 
-  function flashStatus(el, message, timerRef) {
-    el.textContent = message;
-    el.hidden = false;
-    if (timerRef === 'known') {
-      if (knownStatusTimer) window.clearTimeout(knownStatusTimer);
-      knownStatusTimer = window.setTimeout(() => {
-        if (!destroyed) el.hidden = true;
-      }, 3500);
-    } else {
-      if (feedbackStatusTimer) window.clearTimeout(feedbackStatusTimer);
-      feedbackStatusTimer = window.setTimeout(() => {
-        if (!destroyed) el.hidden = true;
-      }, 3500);
-    }
+  function flashKnownStatus(message) {
+    knownStatusEl.textContent = message;
+    knownStatusEl.hidden = false;
+    if (knownStatusTimer) window.clearTimeout(knownStatusTimer);
+    knownStatusTimer = window.setTimeout(() => {
+      if (!destroyed) knownStatusEl.hidden = true;
+    }, 2600);
   }
 
-  function plural(count, singular, pluralWord = `${singular}s`) {
-    return `${count} ${count === 1 ? singular : pluralWord}`;
+  function flashFeedbackStatus(message) {
+    feedbackStatusEl.textContent = message;
+    feedbackStatusEl.hidden = false;
+    if (feedbackStatusTimer) window.clearTimeout(feedbackStatusTimer);
+    feedbackStatusTimer = window.setTimeout(() => {
+      if (!destroyed) feedbackStatusEl.hidden = true;
+    }, 2600);
+  }
+
+  function pluralize(count, singular, plural = `${singular}s`) {
+    return `${count} ${count === 1 ? singular : plural}`;
   }
 
   function renderKnownWords() {
-    knownCountEl.textContent = plural(knownWords.length, 'word');
+    knownCountEl.textContent = pluralize(knownWords.length, 'word');
 
     if (knownWords.length === 0) {
       knownListEl.innerHTML =
-        `<p class="muted-small">Tap 'I know this' on any phrase to skip it in future episodes.</p>`;
+        "<p class=\"muted-small\">Tap 'I know this' on any phrase to skip it in future episodes.</p>";
       return;
     }
 
@@ -213,8 +287,8 @@ export function renderSettingsView(container, { onNavigate }) {
           type="button"
           class="known-word-chip"
           data-word="${escapeHtml(row.word)}"
-          title="Restore ${escapeHtml(row.word)} so it can appear again"
-          aria-label="Restore ${escapeHtml(row.word)}"
+          aria-label="Restore ${escapeHtml(row.word)} to study again"
+          title="Tap to move ${escapeHtml(row.word)} back into study"
         >
           <span lang="zh-CN">${escapeHtml(row.word)}</span>
           ${icon('x', 13)}
@@ -230,13 +304,13 @@ export function renderSettingsView(container, { onNavigate }) {
     feedbackCountEl.textContent =
       feedbackRows.length === 0
         ? '0 rated'
-        : `${usefulCount} helpful · ${notUsefulCount} not helpful`;
+        : `${usefulCount} useful · ${notUsefulCount} not useful`;
 
     exportFeedbackBtn.hidden = feedbackRows.length === 0;
 
     if (feedbackRows.length === 0) {
       feedbackListEl.innerHTML =
-        '<p class="muted-small">Thumbs up or down on any Teach Card helps Dramaclip pick better phrases.</p>';
+        '<p class="muted-small">Thumbs up or down on any Study Card helps Dramaclip pick better phrases.</p>';
       return;
     }
 
@@ -247,8 +321,8 @@ export function renderSettingsView(container, { onNavigate }) {
           type="button"
           class="known-word-chip feedback-word-chip ${row.rating === 'not_useful' ? 'is-down' : ''}"
           data-feedback-word="${escapeHtml(row.word)}"
-          title="Clear rating for ${escapeHtml(row.word)} (${row.rating === 'useful' ? 'helpful' : 'not helpful'})"
-          aria-label="Clear rating for ${escapeHtml(row.word)}"
+          aria-label="Clear ${row.rating === 'useful' ? 'useful' : 'not useful'} rating for ${escapeHtml(row.word)}"
+          title="Tap to clear rating for ${escapeHtml(row.word)}"
         >
           ${icon(row.rating === 'useful' ? 'thumbs-up' : 'thumbs-down', 12)}
           <span lang="zh-CN">${escapeHtml(row.word)}</span>
@@ -274,8 +348,8 @@ export function renderSettingsView(container, { onNavigate }) {
     statDeckEl.textContent = String(stats.deckCount);
     statStreakEl.textContent = String(stats.streak);
 
-    stopCountSelect.value = String(countSetting || 10);
-    spacingSelect.value = String(spacingSetting || 90);
+    syncStopSliderUI(countSetting || 10);
+    syncGapSliderUI(gapSecondsToIndex(spacingSetting || 90));
 
     knownWords = known;
     feedbackRows = feedback;
@@ -284,14 +358,24 @@ export function renderSettingsView(container, { onNavigate }) {
     navCtrl.refreshDue();
   }
 
-  stopCountSelect.addEventListener('change', async () => {
-    await setSetting('autoStopCount', Number(stopCountSelect.value) || 10);
-    flashSaved();
+  stopCountInput.addEventListener('input', () => {
+    syncStopSliderUI(stopCountInput.value);
+  });
+  stopCountInput.addEventListener('change', async () => {
+    const val = Number(stopCountInput.value) || 10;
+    syncStopSliderUI(val);
+    await setSetting('autoStopCount', val);
+    flashSaved('Saved on this device');
   });
 
-  spacingSelect.addEventListener('change', async () => {
-    await setSetting('minSpacingSeconds', Number(spacingSelect.value) || 90);
-    flashSaved();
+  spacingInput.addEventListener('input', () => {
+    syncGapSliderUI(spacingInput.value);
+  });
+  spacingInput.addEventListener('change', async () => {
+    const idx = Math.max(0, Math.min(GAP_OPTIONS.length - 1, Number(spacingInput.value) || 1));
+    syncGapSliderUI(idx);
+    await setSetting('minSpacingSeconds', GAP_OPTIONS[idx].seconds);
+    flashSaved('Saved on this device');
   });
 
   exportBtn.addEventListener('click', async () => {
@@ -310,11 +394,10 @@ export function renderSettingsView(container, { onNavigate }) {
       a.remove();
       URL.revokeObjectURL(url);
 
-      backupStatusEl.textContent = `Backup saved — ${plural(data.data.videos.length, 'episode')}, ${plural(data.data.reviewDeck.length, 'review card')}, and ${plural(data.data.knownWords.length, 'known word')}.`;
+      backupStatusEl.textContent = `Backup saved: ${pluralize(data.data.videos.length, 'episode')}, ${pluralize(data.data.reviewDeck.length, 'review card')}, and ${pluralize(data.data.knownWords.length, 'known word')}.`;
       backupStatusEl.hidden = false;
     } catch (err) {
-      backupStatusEl.textContent =
-        err?.message || "Couldn't save your backup just now. Please try again.";
+      backupStatusEl.textContent = err?.message || 'Could not create backup. Please try again.';
       backupStatusEl.hidden = false;
     }
   });
@@ -326,13 +409,12 @@ export function renderSettingsView(container, { onNavigate }) {
       const text = await file.text();
       const parsed = JSON.parse(text);
       const counts = await importAllData(parsed);
-      backupStatusEl.textContent = `Notebook restored — ${plural(counts.videos || 0, 'episode')}, ${plural(counts.reviewDeck || 0, 'review card')}, and ${plural(counts.knownWords || 0, 'known word')}.`;
+      backupStatusEl.textContent = `Restored ${pluralize(counts.videos || 0, 'episode')}, ${pluralize(counts.reviewDeck || 0, 'review card')}, and ${pluralize(counts.knownWords || 0, 'known word')}.`;
       backupStatusEl.hidden = false;
       await refresh();
     } catch (err) {
       backupStatusEl.textContent =
-        err?.message ||
-        "Couldn't read that file. Make sure it's a JSON backup exported from Dramaclip.";
+        err?.message || "Couldn't read that backup file. Make sure it's a valid Dramaclip JSON export.";
       backupStatusEl.hidden = false;
     } finally {
       importInput.value = '';
@@ -345,13 +427,7 @@ export function renderSettingsView(container, { onNavigate }) {
     const word = btn.dataset.word;
     await unmarkWordKnown(word);
     await refresh();
-    if (!destroyed) {
-      flashStatus(
-        knownStatusEl,
-        `Restored "${word}" — it can appear in future episodes again.`,
-        'known'
-      );
-    }
+    flashKnownStatus(`Restored "${word}" — it can appear in future episodes again.`);
   });
 
   feedbackListEl.addEventListener('click', async (e) => {
@@ -360,9 +436,7 @@ export function renderSettingsView(container, { onNavigate }) {
     const word = btn.dataset.feedbackWord;
     await clearPhraseFeedback(word, 'settings');
     await refresh();
-    if (!destroyed) {
-      flashStatus(feedbackStatusEl, `Cleared your rating for "${word}".`, 'feedback');
-    }
+    flashFeedbackStatus(`Cleared rating for "${word}".`);
   });
 
   exportFeedbackBtn.addEventListener('click', () => {
@@ -391,11 +465,7 @@ export function renderSettingsView(container, { onNavigate }) {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    flashStatus(
-      feedbackStatusEl,
-      `Saved ${plural(feedbackRows.length, 'feedback note')} as JSON.`,
-      'feedback'
-    );
+    flashFeedbackStatus(`Exported ${pluralize(feedbackRows.length, 'rated phrase')}.`);
   });
 
   refresh();
