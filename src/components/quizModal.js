@@ -134,16 +134,23 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
             }
             ${
               clip.note
-                ? `<div class="quiz-note">${escapeHtml(clip.note)}</div>`
+                ? `
+                  <div class="tip-callout">
+                    <span class="tip-callout-label">How natives use it</span>
+                    <div>${escapeHtml(clip.note)}</div>
+                  </div>
+                `
                 : ''
             }
           </div>
 
           <div id="quiz-feedback" class="quiz-feedback" aria-live="polite">
-            Write the character in the 田字格 grid using Apple Pencil or finger.
+            Take your time — trace the character in the 田字格 box with Apple Pencil or a finger.
           </div>
 
-          <div id="quiz-grade-banner" class="quiz-grade-banner" hidden></div>
+          <div id="quiz-grade-banner" class="quiz-grade-banner" aria-live="polite" hidden></div>
+
+          <p class="quiz-encouragement">Even one calm pass helps your hand remember the shape.</p>
 
           <div class="quiz-char-controls">
             <button type="button" id="btn-stroke-order" class="btn btn-secondary">
@@ -245,10 +252,11 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
   }
 
   function updateStrokeCounter() {
+    const missLabel = currentCharMistakes === 1 ? 'miss' : 'misses';
     if (totalStrokesCount > 0) {
-      strokeProgressEl.textContent = `Strokes: ${completedStrokesCount} / ${totalStrokesCount} · Mistakes: ${currentCharMistakes}`;
+      strokeProgressEl.textContent = `Stroke ${completedStrokesCount} of ${totalStrokesCount} · ${currentCharMistakes} ${missLabel}`;
     } else {
-      strokeProgressEl.textContent = `Mistakes: ${currentCharMistakes}`;
+      strokeProgressEl.textContent = `${currentCharMistakes} ${missLabel}`;
     }
   }
 
@@ -279,7 +287,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
     continueBtn.className = 'btn btn-ghost btn-lg btn-block';
     continueBtn.innerHTML = '<span>Continue Watching</span>';
     updateStrokeCounter();
-    setFeedback('Draw stroke 1 with Apple Pencil or finger.', 'neutral');
+    setFeedback('Start with stroke 1 whenever you are ready.', 'neutral');
 
     writer.hideCharacter({ duration: 0 });
     writer.hideOutline({ duration: 0 });
@@ -298,17 +306,17 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
 
         if (strokeData.mistakesOnStroke >= 3) {
           setFeedback(
-            `Hint shown for stroke ${strokeData.strokeNum + 1}. Trace the highlighted direction.`,
+            `Here is a hint for stroke ${strokeData.strokeNum + 1}. Trace along the highlighted line.`,
             'warn'
           );
         } else if (strokeData.isBackwards) {
           setFeedback(
-            `Wrong stroke direction on stroke ${strokeData.strokeNum + 1}. Try drawing it the other way.`,
+            `Close — stroke ${strokeData.strokeNum + 1} goes the other direction. Try it again.`,
             'warn'
           );
         } else {
           setFeedback(
-            `Not quite — try stroke ${strokeData.strokeNum + 1} again (${strokeData.mistakesOnStroke}/3 before hint).`,
+            `Almost — try stroke ${strokeData.strokeNum + 1} once more (${strokeData.mistakesOnStroke}/3 before a hint appears).`,
             'warn'
           );
         }
@@ -320,9 +328,9 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
 
         if (strokeData.strokesRemaining > 0) {
           setFeedback(
-            `Good stroke. ${strokeData.strokesRemaining} ${
+            `Nice stroke. ${strokeData.strokesRemaining} ${
               strokeData.strokesRemaining === 1 ? 'stroke' : 'strokes'
-            } remaining.`,
+            } left.`,
             'good'
           );
         }
@@ -351,10 +359,10 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
           showGradeBanner(
             charGrade,
             `"${chars[currentIndex]}" — ${currentCharMistakes} ${
-              currentCharMistakes === 1 ? 'mistake' : 'mistakes'
+              currentCharMistakes === 1 ? 'miss' : 'misses'
             }${hintNote}`
           );
-          setFeedback('Character complete. Move to the next character or practice again.', 'good');
+          setFeedback('Nicely written. Move to the next character when ready, or practice this one again.', 'good');
           nextCharBtn.hidden = false;
           continueBtn.hidden = true;
         } else {
@@ -370,11 +378,11 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
           showGradeBanner(
             finalGrade,
             `${totalClipMistakes} total ${
-              totalClipMistakes === 1 ? 'mistake' : 'mistakes'
+              totalClipMistakes === 1 ? 'miss' : 'misses'
             }${hintNote}`
           );
           setFeedback(
-            `Finished "${clip.hanzi}". Tap Continue to resume watching.`,
+            `All done with "${clip.hanzi}". Tap Continue whenever you are ready to keep watching.`,
             'good'
           );
           nextCharBtn.hidden = true;
@@ -426,15 +434,15 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
     const char = chars[index];
     if (!char) {
       statusOverlayEl.innerHTML =
-        '<span>No valid Chinese characters found in this clip.</span>';
-      setFeedback('Edit this clip to include Chinese characters (汉字).', 'warn');
+        '<span>No Chinese characters found in this clip yet.</span>';
+      setFeedback('Edit this clip to add Chinese characters (汉字).', 'warn');
       return;
     }
 
     try {
       const { data, fromCache } = await loadStrokeData(char);
       totalStrokesCount = Array.isArray(data?.strokes) ? data.strokes.length : 0;
-      cacheIndicatorEl.textContent = fromCache ? 'Offline cached' : 'Cached offline';
+      cacheIndicatorEl.textContent = fromCache ? 'Offline ready' : 'Saved offline';
       statusOverlayEl.hidden = true;
 
       writer = HanziWriter.create(targetEl, char, {
@@ -464,12 +472,12 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
       statusOverlayEl.innerHTML = `
         <div class="grid-error">
           <div class="grid-error-char" lang="zh-CN">${escapeHtml(char)}</div>
-          <p>${escapeHtml(err?.message || 'Could not load stroke data.')}</p>
-          <p class="muted-small">Connect to the internet once to cache this character for offline use.</p>
+          <p>${escapeHtml(err?.message || 'Could not load stroke data right now.')}</p>
+          <p class="muted-small">Connect to the internet once to save this character for offline practice.</p>
         </div>
       `;
-      strokeProgressEl.textContent = 'Stroke data unavailable';
-      setFeedback('Could not load stroke data for this character.', 'warn');
+      strokeProgressEl.textContent = 'Strokes unavailable';
+      setFeedback('Could not load stroke data for this character right now.', 'warn');
       continueBtn.className = 'btn btn-primary btn-lg btn-block';
     }
   }
@@ -487,7 +495,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
       // Ignore
     }
     strokeOrderBtn.disabled = true;
-    setFeedback('Showing stroke order…', 'neutral');
+    setFeedback('Watch the stroke order once through…', 'neutral');
 
     writer.animateCharacter({
       onComplete() {
@@ -500,9 +508,9 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
           currentCharNeededHint = preservedHint;
           currentCharMistakes = preservedMistakes;
           updateStrokeCounter();
-          setFeedback('Now try writing it yourself.', 'neutral');
+          setFeedback('Your turn — give it a try in the grid.', 'neutral');
         } else {
-          setFeedback('Stroke order shown. Tap Practice again to retry or Continue.', 'good');
+          setFeedback('Watch again anytime, tap Practice again, or continue watching.', 'good');
         }
       },
     });
@@ -563,22 +571,28 @@ function mountPhraseQuiz(overlay, clip, { onGraded, closeAndContinue }) {
 
       <div class="form-field">
         <label class="field-label" for="phrase-answer-input">
-          Your answer (write with Apple Pencil Scribble or type)
+          What does this mean in English?
         </label>
+        <p class="modal-helper">Write with Apple Pencil Scribble, dictate, or type — then compare when ready.</p>
         <textarea
           id="phrase-answer-input"
           rows="2"
           class="text-input text-area input-lg"
-          placeholder="Write or type the meaning"
+          placeholder="Your best guess in English"
         ></textarea>
       </div>
 
-      <div id="phrase-reveal-box" class="phrase-reveal-box" hidden>
+      <div id="phrase-reveal-box" class="phrase-reveal-box" aria-live="polite" hidden>
         <div class="reveal-label">Saved Meaning</div>
         <div class="reveal-meaning">${escapeHtml(clip.meaning || '—')}</div>
         ${
           clip.note
-            ? `<div class="reveal-note">Note: ${escapeHtml(clip.note)}</div>`
+            ? `
+              <div class="tip-callout">
+                <span class="tip-callout-label">How natives use it</span>
+                <div>${escapeHtml(clip.note)}</div>
+              </div>
+            `
             : ''
         }
       </div>
@@ -586,12 +600,12 @@ function mountPhraseQuiz(overlay, clip, { onGraded, closeAndContinue }) {
       <div id="phrase-reveal-actions" class="phrase-reveal-actions">
         <button type="button" id="btn-reveal" class="btn btn-primary btn-lg btn-block">
           ${icon('eye', 17)}
-          <span>Reveal Meaning</span>
+          <span>Show Meaning</span>
         </button>
       </div>
 
       <div id="phrase-grade-section" class="phrase-grade-section" hidden>
-        <div class="field-label">How did you do?</div>
+        <div class="field-label">How did that feel?</div>
         <div class="grade-buttons" role="group" aria-label="Self-grade">
           <button type="button" class="btn grade-btn grade-btn-missed" data-grade="missed">
             Missed
@@ -605,7 +619,7 @@ function mountPhraseQuiz(overlay, clip, { onGraded, closeAndContinue }) {
         </div>
 
         <button type="button" id="btn-phrase-continue" class="btn btn-primary btn-lg btn-block" disabled>
-          <span>Select a grade to Continue</span>
+          <span>Pick a rating to continue</span>
         </button>
       </div>
     </div>

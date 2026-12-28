@@ -63,6 +63,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let ocrCollectedLines = [];
 
   const themeIcon = () => (getTheme() === 'dark' ? icon('sun', 18) : icon('moon', 18));
+  const themeTooltip = () =>
+    getTheme() === 'dark' ? 'Switch to light paper' : 'Switch to dark paper';
 
   container.innerHTML = `
     <div class="analyze-shell">
@@ -72,7 +74,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             ${icon('arrow-left', 17)}
             <span>Library</span>
           </button>
-          <h1 id="analyze-video-title" class="player-title">Analyzing episode…</h1>
+          <h1 id="analyze-video-title" class="player-title">Getting your episode ready…</h1>
         </div>
 
         <div class="player-header-controls">
@@ -84,8 +86,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             type="button"
             id="theme-toggle-btn"
             class="icon-btn"
-            aria-label="Toggle light or dark paper theme"
-            title="Switch theme"
+            aria-label="${themeTooltip()}"
+            title="${themeTooltip()}"
           >
             ${themeIcon()}
           </button>
@@ -96,27 +98,27 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         <!-- State 1: Analyzing progress -->
         <section id="analyze-progress-view" class="analyze-panel" aria-live="polite">
           <div class="analyze-panel-head">
-            <h2 class="analyze-heading">Analyzing episode…</h2>
+            <h2 class="analyze-heading">Getting your episode ready…</h2>
             <p id="analyze-subtitle-meta" class="muted-small">
-              Preparing Chinese transcript and vocabulary index.
+              Finding Chinese subtitles and everyday phrases worth learning.
             </p>
           </div>
           <ol class="progress-steps" id="progress-steps">
             <li class="progress-step is-active" data-step="transcript">
               <span class="step-marker">1</span>
-              <span class="step-text">Fetching Chinese transcript</span>
+              <span class="step-text">Looking for Chinese captions</span>
             </li>
             <li class="progress-step" data-step="dictionary">
               <span class="step-marker">2</span>
-              <span class="step-text">Loading CC-CEDICT, HSK 1–6 &amp; frequency lists</span>
+              <span class="step-text">Loading dictionary &amp; spoken phrases</span>
             </li>
             <li class="progress-step" data-step="segment">
               <span class="step-marker">3</span>
-              <span class="step-text">Segmenting lines &amp; scoring words</span>
+              <span class="step-text">Scanning dialogue</span>
             </li>
             <li class="progress-step" data-step="select">
               <span class="step-marker">4</span>
-              <span class="step-text">Spacing top stops across the episode</span>
+              <span class="step-text">Picking everyday phrases natives use</span>
             </li>
           </ol>
         </section>
@@ -124,7 +126,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         <!-- State 2: No captions / Burned-in OCR + Upload SRT or VTT -->
         <section id="analyze-upload-view" class="analyze-panel" hidden>
           <div class="analyze-panel-head">
-            <h2 id="upload-heading" class="analyze-heading">No YouTube Chinese captions found</h2>
+            <h2 id="upload-heading" class="analyze-heading">No YouTube Chinese captions here yet</h2>
             <p id="upload-error-message" class="upload-message"></p>
           </div>
 
@@ -154,12 +156,12 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           </div>
 
           <p class="ocr-hint muted-small">
-            Gemini reads the on-screen Chinese subtitles directly from the video in 3-minute chunks and caches them on your device so each episode is only read once.
+            Gemini reads the Chinese lines right off the video in 3-minute chunks and saves them on this device, so you only have to do this once per episode.
           </p>
 
           <div id="paste-subtitles-box" class="paste-box" hidden>
             <label class="field-label" for="paste-subtitles-input">
-              Paste .srt, .vtt, or timestamped lines (e.g. 01:15 你不要误会)
+              Paste .srt, .vtt, or timestamped lines (like 01:15 你不要误会)
             </label>
             <textarea
               id="paste-subtitles-input"
@@ -170,7 +172,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             ></textarea>
             <div class="paste-box-actions">
               <button type="button" id="parse-pasted-btn" class="btn btn-primary">
-                <span>Analyze Pasted Subtitles</span>
+                <span>Find phrases in these lines</span>
               </button>
             </div>
           </div>
@@ -181,8 +183,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         <!-- State 3: Gemini Burned-in Subtitle OCR Progress -->
         <section id="analyze-ocr-view" class="analyze-panel" aria-live="polite" hidden>
           <div class="analyze-panel-head">
-            <h2 class="analyze-heading">Reading burned-in Chinese subtitles…</h2>
-            <p id="ocr-status-text" class="muted-small">Preparing video segments…</p>
+            <h2 class="analyze-heading">Reading on-screen Chinese subtitles…</h2>
+            <p id="ocr-status-text" class="muted-small">Checking episode length…</p>
           </div>
 
           <div class="ocr-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="ocr-progress-track">
@@ -191,11 +193,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
           <div class="ocr-progress-meta">
             <span id="ocr-chunk-label">Starting…</span>
-            <span id="ocr-lines-count">0 lines extracted</span>
+            <span id="ocr-lines-count">0 lines read so far</span>
           </div>
 
           <div id="ocr-live-sample" class="ocr-live-sample" hidden>
-            <div class="ocr-sample-label">Latest lines read from screen</div>
+            <div class="ocr-sample-label">Just read from the screen</div>
             <ul id="ocr-sample-list" class="ocr-sample-list" lang="zh-CN"></ul>
           </div>
 
@@ -211,7 +213,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                 <span>Retry</span>
               </button>
               <button type="button" id="ocr-use-so-far-btn" class="btn btn-primary" hidden>
-                <span>Stop &amp; analyze lines so far</span>
+                <span>Stop &amp; use lines so far</span>
               </button>
             </div>
           </div>
@@ -221,7 +223,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         <section id="analyze-preview-view" class="preview-section" hidden>
           <div class="preview-summary-bar">
             <div class="preview-summary-left">
-              <h2 class="preview-title" id="preview-title">Chosen words for this episode</h2>
+              <h2 class="preview-title" id="preview-title">Phrases picked for this episode</h2>
               <div class="preview-meta" id="preview-meta"></div>
             </div>
 
@@ -314,7 +316,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   const footerStartLabel = container.querySelector('#footer-start-label');
 
   const unsubTheme = onThemeChange(() => {
+    const tip = themeTooltip();
     themeBtn.innerHTML = themeIcon();
+    themeBtn.setAttribute('aria-label', tip);
+    themeBtn.setAttribute('title', tip);
   });
 
   themeBtn.addEventListener('click', () => {
@@ -361,10 +366,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
   function resetProgressUI() {
     const labels = [
-      ['transcript', '1', 'Fetching Chinese transcript'],
-      ['dictionary', '2', 'Loading CC-CEDICT, HSK 1–6 & frequency lists'],
-      ['segment', '3', 'Segmenting lines & scoring words'],
-      ['select', '4', 'Spacing top stops across the episode'],
+      ['transcript', '1', 'Looking for Chinese captions'],
+      ['dictionary', '2', 'Loading dictionary & spoken phrases'],
+      ['segment', '3', 'Scanning dialogue'],
+      ['select', '4', 'Picking everyday phrases natives use'],
     ];
     for (const [key, num, text] of labels) {
       const li = progressStepsEl.querySelector(`[data-step="${key}"]`);
@@ -375,11 +380,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     }
   }
 
-  function showUploadFallback(message, heading = 'No YouTube Chinese captions found') {
+  function showUploadFallback(message, heading = 'No YouTube Chinese captions here yet') {
     uploadHeadingEl.textContent = heading;
     uploadErrorMessageEl.textContent =
       message ||
-      'No Chinese captions were found on YouTube for this video. Many cdramas have burned-in subtitles — let Gemini read them directly from the video, or upload an .srt/.vtt file.';
+      "That's totally common for cdramas — most have subtitles burned right into the video. Let Gemini read them from the screen, upload an .srt/.vtt file, or paste lines below.";
     uploadParseErrorEl.hidden = true;
     showOnly('upload');
   }
@@ -392,8 +397,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (statusMsg) ocrStatusText.textContent = statusMsg;
     ocrLinesCount.textContent =
       ocrCollectedLines.length === 1
-        ? '1 line extracted'
-        : `${ocrCollectedLines.length} lines extracted`;
+        ? '1 line read so far'
+        : `${ocrCollectedLines.length} lines read so far`;
 
     if (ocrCollectedLines.length > 0) {
       ocrUseSoFarBtn.hidden = false;
@@ -442,7 +447,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     ocrSampleList.innerHTML = '';
 
     showOnly('ocr');
-    updateOcrProgressUI(2, 'Checking video length…', 'Looking up video duration so we can read in 3-minute chunks…');
+    updateOcrProgressUI(2, 'Checking episode length…', 'Checking how long this episode is so we can read it in 3-minute chunks…');
 
     try {
       // Determine video duration if not already known
@@ -496,8 +501,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         const rangeLabel = `${formatTime(chunk.start)} – ${formatTime(chunk.end)}`;
         updateOcrProgressUI(
           Math.max(5, basePct),
-          `Chunk ${i + 1} of ${chunks.length} (${rangeLabel})`,
-          `Gemini is reading burned-in Chinese subtitles for ${rangeLabel}…`
+          `Part ${i + 1} of ${chunks.length} (${rangeLabel})`,
+          `Reading on-screen Chinese subtitles for ${rangeLabel}…`
         );
 
         let attempts = 0;
@@ -526,8 +531,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           if (resp.status === 429 && attempts < 2) {
             updateOcrProgressUI(
               Math.max(5, basePct),
-              `Chunk ${i + 1} of ${chunks.length} (${rangeLabel})`,
-              'Gemini free-tier rate limit pause — retrying in 10 seconds…'
+              `Part ${i + 1} of ${chunks.length} (${rangeLabel})`,
+              'Taking a quick 10-second breather for Gemini’s free limit, then retrying…'
             );
             await sleepWithAbort(10000, signal);
             continue;
@@ -559,8 +564,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           donePct,
           `Finished ${i + 1} of ${chunks.length} (${rangeLabel})`,
           i + 1 < chunks.length
-            ? `Moving to next segment…`
-            : `Finished reading burned-in subtitles.`
+            ? `Moving on to the next part…`
+            : `All done reading on-screen subtitles.`
         );
 
         // Polite pause between chunks for Gemini free-tier RPM/TPM stability
@@ -574,7 +579,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       const merged = mergeOcrLines(ocrCollectedLines);
       if (merged.length === 0) {
         ocrErrorNote.textContent =
-          'No Chinese subtitles were detected in the scanned segments. You can upload an .srt/.vtt file instead.';
+          "We didn't spot any on-screen Chinese subtitles in those parts. You can upload an .srt/.vtt file or paste lines instead, or watch without automatic pauses.";
         ocrErrorNote.hidden = false;
         return;
       }
@@ -595,13 +600,13 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       if (destroyed || err?.name === 'AbortError') return;
 
       if (ocrCollectedLines.length > 0) {
-        ocrErrorNote.textContent = `${err?.message || 'Stopped early.'} You can still click "Stop & analyze lines so far" to use the ${ocrCollectedLines.length} lines already extracted.`;
+        ocrErrorNote.textContent = `${err?.message || 'Stopped early.'} You can tap Retry, or tap "Stop & use lines so far" to build stops from the ${ocrCollectedLines.length} lines already read.`;
         ocrErrorNote.hidden = false;
         ocrRetryBtn.hidden = false;
         ocrUseSoFarBtn.hidden = false;
       } else {
         ocrErrorNote.textContent =
-          err?.message || 'Gemini subtitle extraction failed.';
+          `${err?.message || "Couldn't read the on-screen subtitles this time."} You can tap Retry, or cancel to upload an .srt/.vtt file instead.`;
         ocrErrorNote.hidden = false;
         ocrRetryBtn.hidden = false;
       }
@@ -614,12 +619,12 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     const count = previewStops.length;
     previewTitleEl.textContent =
       count === 1
-        ? '1 word selected for this episode'
-        : `${count} words selected for this episode`;
+        ? '1 phrase picked for this episode'
+        : `${count} phrases picked for this episode`;
 
     const sourceLabel =
       transcript?.source === 'gemini-ocr'
-        ? 'Burned-in subs (Gemini)'
+        ? 'On-screen subtitles (Gemini)'
         : transcript?.source === 'upload'
           ? 'Uploaded subtitles'
           : transcript?.source === 'paste'
@@ -638,7 +643,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (episodeStats && episodeStats.totalUniqueWords > 0) {
       parts.push(`${episodeStats.knownPercent}% words known`);
     }
-    parts.push(`min ${minSpacingSeconds}s spacing`);
+    parts.push(`at least ${minSpacingSeconds}s apart`);
 
     previewMetaEl.textContent = parts.join(' · ');
 
@@ -648,8 +653,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (count === 0) {
       previewListEl.innerHTML = `
         <div class="clips-empty">
-          <p>No words left in this preview.</p>
-          <p class="muted-small">Click <strong>Re-pick</strong> to choose fresh words from the transcript, or start watching without automatic pauses.</p>
+          <p>No phrases left in this preview.</p>
+          <p class="muted-small">Tap <strong>Re-pick</strong> for a fresh set of phrases, or start watching without automatic pauses.</p>
         </div>
       `;
       return;
@@ -694,7 +699,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
               ${
                 stop.note
-                  ? `<div class="muted-small" style="margin-top: 2px;">${escapeHtml(stop.note)}</div>`
+                  ? `<div class="tip-callout"><span class="tip-callout-label">How natives use it</span>${escapeHtml(stop.note)}</div>`
                   : ''
               }
 
@@ -735,7 +740,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   async function runAnalysisOnTranscript(tr) {
     transcript = tr;
     showOnly('progress');
-    setStepState('transcript', 'done', `Transcript ready (${tr.lines.length} lines)`);
+    setStepState('transcript', 'done', `Found Chinese captions (${tr.lines.length} lines)`);
     setStepState('dictionary', 'active');
 
     try {
@@ -744,9 +749,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         setStepState('dictionary', 'active', message);
       });
       if (destroyed) return;
-      setStepState('dictionary', 'done', 'CC-CEDICT, HSK 1–6 & frequency lists ready');
+      setStepState('dictionary', 'done', 'Dictionary & spoken phrases ready');
 
-      setStepState('segment', 'active', `Segmenting ${tr.lines.length} subtitle lines…`);
+      setStepState('segment', 'active', `Scanning ${tr.lines.length} lines of dialogue…`);
       const [knownWords, feedbackMap] = await Promise.all([
         getKnownWordsSet(),
         getPhraseFeedbackMap(),
@@ -756,7 +761,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       await new Promise((r) => setTimeout(r, 40));
       if (destroyed) return;
 
-      setStepState('select', 'active', `Picking up to ${targetCount} conversational phrases (≥${minSpacingSeconds}s apart)…`);
+      setStepState('select', 'active', `Picking up to ${targetCount} everyday phrases (at least ${minSpacingSeconds}s apart)…`);
       const result = analyzeTranscript({
         lines: tr.lines,
         lexicon,
@@ -771,7 +776,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
       // Optional Gemini conversational curator pass (silent fallback to local ranking on error/offline)
       if (result.candidates?.length >= 4) {
-        setStepState('select', 'active', 'Curating the most natural everyday phrases…');
+        setStepState('select', 'active', 'Double-checking the most natural phrases natives use…');
         const controller = new AbortController();
         const timer = window.setTimeout(() => controller.abort(), 14000);
         try {
@@ -812,13 +817,13 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       previewStops = finalStops;
       episodeStats = result.stats;
 
-      setStepState('segment', 'done', `Scored ${result.stats.totalCandidates} candidate words`);
+      setStepState('segment', 'done', `Found ${result.stats.totalCandidates} candidate phrases`);
       setStepState(
         'select',
         'done',
         curatedCount > 0
-          ? `Curated ${curatedCount} spoken phrases (${finalStops.length} stops)`
-          : `Selected ${finalStops.length} conversational stops`
+          ? `Picked ${finalStops.length} everyday phrases (${curatedCount} hand-picked)`
+          : `Picked ${finalStops.length} everyday phrases`
       );
 
       await new Promise((r) => setTimeout(r, 120));
@@ -829,8 +834,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     } catch (err) {
       if (destroyed) return;
       showUploadFallback(
-        err?.message || 'Could not analyze subtitles. Try Gemini burned-in subtitle reading or upload an .srt/.vtt file.',
-        'Analysis could not finish'
+        err?.message || "We couldn't finish reading those subtitles. Try letting Gemini read on-screen subtitles or uploading an .srt/.vtt file.",
+        "Couldn't finish scanning"
       );
     }
   }
@@ -840,7 +845,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     const lines = parseSrtOrVtt(rawText);
     if (!lines || lines.length === 0) {
       uploadParseErrorEl.textContent =
-        'No timestamped subtitle lines were recognized. Please upload a valid .srt or .vtt file.';
+        "We couldn't find any timestamped lines in there. Try a standard .srt or .vtt file, or put times like 01:15 before each line.";
       uploadParseErrorEl.hidden = false;
       return;
     }
@@ -915,7 +920,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       const text = await file.text();
       await handleSubtitleContent(text, 'upload');
     } catch {
-      uploadParseErrorEl.textContent = 'Could not read the selected file.';
+      uploadParseErrorEl.textContent = "Couldn't read that file. Please try choosing it again.";
       uploadParseErrorEl.hidden = false;
     } finally {
       fileInput.value = '';
@@ -939,7 +944,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
   replaceSubsBtn.addEventListener('click', () => {
     showUploadFallback(
-      'Read burned-in Chinese subtitles directly from the video with Gemini, or upload a different .srt/.vtt file.',
+      'Swap in a fresh subtitle track anytime — let Gemini read on-screen Chinese subtitles, upload an .srt/.vtt file, or paste lines below.',
       'Replace episode subtitles'
     );
   });
@@ -1025,7 +1030,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
     // Fetch Chinese transcript from /api/transcript
     showOnly('progress');
-    setStepState('transcript', 'active', 'Fetching Chinese captions from YouTube…');
+    setStepState('transcript', 'active', 'Looking for Chinese captions on YouTube…');
 
     try {
       const resp = await fetch(`/api/transcript?videoId=${encodeURIComponent(videoId)}`);
@@ -1050,7 +1055,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       if (!resp.ok || !Array.isArray(payload.lines) || payload.lines.length === 0) {
         transcriptError =
           payload?.error ||
-          'No Chinese captions were found on YouTube for this video. Let Gemini read burned-in subtitles directly from the video, or upload an .srt/.vtt file.';
+          "That's totally common for cdramas — most have subtitles burned right into the video. Let Gemini read them from the screen, upload an .srt/.vtt file, or paste lines below.";
         showUploadFallback(transcriptError);
         return;
       }
@@ -1069,7 +1074,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     } catch {
       if (destroyed) return;
       showUploadFallback(
-        'Could not reach YouTube captions right now. You can let Gemini read burned-in subtitles directly or upload an .srt/.vtt file.'
+        "Couldn't reach YouTube captions right now. You can let Gemini read on-screen subtitles directly, upload an .srt/.vtt file, or watch without pauses."
       );
     }
   }

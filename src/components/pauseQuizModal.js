@@ -135,10 +135,10 @@ export function openPauseQuizModal({
 
   function renderReplayBanner() {
     overlay.innerHTML = `
-      <div class="replay-bar paper-sheet">
+      <div class="replay-bar paper-sheet" aria-live="polite">
         <div class="replay-bar-left">
           ${icon('volume', 17)}
-          <span>Replaying line from ${escapeHtml(formatTime(clip.lineStart ?? Math.max(0, clip.timestamp - 3)))}…</span>
+          <span>Playing that line again from ${escapeHtml(formatTime(clip.lineStart ?? Math.max(0, clip.timestamp - 3)))}…</span>
         </div>
         <button type="button" id="replay-return-btn" class="btn btn-secondary btn-sm">
           <span>Back to card</span>
@@ -186,7 +186,7 @@ export function openPauseQuizModal({
       getPhraseFeedback(clip.hanzi).catch(() => null),
     ]);
     feedbackRating = existingFeedback?.rating || null;
-    feedbackNote = feedbackRating ? 'Saved' : '';
+    feedbackNote = feedbackRating ? 'Noted' : '';
     if (deckUpdated) {
       lastResult.rating = deckUpdated.lastRating;
       lastResult.nextDueLabel = formatDueLabel(deckUpdated.dueAt);
@@ -250,18 +250,18 @@ export function openPauseQuizModal({
             }
           </div>
           <div class="quiz-header-right">
-            <button type="button" id="quiz-known-btn" class="btn btn-ghost btn-sm" title="Mark as known — never quiz again">
+            <button type="button" id="quiz-known-btn" class="btn btn-ghost btn-sm" title="Mark as known — skip this word in future episodes">
               ${icon('check', 15)}
               <span>I know this</span>
             </button>
-            <button type="button" id="quiz-skip-btn" class="icon-btn" aria-label="Skip and resume" title="Skip">
+            <button type="button" id="quiz-skip-btn" class="icon-btn" aria-label="Skip and keep watching" title="Skip for now">
               ${icon('x', 17)}
             </button>
           </div>
         </div>
 
         <div class="pause-word-stage">
-          <div id="pause-pinyin-slot" class="pause-pinyin" ${pinyinVisible ? '' : 'hidden'}>
+          <div id="pause-pinyin-slot" class="pause-pinyin" aria-live="polite" ${pinyinVisible ? '' : 'hidden'}>
             ${escapeHtml(clip.pinyin || '')}
           </div>
           <div class="pause-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</div>
@@ -288,8 +288,11 @@ export function openPauseQuizModal({
         <form id="pause-answer-form" class="pause-answer-form" novalidate>
           <div class="form-field">
             <label class="field-label" for="pause-answer-input">
-              Answer in English (type, Scribble${SpeechRecognitionCtor ? ', or tap mic' : ', or keyboard mic'})
+              What does this mean in English?
             </label>
+            <p class="modal-helper">
+              Take a relaxed guess — type, write with Apple Pencil Scribble, or use ${SpeechRecognitionCtor ? 'the mic button or ' : ''}dictation.
+            </p>
             <div class="answer-input-row">
               <input
                 id="pause-answer-input"
@@ -297,7 +300,7 @@ export function openPauseQuizModal({
                 type="text"
                 class="text-input input-lg"
                 value="${escapeHtml(lastUserAnswer)}"
-                placeholder="Write or speak what this means"
+                placeholder="Your best guess in English"
                 autocomplete="off"
                 enterkeyhint="done"
               />
@@ -385,7 +388,7 @@ export function openPauseQuizModal({
         rec.onstart = () => {
           isListening = true;
           updateMicButtonUI();
-          setVoiceStatus('Listening (English)… tap mic to stop.');
+          setVoiceStatus('Listening in English… tap the mic again to stop.');
         };
 
         rec.onresult = (event) => {
@@ -405,11 +408,11 @@ export function openPauseQuizModal({
           recognition = null;
           updateMicButtonUI();
           if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-            setVoiceStatus('Microphone access was denied. Type or use keyboard dictation instead.');
+            setVoiceStatus('Microphone access is off. You can type or use keyboard dictation anytime.');
           } else if (errCode === 'no-speech') {
-            setVoiceStatus('No speech detected. Try again or type your answer.');
+            setVoiceStatus('Did not catch anything — try again or type your answer.');
           } else if (errCode !== 'aborted') {
-            setVoiceStatus('Voice input unavailable. Type or use keyboard dictation instead.');
+            setVoiceStatus('Voice input is unavailable right now. You can type or use keyboard dictation.');
           }
         };
 
@@ -426,7 +429,7 @@ export function openPauseQuizModal({
       } catch {
         stopVoiceRecognition();
         updateMicButtonUI();
-        setVoiceStatus('Could not start voice input. Type or use keyboard dictation instead.');
+        setVoiceStatus('Could not start voice input. You can type or use keyboard dictation.');
       }
     });
 
@@ -448,7 +451,7 @@ export function openPauseQuizModal({
       enterTeachCard({
         userAnswer: '',
         verdict: 'unknown',
-        feedback: 'Review the meaning and how it was used in the line.',
+        feedback: 'No problem at all — take a quick look at the meaning and how it sounded in the line.',
         source: 'unknown',
       });
     });
@@ -463,7 +466,7 @@ export function openPauseQuizModal({
         enterTeachCard({
           userAnswer: '',
           verdict: 'unknown',
-          feedback: 'Review the meaning and how it was used in the line.',
+          feedback: 'No problem at all — take a quick look at the meaning and how it sounded in the line.',
           source: 'unknown',
         });
         return;
@@ -509,12 +512,12 @@ export function openPauseQuizModal({
     const verdict = lastResult?.verdict || 'unknown';
     const verdictTitle =
       verdict === 'correct'
-        ? 'Correct'
+        ? 'Nice — you got it'
         : verdict === 'close'
-          ? 'Close'
+          ? 'Almost there'
           : verdict === 'incorrect'
-            ? 'Not quite'
-            : 'Study Note';
+            ? "Good catch — let's lock this in"
+            : "No rush — here's the phrase";
 
     const bannerClass =
       verdict === 'incorrect' || verdict === 'unknown'
@@ -526,13 +529,13 @@ export function openPauseQuizModal({
     if (clip.hskLevel) metaTags.push(`<span class="tag">HSK ${clip.hskLevel}</span>`);
 
     const hasLineTiming = clip.lineStart != null || clip.timestamp > 0;
-    const contextTranslation = lastResult?.translation || clip.sentenceTranslation || clip.note || '';
+    const contextTranslation = lastResult?.translation || clip.sentenceTranslation || '';
 
     overlay.innerHTML = `
       <div class="paper-sheet flashcard-sheet teach-card">
         <div class="quiz-header">
           <div class="quiz-header-left">
-            <h2 id="pause-quiz-title" class="flashcard-kicker">Teach Card</h2>
+            <h2 id="pause-quiz-title" class="flashcard-kicker">Study Card</h2>
             ${
               progressLabel
                 ? `<span class="tag">${escapeHtml(progressLabel)}</span>`
@@ -541,19 +544,19 @@ export function openPauseQuizModal({
             ${metaTags.join('')}
           </div>
           <div class="quiz-header-right">
-            <button type="button" id="teach-known-btn" class="btn btn-ghost btn-sm" title="Mark as known — never quiz again">
+            <button type="button" id="teach-known-btn" class="btn btn-ghost btn-sm" title="Mark as known — skip this word in future episodes">
               ${icon('check', 15)}
               <span>I know this</span>
             </button>
           </div>
         </div>
 
-        <div class="${bannerClass}">
+        <div class="${bannerClass}" aria-live="polite">
           <div class="teach-verdict-top">
             <span class="teach-verdict-title">${escapeHtml(verdictTitle)}</span>
             ${
               lastUserAnswer
-                ? `<span class="teach-user-answer">Your answer: "${escapeHtml(lastUserAnswer)}"</span>`
+                ? `<span class="teach-user-answer">You said: "${escapeHtml(lastUserAnswer)}"</span>`
                 : ''
             }
           </div>
@@ -564,7 +567,7 @@ export function openPauseQuizModal({
           }
           ${
             lastResult?.rating
-              ? `<div class="teach-sm2-meta">Deck: ${escapeHtml(ratingLabel(lastResult.rating))} · Next review: ${escapeHtml(lastResult.nextDueLabel || 'Due now')}</div>`
+              ? `<div class="teach-sm2-meta">Scheduled: ${escapeHtml(ratingLabel(lastResult.rating))} · Next up: ${escapeHtml(lastResult.nextDueLabel || 'Now')}</div>`
               : ''
           }
         </div>
@@ -589,12 +592,17 @@ export function openPauseQuizModal({
                 <div class="teach-sentence" lang="zh-CN">
                   ${highlightWord(clip.sentence, clip.hanzi)}
                 </div>
-                <div id="teach-sentence-en" class="teach-sentence-en" ${contextTranslation ? '' : 'hidden'}>
+                <div id="teach-sentence-en" class="teach-sentence-en" aria-live="polite" ${contextTranslation ? '' : 'hidden'}>
                   ${escapeHtml(contextTranslation)}
                 </div>
                 ${
                   clip.note && clip.note !== contextTranslation
-                    ? `<div class="muted-small" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);">${escapeHtml(clip.note)}</div>`
+                    ? `
+                      <div class="tip-callout">
+                        <span class="tip-callout-label">How natives use it</span>
+                        <div>${escapeHtml(clip.note)}</div>
+                      </div>
+                    `
                     : ''
                 }
               </div>
@@ -602,8 +610,10 @@ export function openPauseQuizModal({
             : clip.note
               ? `
                 <div class="teach-context">
-                  <div class="teach-context-label">Note</div>
-                  <div class="teach-sentence-en">${escapeHtml(clip.note)}</div>
+                  <div class="tip-callout">
+                    <span class="tip-callout-label">How natives use it</span>
+                    <div>${escapeHtml(clip.note)}</div>
+                  </div>
                 </div>
               `
               : ''
@@ -645,7 +655,7 @@ export function openPauseQuizModal({
           <div class="teach-feedback-row">
             <span class="teach-feedback-prompt">
               <span>Helpful phrase?</span>
-              <span id="teach-feedback-status" class="teach-feedback-status" ${feedbackNote ? '' : 'hidden'}>${escapeHtml(feedbackNote)}</span>
+              <span id="teach-feedback-status" class="teach-feedback-status" aria-live="polite" ${feedbackNote ? '' : 'hidden'}>${escapeHtml(feedbackNote)}</span>
             </span>
             <div class="teach-feedback-btns" role="group" aria-label="Rate phrase usefulness">
               <button

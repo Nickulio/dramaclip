@@ -35,7 +35,7 @@ export function openClipModal({
       <div class="modal-header">
         <div>
           <h2 id="clip-modal-title" class="modal-title">${isEdit ? 'Edit Clip' : 'Save Clip'}</h2>
-          <span class="modal-subtitle">Timestamp ${escapeHtml(formatTime(initialTime))}</span>
+          <span class="modal-subtitle">${isEdit ? `Saved at ${escapeHtml(formatTime(initialTime))}` : `Paused at ${escapeHtml(formatTime(initialTime))} — tuck this word into your notebook`}</span>
         </div>
         <button type="button" class="icon-btn" id="clip-modal-close" aria-label="Close">
           ${icon('x', 18)}
@@ -43,6 +43,7 @@ export function openClipModal({
       </div>
 
       <form id="clip-form" class="clip-form" novalidate>
+        <p class="modal-helper">Works smoothly with typing, dictation, or Apple Pencil Scribble.</p>
         <div class="form-row-split">
           <div class="form-field">
             <span class="field-label">Clip Type</span>
@@ -107,7 +108,7 @@ export function openClipModal({
         </div>
 
         <div class="form-field">
-          <label class="field-label" for="clip-meaning-input">Meaning</label>
+          <label class="field-label" for="clip-meaning-input">English Meaning</label>
           <input
             id="clip-meaning-input"
             name="meaning"
@@ -125,7 +126,7 @@ export function openClipModal({
             name="note"
             rows="2"
             class="text-input text-area"
-            placeholder="Context, tone hint, or memory note"
+            placeholder="How it was used, a tone reminder, or a quick memory cue"
           >${escapeHtml(clip?.note || '')}</textarea>
         </div>
 
@@ -160,12 +161,25 @@ export function openClipModal({
   const errorEl = overlay.querySelector('#clip-form-error');
   const saveBtn = overlay.querySelector('#clip-save-btn');
 
-  function closeModal() {
+  function onKeyDown(e) {
+    if (e.key === 'Escape' && !e.isComposing) {
+      e.stopPropagation();
+      closeModal();
+    }
+  }
+
+  function removeModalDom() {
+    document.removeEventListener('keydown', onKeyDown);
     document.body.classList.remove('modal-open');
     overlay.remove();
+  }
+
+  function closeModal() {
+    removeModalDom();
     onClose?.();
   }
 
+  document.addEventListener('keydown', onKeyDown);
   overlay.querySelector('#clip-modal-close').addEventListener('click', closeModal);
   overlay.querySelector('#clip-cancel-btn').addEventListener('click', closeModal);
   overlay.addEventListener('click', (e) => {
@@ -175,11 +189,10 @@ export function openClipModal({
   const deleteBtn = overlay.querySelector('#clip-delete-btn');
   if (deleteBtn && clip) {
     deleteBtn.addEventListener('click', async () => {
-      const ok = window.confirm(`Delete clip "${clip.hanzi || clip.meaning}"?`);
+      const ok = window.confirm(`Remove "${clip.hanzi || clip.meaning}" from this episode?`);
       if (!ok) return;
       await deleteClip(clip.id);
-      document.body.classList.remove('modal-open');
-      overlay.remove();
+      removeModalDom();
       onDeleted?.(clip.id);
     });
   }
@@ -194,7 +207,7 @@ export function openClipModal({
     const parsedTime = parseTimeInput(timeInput.value);
 
     if (!hanzi) {
-      errorEl.textContent = 'Please enter the Hanzi for this clip.';
+      errorEl.textContent = 'Add the Hanzi first so we know what to save.';
       errorEl.hidden = false;
       hanziInput.focus();
       return;
@@ -208,7 +221,7 @@ export function openClipModal({
     }
 
     if (!meaning && !pinyin) {
-      errorEl.textContent = 'Please add at least a meaning or pinyin.';
+      errorEl.textContent = 'Add a quick meaning or pinyin so this note makes sense later.';
       errorEl.hidden = false;
       meaningInput.focus();
       return;
@@ -237,11 +250,10 @@ export function openClipModal({
         }
       }
 
-      document.body.classList.remove('modal-open');
-      overlay.remove();
+      removeModalDom();
       onSaved?.(saved);
     } catch (err) {
-      errorEl.textContent = err?.message || 'Failed to save clip.';
+      errorEl.textContent = err?.message || 'Could not save just now — please try again.';
       errorEl.hidden = false;
       saveBtn.disabled = false;
       saveBtn.textContent = isEdit ? 'Save Changes' : 'Save Clip';

@@ -21,6 +21,8 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
 
   const header = renderAppHeader('home', { onNavigate });
   const firstEpisode = STARTER_SERIES.episodes[0];
+  const starterById = new Map(STARTER_SERIES.episodes.map((ep) => [ep.id, ep]));
+  let seedPromise = null;
 
   container.innerHTML = `
     <div class="home-shell">
@@ -127,7 +129,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
               })
               .join('')}
             <div class="starter-ep-footer">
-              <span class="muted-small">Episodes 16–${STARTER_SERIES.totalEpisodes} aren't listed publicly via YouTube's feed — use <strong>Add new series</strong> beside Library to paste any episode link from the playlist.</span>
+              <span class="muted-small">Episodes 16–${STARTER_SERIES.totalEpisodes} aren't listed on YouTube's public feed yet, so I can't pull them in automatically. Whenever you're ready for the next one, just copy its link from the playlist and tap <strong>Add new series</strong> beside Library.</span>
               <a
                 class="starter-playlist-link"
                 href="${escapeHtml(STARTER_SERIES.playlistUrl)}"
@@ -182,7 +184,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       const ep = STARTER_SERIES.episodes.find((e) => e.id === id);
       if (meta && ep) {
         const base = ep.duration || 'Full episode';
-        meta.textContent = preAnalyzedIds.has(id) ? `${base} · Pre-analyzed` : base;
+        meta.textContent = preAnalyzedIds.has(id) ? `${base} · Phrases ready` : base;
       }
       if (!btn) return;
       if (savedIds.has(id)) {
@@ -214,7 +216,11 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   function renderGrid() {
     const ordered = sortLibraryVideos(videos);
     countEl.textContent =
-      ordered.length === 1 ? '1 video' : `${ordered.length} videos`;
+      ordered.length === 0
+        ? '0 episodes'
+        : ordered.length === 1
+          ? '1 episode'
+          : `${ordered.length} episodes in your notebook`;
 
     if (ordered.length === 0) {
       gridEl.innerHTML = `
@@ -222,22 +228,43 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
           <div class="empty-hanzi" lang="zh-CN">开始看剧</div>
           <p class="empty-title">Your notebook is empty</p>
           <p class="empty-desc">
-            Tap <strong>Add new series</strong> beside Library to add a YouTube episode, or start with the recommended series above.
+            Tap <strong>Add new series</strong> beside Library to save a YouTube episode, or start with the recommended series above — Episode 1 is ready whenever you are.
           </p>
         </div>
       `;
     } else {
       gridEl.innerHTML = ordered
         .map((video) => {
-          const stopLabel =
-            video.clipCount === 1 ? '1 stop' : `${video.clipCount} stops`;
-          const subLabel = !video.hasTranscript
-            ? 'No subtitles'
-            : video.transcriptSource === 'gemini-ocr'
-              ? 'Burned-in subs'
-              : 'Subtitles cached';
-          const resumeLabel =
-            video.lastPosition >= 15 ? `Resume ${formatTime(video.lastPosition)}` : null;
+          const starterEp = starterById.get(video.id);
+          const folioBadge = starterEp
+            ? `<span class="ep-folio-badge">EP ${String(starterEp.num).padStart(2, '0')}</span>`
+            : '';
+          let statusHtml = '';
+          if (video.clipCount > 0) {
+            const phraseLabel =
+              video.clipCount === 1 ? '1 phrase ready' : `${video.clipCount} phrases ready`;
+            const watchLabel =
+              video.lastPosition >= 15 ? `Resume ${formatTime(video.lastPosition)}` : 'Ready to watch';
+            statusHtml = `
+              <div class="video-item-meta video-status-line video-status-ready">
+                <span class="video-clip-count">${escapeHtml(phraseLabel)}</span>
+                <span aria-hidden="true">·</span>
+                <span>${escapeHtml(watchLabel)}</span>
+              </div>
+            `;
+          } else if (video.hasTranscript) {
+            statusHtml = `
+              <div class="video-item-meta video-status-line">
+                <span>Transcript ready — tap to pick phrases</span>
+              </div>
+            `;
+          } else {
+            statusHtml = `
+              <div class="video-item-meta video-status-line">
+                <span>Needs subtitles</span>
+              </div>
+            `;
+          }
           return `
             <article class="video-item" data-video-id="${escapeHtml(video.id)}">
               <button type="button" class="video-card-open" data-action="open" data-video-id="${escapeHtml(video.id)}">
@@ -250,12 +277,9 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                   />
                 </div>
                 <div class="video-item-body">
+                  ${folioBadge}
                   <h3 class="video-item-title">${escapeHtml(video.title)}</h3>
-                  <div class="video-item-meta">
-                    <span class="video-clip-count">${escapeHtml(stopLabel)}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>${escapeHtml(resumeLabel || subLabel)}</span>
-                  </div>
+                  ${statusHtml}
                 </div>
               </button>
               <div class="video-item-actions">
@@ -264,8 +288,8 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                   class="icon-btn"
                   data-action="analyze"
                   data-video-id="${escapeHtml(video.id)}"
-                  aria-label="Analyze or edit word list for ${escapeHtml(video.title)}"
-                  title="Analyze / preview words"
+                  aria-label="Pick phrases for ${escapeHtml(video.title)}"
+                  title="Pick phrases"
                 >
                   ${icon('sliders', 16)}
                 </button>
@@ -274,8 +298,8 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                   class="icon-btn icon-btn-danger"
                   data-action="delete"
                   data-video-id="${escapeHtml(video.id)}"
-                  aria-label="Remove ${escapeHtml(video.title)}"
-                  title="Delete video"
+                  aria-label="Remove ${escapeHtml(video.title)} from library"
+                  title="Remove from library"
                 >
                   ${icon('trash', 16)}
                 </button>
@@ -299,34 +323,65 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   async function initLibrary() {
     // Paint existing library immediately, then seed starter episodes/pre-analyzed data cleanly
     await refresh();
-    try {
-      const seedResult = await ensureStarterSeriesSeeded();
-      if (destroyed) return;
-      preAnalyzedIds = seedResult.preAnalyzedIds || new Set();
-      if (seedResult.changed) {
-        await refresh();
-      } else {
-        updateStarterStates();
+    seedPromise = (async () => {
+      try {
+        const seedResult = await ensureStarterSeriesSeeded();
+        if (destroyed) return;
+        preAnalyzedIds = seedResult.preAnalyzedIds || new Set();
+        if (seedResult.changed) {
+          await refresh();
+        } else {
+          updateStarterStates();
+        }
+      } catch {
+        const data = await fetchPreAnalyzedStarter();
+        if (destroyed) return;
+        if (data?.episodes) {
+          preAnalyzedIds = new Set(Object.keys(data.episodes));
+          updateStarterStates();
+        }
       }
-    } catch {
+    })();
+    await seedPromise;
+  }
+
+  async function ensurePreAnalyzedLoaded() {
+    if (preAnalyzedIds.size > 0) return;
+    if (seedPromise) {
+      await Promise.race([
+        seedPromise.catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
+      if (preAnalyzedIds.size > 0) return;
+    }
+    try {
       const data = await fetchPreAnalyzedStarter();
-      if (destroyed) return;
       if (data?.episodes) {
         preAnalyzedIds = new Set(Object.keys(data.episodes));
-        updateStarterStates();
+        if (!destroyed) updateStarterStates();
       }
+    } catch {
+      // Ignore offline fetch failure
     }
   }
 
   async function openOrAddStarterEpisode(videoId) {
     const ep = STARTER_SERIES.episodes.find((e) => e.id === videoId);
     if (!ep) return;
+    const isLikelyPreAnalyzed = ep.num <= 3;
+
+    if (preAnalyzedIds.size === 0 && isLikelyPreAnalyzed) {
+      await ensurePreAnalyzedLoaded();
+    }
+
     const existing = videos.find((v) => v.id === videoId);
     if (existing) {
-      if (existing.clipCount === 0 && !preAnalyzedIds.has(videoId)) {
-        (onAnalyzeVideo || onOpenVideo)(existing.id);
-      } else {
+      const shouldOpenPlayer =
+        existing.clipCount > 0 || preAnalyzedIds.has(videoId) || isLikelyPreAnalyzed;
+      if (shouldOpenPlayer) {
         onOpenVideo(existing.id);
+      } else {
+        (onAnalyzeVideo || onOpenVideo)(existing.id);
       }
       return;
     }
@@ -337,7 +392,11 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
     });
     await refresh();
-    (onAnalyzeVideo || onOpenVideo)(saved.id);
+    if (preAnalyzedIds.has(videoId) || isLikelyPreAnalyzed) {
+      onOpenVideo(saved.id);
+    } else {
+      (onAnalyzeVideo || onOpenVideo)(saved.id);
+    }
   }
 
   gridEl.addEventListener('click', async (e) => {
@@ -347,7 +406,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       const videoId = deleteBtn.dataset.videoId;
       const target = videos.find((v) => v.id === videoId);
       const confirmed = window.confirm(
-        `Remove "${target?.title || videoId}" and all of its clips?`
+        `Remove "${target?.title || videoId}" and its saved phrases from your library?`
       );
       if (confirmed) {
         await deleteVideo(videoId);

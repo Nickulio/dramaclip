@@ -55,9 +55,9 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
 
         <section class="review-cta-bar">
           <div>
-            <h1 class="preview-title">Spaced Repetition Deck</h1>
+            <h1 class="preview-title">Your Review Deck</h1>
             <p id="review-cta-sub" class="muted-small">
-              Every word you encounter while watching enters your SM-2 review queue automatically.
+              Every phrase you pause on shows up here right before you'd forget it — short, calm sessions.
             </p>
           </div>
           <div class="review-cta-actions">
@@ -70,7 +70,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
 
         <section class="deck-section" aria-label="Review cards">
           <div class="section-header">
-            <h2 class="section-title">Deck Words</h2>
+            <h2 class="section-title">Saved Phrases</h2>
             <span id="deck-summary-count" class="muted-count"></span>
           </div>
           <div id="deck-list" class="deck-list"></div>
@@ -98,19 +98,19 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
     statStreakEl.textContent = String(stats.streak);
 
     deckCountEl.textContent =
-      cards.length === 1 ? '1 word' : `${cards.length} words`;
+      cards.length === 1 ? '1 phrase' : `${cards.length} phrases`;
 
     if (cards.length === 0) {
       startReviewBtn.disabled = true;
       startReviewLabel.textContent = 'Start Review';
       reviewCtaSub.textContent =
-        'Watch an episode and complete a pause quiz to add words to your SM-2 deck.';
+        "Every phrase you pause on shows up here right before you'd forget it — short, calm sessions.";
       deckListEl.innerHTML = `
         <div class="empty-state">
           <div class="empty-hanzi" lang="zh-CN">温故知新</div>
-          <p class="empty-title">No cards in your review deck yet</p>
+          <p class="empty-title">Nothing waiting for review yet</p>
           <p class="empty-desc">
-            Words you see during episode quizzes appear here automatically, scheduled with SM-2 spaced repetition.
+            Phrases arrive naturally as you watch and answer pause quizzes. Each one comes back here right before it fades from memory.
           </p>
         </div>
       `;
@@ -119,11 +119,13 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
 
     startReviewBtn.disabled = false;
     if (stats.dueCount > 0) {
-      startReviewLabel.textContent = `Start Review (${stats.dueCount} due)`;
-      reviewCtaSub.textContent = `Due cards are shown first. Again resets the interval, Hard keeps it short, Good advances SM-2.`;
+      startReviewLabel.textContent = `Review now (${stats.dueCount} due)`;
+      reviewCtaSub.textContent =
+        'Due phrases come first. Missed ones return soon; familiar ones wait a little longer.';
     } else {
-      startReviewLabel.textContent = `Practice Deck (${cards.length})`;
-      reviewCtaSub.textContent = 'All caught up for now. You can still review any card early below.';
+      startReviewLabel.textContent = `Practice deck (${cards.length})`;
+      reviewCtaSub.textContent =
+        "You're all caught up for now. Take a breather, or practice any phrase early below.";
     }
 
     const now = Date.now();
@@ -137,6 +139,9 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
         );
         if (card.lastRating) {
           tags.push(`<span class="tag">Last: ${escapeHtml(ratingLabel(card.lastRating))}</span>`);
+        }
+        if (card.isConversational) {
+          tags.push('<span class="tag">Spoken</span>');
         }
         if (card.isChengyu) {
           tags.push('<span class="tag tag-accent">Chengyu</span>');
@@ -169,6 +174,12 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
                     </div>`
                   : ''
               }
+
+              ${
+                card.note
+                  ? `<div class="tip-callout"><span class="tip-callout-label">How natives use it</span>${escapeHtml(card.note)}</div>`
+                  : ''
+              }
             </div>
 
             <div class="preview-row-actions">
@@ -177,6 +188,8 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
                 class="btn btn-secondary btn-sm"
                 data-action="review"
                 data-word="${escapeHtml(card.word)}"
+                title="Review this phrase now"
+                aria-label="Review ${escapeHtml(card.hanzi)}"
               >
                 <span>Review</span>
               </button>
@@ -188,6 +201,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
                       data-action="watch"
                       data-word="${escapeHtml(card.word)}"
                       title="Watch this moment in the episode"
+                      aria-label="Watch ${escapeHtml(card.hanzi)} in the episode"
                     >
                       ${icon('play', 14)}
                       <span>Watch</span>
@@ -199,7 +213,8 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
                 class="btn btn-ghost btn-sm"
                 data-action="known"
                 data-word="${escapeHtml(card.word)}"
-                title="Mark as known — never quiz again"
+                title="Mark as known — skip in future episodes"
+                aria-label="Mark ${escapeHtml(card.hanzi)} as known"
               >
                 ${icon('check', 14)}
                 <span>I know this</span>
@@ -242,7 +257,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
           ...card,
           id: card.clipId || null,
         },
-        progressLabel: queue.length > 1 ? `Card ${idx + 1} of ${queue.length}` : 'Review',
+        progressLabel: queue.length > 1 ? `Phrase ${idx + 1} of ${queue.length}` : 'Quick review',
         continueLabel: isLast ? 'Finish Review' : 'Next Card',
         onWatchMoment: (videoId, seconds) => {
           activeModal = null;

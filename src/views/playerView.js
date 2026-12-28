@@ -77,6 +77,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let destroyed = false;
 
   const themeIcon = () => (getTheme() === 'dark' ? icon('sun', 17) : icon('moon', 17));
+  const themeTooltip = () =>
+    getTheme() === 'dark' ? 'Switch to light paper' : 'Switch to dark paper';
 
   container.innerHTML = `
     <div class="immersive-shell" id="immersive-shell">
@@ -101,7 +103,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             ${icon('arrow-left', 16)}
             <span>Library</span>
           </button>
-          <h1 id="player-video-title" class="player-title">Loading…</h1>
+          <h1 id="player-video-title" class="player-title">Loading episode…</h1>
         </div>
 
         <div class="player-header-controls">
@@ -130,7 +132,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
               <button type="button" id="toggle-en-cc" class="cc-option-row" role="menuitemcheckbox" aria-checked="true">
                 <div class="cc-option-text">
                   <span class="cc-option-title">English CC</span>
-                  <span class="cc-option-desc">YouTube captions underneath the video</span>
+                  <span class="cc-option-desc">YouTube captions on the video</span>
                 </div>
                 <span id="en-cc-state" class="cc-state-pill is-on">ON</span>
               </button>
@@ -144,10 +146,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
               </button>
 
               <div id="cc-no-subs-cta" class="cc-no-subs-cta" hidden>
-                <span class="muted-small">No Chinese transcript cached for this episode yet.</span>
+                <span class="muted-small">No Chinese subtitles saved for this episode yet.</span>
                 <button type="button" id="cc-analyze-btn" class="btn btn-secondary btn-sm btn-block">
                   ${icon('captions', 14)}
-                  <span>Read burned-in / add subtitles</span>
+                  <span>Read burned-in or add subtitles</span>
                 </button>
               </div>
             </div>
@@ -159,7 +161,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             class="quiz-toggle is-on"
             role="switch"
             aria-checked="true"
-            title="Toggle automatic pause quizzes"
+            title="Pause automatically at saved words"
           >
             ${icon('book-open', 16)}
             <span class="quiz-toggle-label">Quiz: <span class="quiz-toggle-state">ON</span></span>
@@ -174,8 +176,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             type="button"
             id="theme-toggle-btn"
             class="icon-btn"
-            aria-label="Toggle light or dark paper theme"
-            title="Switch theme"
+            aria-label="${themeTooltip()}"
+            title="${themeTooltip()}"
           >
             ${themeIcon()}
           </button>
@@ -218,17 +220,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             <button type="button" id="play-pause-btn" class="btn btn-secondary btn-sm play-pause-btn" aria-label="Play video" title="Play / Pause (Space)">
               ${icon('play', 15)}
             </button>
-            <button type="button" id="seek-back-10-btn" class="btn btn-ghost btn-sm seek-step-btn" aria-label="Rewind 10 seconds" title="Back 10 seconds">
+            <button type="button" id="seek-back-10-btn" class="btn btn-ghost btn-sm seek-step-btn" aria-label="Rewind 10 seconds" title="Back 10 seconds (Left arrow)">
               ${icon('rotate-ccw', 15)}
               <span>10s</span>
             </button>
-            <button type="button" id="seek-fwd-10-btn" class="btn btn-ghost btn-sm seek-step-btn" aria-label="Skip forward 10 seconds" title="Forward 10 seconds">
+            <button type="button" id="seek-fwd-10-btn" class="btn btn-ghost btn-sm seek-step-btn" aria-label="Skip forward 10 seconds" title="Forward 10 seconds (Right arrow)">
               <span>10s</span>
               ${icon('rotate-cw', 15)}
             </button>
           </div>
           <span class="time-readout" id="current-time-readout">0:00</span>
-          <span class="status-hint" id="next-stop-readout">Loading episode…</span>
+          <span class="status-hint" id="next-stop-readout">Getting episode ready…</span>
         </div>
         <div class="status-right">
           <button type="button" id="quick-manual-clip-btn" class="btn btn-ghost btn-sm">
@@ -244,7 +246,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           <div class="drawer-header">
             <div>
               <h2 class="modal-title">Episode Stops</h2>
-              <span id="drawer-subtitle" class="modal-subtitle">0 stops</span>
+              <span id="drawer-subtitle" class="modal-subtitle">No pause words yet</span>
             </div>
             <button type="button" id="close-drawer-btn" class="icon-btn" aria-label="Close stops drawer">
               ${icon('x', 18)}
@@ -254,7 +256,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           <div class="drawer-toolbar">
             <button type="button" id="drawer-analyze-btn" class="btn btn-secondary btn-sm">
               ${icon('sliders', 15)}
-              <span>Word List / Subtitles</span>
+              <span>Words &amp; Subtitles</span>
             </button>
             <button type="button" id="drawer-manual-clip-btn" class="btn btn-ghost btn-sm">
               ${icon('plus', 15)}
@@ -309,7 +311,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const clipsListEl = container.querySelector('#clips-list');
 
   const unsubTheme = onThemeChange(() => {
+    const tip = themeTooltip();
     themeBtn.innerHTML = themeIcon();
+    themeBtn.setAttribute('aria-label', tip);
+    themeBtn.setAttribute('title', tip);
   });
 
   themeBtn.addEventListener('click', () => {
@@ -420,11 +425,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     ccNoSubsCta.hidden = hasZhLines;
 
     if (!hasZhLines) {
-      zhSubsDescEl.textContent = 'No synced Chinese transcript loaded yet';
+      zhSubsDescEl.textContent = 'Add or read subtitles first';
     } else if (isBurnedIn) {
-      zhSubsDescEl.textContent = 'Video already has burned-in Chinese — optional overlay';
+      zhSubsDescEl.textContent = 'Already burned in on screen — toggle on if you want synced text';
     } else {
-      zhSubsDescEl.textContent = 'Show synced Chinese line at the bottom';
+      zhSubsDescEl.textContent = 'Synced Chinese line underneath';
     }
 
     updateSubtitleDisplay(currentTimeDisplay);
@@ -512,11 +517,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function updateNextStopReadout(timeSec) {
     if (clips.length === 0) {
-      nextStopReadoutEl.textContent = 'No stops set — open Stops to analyze or add clips';
+      nextStopReadoutEl.textContent = 'No pause words yet — tap Stops to analyze or add one';
       return;
     }
     if (!quizMode) {
-      nextStopReadoutEl.textContent = 'Quiz Mode off';
+      nextStopReadoutEl.textContent = 'Quiz mode off';
       return;
     }
     const next = clips.find(
@@ -525,12 +530,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (next) {
       nextStopReadoutEl.textContent = `Next pause at ${formatTime(next.timestamp)}`;
     } else {
-      nextStopReadoutEl.textContent = 'All episode stops completed';
+      nextStopReadoutEl.textContent = 'All pause words done for this episode';
     }
   }
 
   function renderClipsList() {
-    const label = clips.length === 1 ? '1 stop' : `${clips.length} stops`;
+    const label =
+      clips.length === 0
+        ? 'No pause words yet'
+        : clips.length === 1
+          ? '1 pause word'
+          : `${clips.length} pause words`;
     drawerBtnLabel.textContent = `Stops (${clips.length})`;
     drawerSubtitleEl.textContent = label;
     updateNextStopReadout(currentTimeDisplay);
@@ -538,8 +548,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (clips.length === 0) {
       clipsListEl.innerHTML = `
         <div class="clips-empty">
-          <p>No stops saved for this episode yet.</p>
-          <p class="muted-small">Open <strong>Word List / Subtitles</strong> to auto-pick words, or add a manual clip.</p>
+          <p>No pause words yet — run analysis or tap Manual Clip anytime to save a phrase.</p>
         </div>
       `;
       return;
@@ -588,9 +597,12 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
                   ${
                     clip.sentence
                       ? `<span class="clip-note" lang="zh-CN">${escapeHtml(clip.sentence)}</span>`
-                      : clip.note
-                        ? `<span class="clip-note">${escapeHtml(clip.note)}</span>`
-                        : ''
+                      : ''
+                  }
+                  ${
+                    clip.note
+                      ? `<div class="tip-callout"><span class="tip-callout-label">How natives use it</span>${escapeHtml(clip.note)}</div>`
+                      : ''
                   }
                 </div>
               </div>
@@ -1060,7 +1072,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     }
 
     if (action === 'delete') {
-      const confirmed = window.confirm(`Delete stop "${clip.hanzi || clip.meaning}"?`);
+      const confirmed = window.confirm(`Remove "${clip.hanzi || clip.meaning}" from this episode's stops?`);
       if (!confirmed) return;
       await deleteClip(clip.id);
       triggeredClipIds.delete(clip.id);
@@ -1142,8 +1154,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           if (destroyed) return;
           ytFallbackEl.hidden = false;
           ytFallbackEl.innerHTML = `
-            <p>YouTube player reported an error (code ${escapeHtml(code)}).</p>
-            <p class="muted-small">Open <strong>Stops</strong> above to review and practice this episode's words.</p>
+            <p>YouTube couldn't play this video right now (error ${escapeHtml(code)}).</p>
+            <p class="muted-small">Try refreshing the page, or check that the video allows embedding. You can still open <strong>Stops</strong> above to review and practice this episode's phrases.</p>
           `;
         },
       });
@@ -1197,8 +1209,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       if (destroyed) return;
       ytFallbackEl.hidden = false;
       ytFallbackEl.innerHTML = `
-        <p>Could not load YouTube player.</p>
-        <p class="muted-small">${escapeHtml(err?.message || 'Check your internet connection.')} Open <strong>Stops</strong> above to practice this episode's words.</p>
+        <p>Couldn't load the YouTube player.</p>
+        <p class="muted-small">${escapeHtml(err?.message || 'Please check your internet connection and try refreshing.')} You can still open <strong>Stops</strong> above to practice this episode's phrases.</p>
       `;
     }
   }

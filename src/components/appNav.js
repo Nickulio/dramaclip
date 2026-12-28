@@ -8,6 +8,8 @@ import { openAddVideoModal } from './addVideoModal.js';
  */
 export function renderAppHeader(activeTab, { onNavigate }) {
   const themeIcon = () => (getTheme() === 'dark' ? icon('sun', 18) : icon('moon', 18));
+  const themeLabel = () =>
+    getTheme() === 'dark' ? 'Switch to light paper' : 'Switch to dark paper';
 
   const html = `
     <header class="app-header">
@@ -26,7 +28,7 @@ export function renderAppHeader(activeTab, { onNavigate }) {
             id="nav-add-btn"
             class="nav-add-btn"
             aria-label="Add new series"
-            title="Add a new YouTube series or episode"
+            title="Add a YouTube episode to your notebook"
           >
             ${icon('plus', 15)}
             <span>Add new series</span>
@@ -46,7 +48,7 @@ export function renderAppHeader(activeTab, { onNavigate }) {
             aria-current="${activeTab === 'review' ? 'page' : 'false'}"
           >
             <span>Review</span>
-            <span id="nav-due-count" class="nav-due-count" hidden>0</span>
+            <span id="nav-due-count" class="nav-due-count" aria-label="Reviews due: 0" hidden>0</span>
           </button>
           <button
             type="button"
@@ -64,8 +66,8 @@ export function renderAppHeader(activeTab, { onNavigate }) {
           type="button"
           id="theme-toggle-btn"
           class="icon-btn"
-          aria-label="Toggle light or dark paper theme"
-          title="Switch theme"
+          aria-label="${themeLabel()}"
+          title="${themeLabel()}"
         >
           ${themeIcon()}
         </button>
@@ -92,7 +94,11 @@ export function renderAppHeader(activeTab, { onNavigate }) {
     });
 
     const unsubTheme = onThemeChange(() => {
-      if (themeBtn) themeBtn.innerHTML = themeIcon();
+      if (!themeBtn) return;
+      const label = themeLabel();
+      themeBtn.innerHTML = themeIcon();
+      themeBtn.setAttribute('aria-label', label);
+      themeBtn.title = label;
     });
 
     themeBtn?.addEventListener('click', () => {
@@ -112,6 +118,8 @@ export function renderAppHeader(activeTab, { onNavigate }) {
       try {
         const count = await getDueReviewCount();
         dueEl.textContent = String(count);
+        dueEl.setAttribute('aria-label', `Reviews due: ${count}`);
+        dueEl.title = count === 1 ? '1 review waiting' : `${count} reviews waiting`;
         dueEl.hidden = count === 0;
       } catch {
         dueEl.hidden = true;

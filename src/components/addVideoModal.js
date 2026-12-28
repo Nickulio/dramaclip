@@ -26,14 +26,14 @@ export function openAddVideoModal({ onAdded, onClose } = {}) {
     <div class="paper-sheet modal-card add-video-modal-card">
       <div class="modal-header">
         <h2 id="add-video-modal-title" class="modal-title">Add New Series</h2>
-        <button type="button" id="add-modal-close" class="icon-btn" aria-label="Close">
+        <button type="button" id="add-modal-close" class="icon-btn" aria-label="Close modal" title="Close">
           ${icon('x', 18)}
         </button>
       </div>
 
       <form id="modal-add-video-form" class="add-video-form" novalidate>
         <div class="form-field">
-          <label class="field-label" for="modal-yt-url-input">YouTube URL or 11-character video ID</label>
+          <label class="field-label" for="modal-yt-url-input">YouTube episode link or video ID</label>
           <input
             id="modal-yt-url-input"
             name="url"
@@ -46,8 +46,11 @@ export function openAddVideoModal({ onAdded, onClose } = {}) {
             spellcheck="false"
             enterkeyhint="go"
           />
-          <p class="muted-small" style="margin: 2px 0 0;">
-            Paste a single episode link (not a playlist URL). Dramaclip will automatically find Chinese subtitles or let Gemini read burned-in subs.
+          <p class="modal-helper">
+            Works with youtube.com/watch?v=..., youtu.be/..., or an 11-character video ID.
+          </p>
+          <p class="modal-helper">
+            Paste a single episode link (not a playlist) and hit Add &amp; Analyze. Dramaclip grabs Chinese subtitles when available, or reads burned-in lines with Gemini.
           </p>
           <p id="modal-add-video-error" class="form-error" role="alert" hidden></p>
         </div>
@@ -116,9 +119,9 @@ export function openAddVideoModal({ onAdded, onClose } = {}) {
     const videoId = extractYouTubeId(raw);
     if (!videoId) {
       if (raw.includes('playlist?list=') || raw.includes('list=PL')) {
-        showError('Paste an individual episode URL from that playlist (single YouTube link or 11-character ID).');
+        showError('That looks like a playlist link. Open an individual episode from it and paste that single video URL (or 11-character ID) here.');
       } else {
-        showError('Please paste a valid YouTube link or 11-character video ID.');
+        showError('Hmm, that doesn’t look like a YouTube link yet. Try a full video URL or its 11-character ID.');
       }
       input.focus();
       return;
@@ -127,7 +130,7 @@ export function openAddVideoModal({ onAdded, onClose } = {}) {
     showError('');
     isAdding = true;
     submitBtn.disabled = true;
-    submitBtn.innerHTML = '<span>Adding…</span>';
+    submitBtn.innerHTML = '<span>Adding to notebook…</span>';
 
     try {
       const fetchedTitle = await fetchYouTubeTitle(videoId);
@@ -139,7 +142,7 @@ export function openAddVideoModal({ onAdded, onClose } = {}) {
       closeModal();
       onAdded?.(saved.id);
     } catch (err) {
-      showError(err?.message || 'Could not save video. Please try again.');
+      showError(err?.message || 'Couldn’t save that episode right now. Please try again in a moment.');
       isAdding = false;
       submitBtn.disabled = false;
       submitBtn.innerHTML = `${icon('plus', 17)}<span>Add &amp; Analyze</span>`;
