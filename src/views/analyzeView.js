@@ -1414,8 +1414,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       title: `YouTube Video (${videoId})`,
       thumbnailUrl: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
     };
-    titleEl.textContent = video.title;
-    subtitleMetaEl.textContent = video.title;
+    titleEl.textContent = String(video.title || '').replace(/\s*—\s*/g, ' · ');
+    subtitleMetaEl.textContent = String(video.title || '').replace(/\s*—\s*/g, ' · ');
 
     if (cachedTr?.lines?.length > 0) {
       await runAnalysisOnTranscript(cachedTr);
@@ -1441,8 +1441,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       ) {
         video = await saveVideo({ ...video, title: payload.title });
         if (!destroyed) {
-          titleEl.textContent = video.title;
-          subtitleMetaEl.textContent = video.title;
+          titleEl.textContent = String(video.title || '').replace(/\s*—\s*/g, ' · ');
+          subtitleMetaEl.textContent = String(video.title || '').replace(/\s*—\s*/g, ' · ');
         }
       }
 

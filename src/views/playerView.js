@@ -1523,7 +1523,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       title: `YouTube Video (${videoId})`,
       thumbnailUrl: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
     };
-    titleEl.textContent = video.title;
+    titleEl.textContent = String(video.title || '').replace(/\s*—\s*/g, ' · ');
 
     quizMode = savedQuizMode !== false;
     studyMode = savedStudyMode === 'listening' ? 'listening' : 'reading';
@@ -1626,7 +1626,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           title: shouldUpdateTitle ? ytTitle : video.title,
           duration: ytDuration || video.duration || 0,
         });
-        if (!destroyed) titleEl.textContent = video.title;
+        if (!destroyed) titleEl.textContent = String(video.title || '').replace(/\s*—\s*/g, ' · ');
       }
 
       const resumeTime =

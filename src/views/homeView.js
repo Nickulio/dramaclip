@@ -874,6 +874,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
             ? Math.min(100, Math.max(3, Math.round((video.lastPosition / video.duration) * 100)))
             : 0;
         const isReady = video.clipCount > 0;
+        const displayTitle = String(video.title || '').replace(/\s*—\s*/g, ' · ');
         return `
           <article class="video-item" data-video-id="${escapeHtml(video.id)}">
             <button type="button" class="video-card-open" data-action="open" data-video-id="${escapeHtml(video.id)}">
@@ -881,7 +882,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                 <img
                   class="video-thumb"
                   src="${escapeHtml(video.thumbnailUrl || `https://img.youtube.com/vi/${video.id}/hqdefault.jpg`)}"
-                  alt="${escapeHtml(video.title)}"
+                  alt="${escapeHtml(displayTitle)}"
                   loading="lazy"
                 />
                 ${
@@ -892,7 +893,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
               </div>
               <div class="video-item-body">
                 ${folioBadge}
-                <h3 class="video-item-title">${escapeHtml(video.title)}</h3>
+                <h3 class="video-item-title">${escapeHtml(displayTitle)}</h3>
                 <div class="video-item-meta">
                   <span class="video-clip-count">${escapeHtml(primaryStatus)}</span>
                   ${
@@ -910,7 +911,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                 class="icon-btn"
                 data-action="analyze"
                 data-video-id="${escapeHtml(video.id)}"
-                aria-label="Pick phrases for ${escapeHtml(video.title)}"
+                aria-label="Pick phrases for ${escapeHtml(displayTitle)}"
                 title="Pick phrases"
               >
                 ${icon('sliders', 16)}
@@ -920,7 +921,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                 class="icon-btn icon-btn-danger"
                 data-action="delete"
                 data-video-id="${escapeHtml(video.id)}"
-                aria-label="Remove ${escapeHtml(video.title)} from library"
+                aria-label="Remove ${escapeHtml(displayTitle)} from library"
                 title="Remove from library"
               >
                 ${icon('trash', 16)}
