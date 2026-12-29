@@ -1,7 +1,9 @@
 import {
   getSetting,
   getTranscript,
+  getVideo,
   listClipsForVideo,
+  listVideosWithClipCounts,
   replaceAutoClipsForVideo,
   saveTranscript,
   saveVideo,
@@ -13,28 +15,62 @@ const SEEDED_LIBRARY_KEY = 'starterSeeded_1970s_v1';
 const APPLIED_DATA_KEY = 'starterAnalyzedIds_1970s';
 
 let preAnalyzedCache = null;
+let preAnalyzedInFlight = null;
+let seedInFlight = null;
+
+function isValidPreAnalyzedPayload(data) {
+  return Boolean(
+    data &&
+      typeof data === 'object' &&
+      data.episodes &&
+      typeof data.episodes === 'object' &&
+      !Array.isArray(data.episodes)
+  );
+}
+
+function buildPhraseCounts(preAnalyzed) {
+  const counts = new Map();
+  if (!preAnalyzed?.episodes) return counts;
+  for (const [id, epData] of Object.entries(preAnalyzed.episodes)) {
+    const count = Array.isArray(epData?.stops) ? epData.stops.length : 0;
+    counts.set(id, count);
+  }
+  return counts;
+}
 
 export async function fetchPreAnalyzedStarter() {
   if (preAnalyzedCache) return preAnalyzedCache;
-  try {
-    const resp = await fetch('/data/starter-1970s.json');
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    if (data && typeof data.episodes === 'object') {
-      preAnalyzedCache = data;
-      return data;
+  if (preAnalyzedInFlight) return preAnalyzedInFlight;
+
+  preAnalyzedInFlight = (async () => {
+    try {
+      const resp = await fetch('/data/starter-1970s.json');
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      if (isValidPreAnalyzedPayload(data)) {
+        preAnalyzedCache = data;
+        return data;
+      }
+    } catch {
+      // Optional bundle; fail silently when offline or missing
     }
-  } catch {
-    // Optional bundle; fail silently when offline or missing
-  }
-  return null;
+    return null;
+  })().finally(() => {
+    preAnalyzedInFlight = null;
+  });
+
+  return preAnalyzedInFlight;
 }
 
 async function applyPreAnalyzedToEpisode(videoId, epData) {
   if (!epData) return false;
   let updated = false;
 
-  const existingTr = await getTranscript(videoId);
+  const [existingTr, existingClips] = await Promise.all([
+    getTranscript(videoId),
+    listClipsForVideo(videoId),
+  ]);
+
   if ((!existingTr || !existingTr.lines?.length) && Array.isArray(epData.lines) && epData.lines.length > 0) {
     await saveTranscript({
       videoId,
@@ -47,7 +83,6 @@ async function applyPreAnalyzedToEpisode(videoId, epData) {
     updated = true;
   }
 
-  const existingClips = await listClipsForVideo(videoId);
   if (existingClips.length === 0 && Array.isArray(epData.stops) && epData.stops.length > 0) {
     await replaceAutoClipsForVideo(videoId, epData.stops);
     updated = true;
@@ -57,27 +92,61 @@ async function applyPreAnalyzedToEpisode(videoId, epData) {
 }
 
 /**
- * On first visit, auto-populate all 15 public episodes of Love Story in the 1970s
- * into the Library and hydrate any pre-analyzed burned-in transcripts + curated stops.
- * Subsequent visits never re-add episodes the user chose to delete.
+ * Hydrate a single starter episode if it exists in the library and pre-analyzed
+ * data is available. Safe and idempotent: never overwrites existing lines or stops.
  */
-export async function ensureStarterSeriesSeeded() {
-  const [alreadySeeded, appliedRaw, preAnalyzed] = await Promise.all([
+export async function hydrateStarterEpisode(videoId) {
+  if (!videoId) return false;
+  const [video, preAnalyzed] = await Promise.all([
+    getVideo(videoId),
+    fetchPreAnalyzedStarter(),
+  ]);
+  if (!video) return false;
+  const epData = preAnalyzed?.episodes?.[videoId];
+  if (!epData) return false;
+  const updated = await applyPreAnalyzedToEpisode(videoId, epData);
+  if (updated) {
+    const appliedRaw = await getSetting(APPLIED_DATA_KEY, []);
+    const appliedSet = new Set(Array.isArray(appliedRaw) ? appliedRaw : []);
+    if (!appliedSet.has(videoId)) {
+      appliedSet.add(videoId);
+      await setSetting(APPLIED_DATA_KEY, [...appliedSet]);
+    }
+  }
+  return updated;
+}
+
+async function runEnsureStarterSeriesSeeded() {
+  const [alreadySeeded, appliedRaw, existingVideos, preAnalyzed] = await Promise.all([
     getSetting(SEEDED_LIBRARY_KEY, false),
     getSetting(APPLIED_DATA_KEY, []),
+    listVideosWithClipCounts(),
     fetchPreAnalyzedStarter(),
   ]);
 
   const appliedSet = new Set(Array.isArray(appliedRaw) ? appliedRaw : []);
+  const videoMap = new Map(existingVideos.map((v) => [v.id, v]));
   let changed = false;
 
   if (!alreadySeeded) {
-    for (const ep of STARTER_SERIES.episodes) {
-      await saveVideo({
-        id: ep.id,
-        title: `${ep.title} — ${ep.subtitle}`,
-        thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
-      });
+    const missingEpisodes = STARTER_SERIES.episodes.filter((ep) => !videoMap.has(ep.id));
+    if (missingEpisodes.length > 0) {
+      await Promise.all(
+        missingEpisodes.map((ep) =>
+          saveVideo({
+            id: ep.id,
+            title: `${ep.title} — ${ep.subtitle}`,
+            thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
+          })
+        )
+      );
+      for (const ep of missingEpisodes) {
+        videoMap.set(ep.id, {
+          id: ep.id,
+          clipCount: 0,
+          hasTranscript: false,
+        });
+      }
       changed = true;
     }
     await setSetting(SEEDED_LIBRARY_KEY, true);
@@ -87,37 +156,88 @@ export async function ensureStarterSeriesSeeded() {
     let appliedChanged = false;
     for (const ep of STARTER_SERIES.episodes) {
       const epData = preAnalyzed.episodes[ep.id];
-      if (!epData || appliedSet.has(ep.id)) continue;
-      // Only hydrate if episode exists in library (or just seeded)
+      if (!epData) continue;
+      // Only hydrate episodes currently in the library (never re-hydrate deleted episodes)
+      const video = videoMap.get(ep.id);
+      if (!video) continue;
+
+      const needsHydration =
+        !appliedSet.has(ep.id) || video.clipCount === 0 || !video.hasTranscript;
+      if (!needsHydration) continue;
+
       const didUpdate = await applyPreAnalyzedToEpisode(ep.id, epData);
       if (didUpdate) changed = true;
-      appliedSet.add(ep.id);
-      appliedChanged = true;
+      if (!appliedSet.has(ep.id)) {
+        appliedSet.add(ep.id);
+        appliedChanged = true;
+      }
     }
     if (appliedChanged) {
       await setSetting(APPLIED_DATA_KEY, [...appliedSet]);
     }
   }
 
-  return { changed, preAnalyzedIds: new Set(Object.keys(preAnalyzed?.episodes || {})) };
+  return {
+    changed,
+    preAnalyzedIds: new Set(Object.keys(preAnalyzed?.episodes || {})),
+    phraseCounts: buildPhraseCounts(preAnalyzed),
+  };
+}
+
+/**
+ * On first visit, auto-populate all 15 public episodes of Love Story in the 1970s
+ * into the Library and hydrate any pre-analyzed burned-in transcripts + curated stops.
+ * Subsequent visits never re-add episodes the user chose to delete.
+ */
+export async function ensureStarterSeriesSeeded() {
+  if (seedInFlight) return seedInFlight;
+  seedInFlight = runEnsureStarterSeriesSeeded().finally(() => {
+    seedInFlight = null;
+  });
+  return seedInFlight;
 }
 
 /**
  * Explicitly add (or hydrate) all 15 public episodes of Love Story in the 1970s
- * when the user taps "Add all 15" on the Starter Recommendation card.
+ * when the user taps "Add missing" on the Starter Recommendation card.
  */
 export async function addAllStarterEpisodes() {
-  const preAnalyzed = await fetchPreAnalyzedStarter();
-  for (const ep of STARTER_SERIES.episodes) {
-    await saveVideo({
-      id: ep.id,
-      title: `${ep.title} — ${ep.subtitle}`,
-      thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
-    });
-    const epData = preAnalyzed?.episodes?.[ep.id];
-    if (epData) {
+  const [preAnalyzed, existingVideos] = await Promise.all([
+    fetchPreAnalyzedStarter(),
+    listVideosWithClipCounts(),
+  ]);
+  const videoMap = new Map(existingVideos.map((v) => [v.id, v]));
+
+  const missingEpisodes = STARTER_SERIES.episodes.filter((ep) => !videoMap.has(ep.id));
+  if (missingEpisodes.length > 0) {
+    await Promise.all(
+      missingEpisodes.map((ep) =>
+        saveVideo({
+          id: ep.id,
+          title: `${ep.title} — ${ep.subtitle}`,
+          thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
+        })
+      )
+    );
+  }
+
+  if (preAnalyzed?.episodes) {
+    const appliedRaw = await getSetting(APPLIED_DATA_KEY, []);
+    const appliedSet = new Set(Array.isArray(appliedRaw) ? appliedRaw : []);
+    let appliedChanged = false;
+    for (const ep of STARTER_SERIES.episodes) {
+      const epData = preAnalyzed.episodes[ep.id];
+      if (!epData) continue;
       await applyPreAnalyzedToEpisode(ep.id, epData);
+      if (!appliedSet.has(ep.id)) {
+        appliedSet.add(ep.id);
+        appliedChanged = true;
+      }
+    }
+    if (appliedChanged) {
+      await setSetting(APPLIED_DATA_KEY, [...appliedSet]);
     }
   }
+
   await setSetting(SEEDED_LIBRARY_KEY, true);
 }

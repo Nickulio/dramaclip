@@ -11,6 +11,7 @@ export function loadYouTubeAPI() {
 
   ytApiPromise = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
+      ytApiPromise = null;
       reject(new Error('Timed out loading YouTube IFrame API'));
     }, 12000);
 
@@ -61,8 +62,12 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
     if (!target) return;
     try {
       if (!desiredCaptions) {
-        if (typeof target.setOption === 'function') {
-          target.setOption('captions', 'track', {});
+        try {
+          if (typeof target.setOption === 'function') {
+            target.setOption('captions', 'track', {});
+          }
+        } catch {
+          // Options may not be ready yet; still attempt to unload caption modules
         }
         target.unloadModule?.('captions');
         target.unloadModule?.('cc');
@@ -141,37 +146,66 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
     isReady: () => ready,
     getCurrentTime() {
       if (!ready || !player?.getCurrentTime) return 0;
-      const t = player.getCurrentTime();
-      return Number.isFinite(t) ? t : 0;
+      try {
+        const t = player.getCurrentTime();
+        return Number.isFinite(t) ? t : 0;
+      } catch {
+        return 0;
+      }
     },
     getDuration() {
       if (!ready || !player?.getDuration) return 0;
-      const d = player.getDuration();
-      return Number.isFinite(d) ? d : 0;
+      try {
+        const d = player.getDuration();
+        return Number.isFinite(d) ? d : 0;
+      } catch {
+        return 0;
+      }
     },
     getPlayerState() {
       if (!ready || !player?.getPlayerState) return YT_STATE.UNSTARTED;
-      return player.getPlayerState();
+      try {
+        return player.getPlayerState();
+      } catch {
+        return YT_STATE.UNSTARTED;
+      }
     },
     isPlaying() {
       return this.getPlayerState() === YT_STATE.PLAYING;
     },
     play() {
-      if (ready && player?.playVideo) player.playVideo();
+      if (!ready || !player?.playVideo) return;
+      try {
+        player.playVideo();
+      } catch {
+        // Ignore transient player teardown errors
+      }
     },
     pause() {
-      if (ready && player?.pauseVideo) player.pauseVideo();
+      if (!ready || !player?.pauseVideo) return;
+      try {
+        player.pauseVideo();
+      } catch {
+        // Ignore transient player teardown errors
+      }
     },
     seekTo(seconds, allowSeekAhead = true) {
-      if (ready && player?.seekTo) {
+      if (!ready || !player?.seekTo) return;
+      try {
         player.seekTo(Math.max(0, Number(seconds) || 0), allowSeekAhead);
+      } catch {
+        // Ignore transient player teardown errors
       }
     },
     setCaptionsEnabled(enabled, lang = 'en') {
       desiredCaptions = Boolean(enabled);
       preferredLang = lang || 'en';
-      if (ready) {
-        applyCaptionsPreference(player);
+      if (ready && player) {
+        try {
+          applyCaptionsPreference(player);
+        } catch {
+          // Captions module may not be ready yet; retried on onApiChange / PLAYING
+        }
       }
     },
     getAvailableCaptionLanguages() {

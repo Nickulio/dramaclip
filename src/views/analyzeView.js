@@ -61,6 +61,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let transcriptError = null;
   let sessionExcludedWords = new Set();
   let activePracticeModal = null;
+  let analysisRunId = 0;
+  const spotlightTimers = new Set();
 
   // OCR run control
   let ocrAbortController = null;
@@ -346,12 +348,15 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   const footerStartBtn = container.querySelector('#footer-start-btn');
   const footerStartLabel = container.querySelector('#footer-start-label');
 
-  const unsubTheme = onThemeChange(() => {
+  function syncThemeButton() {
     const tip = themeTooltip();
     themeBtn.innerHTML = themeIcon();
     themeBtn.setAttribute('aria-label', tip);
     themeBtn.setAttribute('title', tip);
-  });
+  }
+
+  const unsubTheme = onThemeChange(syncThemeButton);
+  syncThemeButton();
 
   themeBtn.addEventListener('click', () => {
     toggleTheme();
@@ -362,7 +367,15 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     onBack?.();
   });
 
+  function closePracticeModal() {
+    if (activePracticeModal) {
+      activePracticeModal.close?.();
+      activePracticeModal = null;
+    }
+  }
+
   function cancelOcr() {
+    ocrStopEarly = true;
     if (ocrAbortController) {
       try {
         ocrAbortController.abort();
@@ -434,12 +447,15 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (ocrCollectedLines.length > 0) {
       ocrUseSoFarBtn.hidden = false;
       ocrLiveSample.hidden = false;
-      const latest = ocrCollectedLines.slice(-3);
-      ocrSampleList.innerHTML = latest
+      const recent = [...ocrCollectedLines]
+        .sort((a, b) => a.start - b.start)
+        .slice(-5)
+        .reverse();
+      ocrSampleList.innerHTML = recent
         .map(
           (l) => `
-          <li>
-            <span class="preview-sentence-time">${escapeHtml(formatTime(l.start))}</span>
+          <li class="ocr-sample-item">
+            <span class="slider-index">${escapeHtml(formatTime(l.start))}</span>
             <span>${escapeHtml(l.text)}</span>
           </li>
         `
@@ -464,9 +480,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   }
 
   async function startGeminiBurnedInOcr() {
+    closePracticeModal();
     cancelOcr();
-    ocrAbortController = new AbortController();
-    const { signal } = ocrAbortController;
+    const myController = new AbortController();
+    ocrAbortController = myController;
+    const { signal } = myController;
     ocrStopEarly = false;
     ocrCollectedLines = [];
 
@@ -474,6 +492,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     ocrErrorNote.textContent = '';
     ocrRetryBtn.hidden = true;
     ocrUseSoFarBtn.hidden = true;
+    ocrUseSoFarBtn.disabled = false;
     ocrLiveSample.hidden = true;
     ocrSampleList.innerHTML = '';
     if (ocrChunkStrip) ocrChunkStrip.innerHTML = '';
@@ -608,7 +627,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           );
           try {
             const foundLines = await readChunk(chunk);
-            if (destroyed || signal.aborted) return;
+            if (destroyed || signal.aborted || ocrStopEarly) return;
             chunk.state = foundLines.length > 0 ? 'done' : 'empty';
             if (foundLines.length > 0) {
               ocrCollectedLines.push(...foundLines);
@@ -625,9 +644,13 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
               }).catch(() => {});
             }
           } catch (err) {
+            if (destroyed || signal.aborted || ocrStopEarly || err?.name === 'AbortError') {
+              return;
+            }
             chunk.state = 'error';
             if (!firstError) firstError = err;
           }
+          if (destroyed || signal.aborted || ocrStopEarly) return;
           completedCount += 1;
           renderChunkStrip();
           const donePct = (completedCount / chunks.length) * 100;
@@ -639,21 +662,27 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
               : `Finished reading the entire episode!`
           );
           if (completedCount < chunks.length && !ocrStopEarly) {
-            await sleepWithAbort(400, signal);
+            try {
+              await sleepWithAbort(400, signal);
+            } catch (err) {
+              if (err?.name === 'AbortError' || signal.aborted) return;
+              throw err;
+            }
           }
         }
       }
 
       await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
 
-      if (destroyed || signal.aborted) return;
+      if (destroyed || signal.aborted || ocrStopEarly) return;
 
       const merged = mergeOcrLines(ocrCollectedLines);
       if (merged.length === 0) {
         if (firstError) throw firstError;
         ocrErrorNote.textContent =
-          "We didn't spot any on-screen Chinese subtitles in those parts. You can upload an .srt/.vtt file or paste lines instead, or watch without automatic pauses.";
+          "We didn't spot any on-screen Chinese subtitles in those parts. You can tap Retry, upload an .srt/.vtt file or paste lines instead, or watch without automatic pauses.";
         ocrErrorNote.hidden = false;
+        ocrRetryBtn.hidden = false;
         return;
       }
 
@@ -689,7 +718,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         ocrRetryBtn.hidden = false;
       }
     } finally {
-      ocrAbortController = null;
+      if (ocrAbortController === myController) {
+        ocrAbortController = null;
+      }
     }
   }
 
@@ -892,6 +923,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   }
 
   async function runAnalysisOnTranscript(tr) {
+    const myRun = ++analysisRunId;
     transcript = tr;
     showOnly('progress');
     setStepState('transcript', 'done', `Found Chinese captions (${tr.lines.length} lines)`);
@@ -899,10 +931,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
     try {
       lexicon = await loadLexicalData(({ message }) => {
-        if (destroyed) return;
+        if (destroyed || myRun !== analysisRunId) return;
         setStepState('dictionary', 'active', message);
       });
-      if (destroyed) return;
+      if (destroyed || myRun !== analysisRunId) return;
       setStepState('dictionary', 'done', 'Dictionary & spoken phrases ready');
 
       setStepState('segment', 'active', `Scanning ${tr.lines.length} lines of dialogue…`);
@@ -911,10 +943,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         getAlreadySeenWordsSet(videoId),
         getPhraseFeedbackMap(),
       ]);
-      if (destroyed) return;
+      if (destroyed || myRun !== analysisRunId) return;
 
       await new Promise((r) => setTimeout(r, 40));
-      if (destroyed) return;
+      if (destroyed || myRun !== analysisRunId) return;
 
       setStepState('select', 'active', `Picking up to ${targetCount} fresh everyday phrases (≥${minSpacingSeconds}s apart)…`);
       const result = analyzeTranscript({
@@ -974,7 +1006,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         }
       }
 
-      if (destroyed) return;
+      if (destroyed || myRun !== analysisRunId) return;
       previewStops = finalStops;
       episodeStats = result.stats;
 
@@ -988,12 +1020,12 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       );
 
       await new Promise((r) => setTimeout(r, 120));
-      if (destroyed) return;
+      if (destroyed || myRun !== analysisRunId) return;
 
       showOnly('preview');
       renderPreviewList();
     } catch (err) {
-      if (destroyed) return;
+      if (destroyed || myRun !== analysisRunId) return;
       showUploadFallback(
         err?.message || "We couldn't finish reading those subtitles. Try letting Gemini read on-screen subtitles or uploading an .srt/.vtt file.",
         "Couldn't finish scanning"
@@ -1061,17 +1093,26 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     cancelOcr();
     const merged = mergeOcrLines(ocrCollectedLines);
     if (merged.length === 0) return;
-    const savedTr = await saveTranscript({
-      videoId,
-      lines: merged,
-      languageCode: 'zh-Hans',
-      trackName: 'Burned-in subtitles (Gemini)',
-      isAutoGenerated: false,
-      source: 'gemini-ocr',
-    });
-    if (destroyed) return;
-    resetProgressUI();
-    await runAnalysisOnTranscript(savedTr);
+    ocrUseSoFarBtn.disabled = true;
+    try {
+      const savedTr = await saveTranscript({
+        videoId,
+        lines: merged,
+        languageCode: 'zh-Hans',
+        trackName: 'Burned-in subtitles (Gemini)',
+        isAutoGenerated: false,
+        source: 'gemini-ocr',
+      });
+      if (destroyed) return;
+      resetProgressUI();
+      await runAnalysisOnTranscript(savedTr);
+    } catch (err) {
+      if (destroyed) return;
+      ocrErrorNote.textContent = err?.message || "Couldn't save the lines read so far. Please try again.";
+      ocrErrorNote.hidden = false;
+    } finally {
+      if (!destroyed) ocrUseSoFarBtn.disabled = false;
+    }
   });
 
   fileInput.addEventListener('change', async () => {
@@ -1104,6 +1145,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   });
 
   replaceSubsBtn.addEventListener('click', () => {
+    closePracticeModal();
     showUploadFallback(
       'Swap in a fresh subtitle track anytime — let Gemini read on-screen Chinese subtitles, upload an .srt/.vtt file, or paste lines below.',
       'Replace episode subtitles'
@@ -1111,6 +1153,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   });
 
   stopCountSelect.addEventListener('change', async () => {
+    closePracticeModal();
     targetCount = Number(stopCountSelect.value) || 10;
     await setSetting('autoStopCount', targetCount);
     if (transcript) {
@@ -1127,11 +1170,16 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (!card) return;
     card.scrollIntoView({ behavior: 'smooth', block: 'center' });
     card.classList.add('is-spotlighted');
-    window.setTimeout(() => card.classList.remove('is-spotlighted'), 1100);
+    const timer = window.setTimeout(() => {
+      spotlightTimers.delete(timer);
+      card.classList.remove('is-spotlighted');
+    }, 1100);
+    spotlightTimers.add(timer);
   });
 
   repickBtn.addEventListener('click', async () => {
     if (!transcript) return;
+    closePracticeModal();
     // Skip currently displayed phrases so Re-pick actually serves fresh ones!
     for (const s of previewStops) {
       if (s?.hanzi) sessionExcludedWords.add(s.hanzi);
@@ -1182,10 +1230,25 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     }
 
     if (action === 'mark-known') {
-      await markWordKnown(stop.hanzi);
-      previewStops.splice(idx, 1);
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try {
+        await markWordKnown(stop.hanzi);
+      } catch {
+        if (!destroyed) btn.disabled = false;
+        return;
+      }
+      if (destroyed) return;
+      const currentIdx = previewStops.indexOf(stop);
+      if (currentIdx !== -1) {
+        previewStops.splice(currentIdx, 1);
+      }
       if (episodeStats) {
-        episodeStats.knownCount += 1;
+        const nextKnown = episodeStats.knownCount + 1;
+        episodeStats.knownCount =
+          episodeStats.totalUniqueWords > 0
+            ? Math.min(episodeStats.totalUniqueWords, nextKnown)
+            : nextKnown;
         if (episodeStats.totalUniqueWords > 0) {
           episodeStats.knownPercent = Math.min(
             100,
@@ -1219,6 +1282,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     ]);
     if (destroyed) return;
 
+    syncThemeButton();
     targetCount = Number(savedCount) || 10;
     minSpacingSeconds = Number(savedSpacing) || 90;
     ipadMode = savedIpadMode === true;
@@ -1295,8 +1359,12 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   return {
     destroy() {
       destroyed = true;
-      activePracticeModal?.close?.();
-      activePracticeModal = null;
+      analysisRunId += 1;
+      for (const timer of spotlightTimers) {
+        window.clearTimeout(timer);
+      }
+      spotlightTimers.clear();
+      closePracticeModal();
       cancelOcr();
       unsubTheme();
     },

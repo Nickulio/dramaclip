@@ -10,6 +10,7 @@ import {
   addAllStarterEpisodes,
   ensureStarterSeriesSeeded,
   fetchPreAnalyzedStarter,
+  hydrateStarterEpisode,
 } from '../starterSeed.js';
 import { escapeHtml, formatTime } from '../utils.js';
 
@@ -17,6 +18,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   let videos = [];
   let drawerOpen = false;
   let preAnalyzedIds = new Set();
+  let preAnalyzedCounts = new Map();
   let libraryFilter = 'all'; // 'all' | 'ready' | 'needs-subs'
   let libraryLayout = 'shelf'; // 'shelf' | 'grid'
   let heroIndex = 0;
@@ -25,10 +27,57 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   let phrasePinyinShown = false;
   let destroyed = false;
   let seedPromise = null;
+  const activeTimers = new Set();
+
+  function raceWithTimeout(promise, ms, fallbackValue = undefined) {
+    let timerId = null;
+    const timeout = new Promise((resolve) => {
+      timerId = window.setTimeout(() => {
+        activeTimers.delete(timerId);
+        resolve(fallbackValue);
+      }, ms);
+      activeTimers.add(timerId);
+    });
+    return Promise.race([
+      Promise.resolve(promise).finally(() => {
+        if (timerId !== null) {
+          window.clearTimeout(timerId);
+          activeTimers.delete(timerId);
+        }
+      }),
+      timeout,
+    ]);
+  }
+
+  function formatPhraseReadyCount(count) {
+    return count === 1 ? '1 phrase ready' : `${count} phrases ready`;
+  }
+
+  function syncPreAnalyzedMeta(data) {
+    if (!data?.episodes) return;
+    for (const [id, epData] of Object.entries(data.episodes)) {
+      preAnalyzedIds.add(id);
+      const count = Array.isArray(epData?.stops) ? epData.stops.length : 0;
+      if (count > 0) preAnalyzedCounts.set(id, count);
+    }
+  }
+
+  function getSpotlightStartTime(item) {
+    if (!item) return 0;
+    const lineStart = Number(item.lineStart);
+    if (item.lineStart != null && item.lineStart !== '' && Number.isFinite(lineStart)) {
+      return Math.max(0, Math.floor(lineStart));
+    }
+    const ts = Number(item.timestamp);
+    if (item.timestamp != null && item.timestamp !== '' && Number.isFinite(ts)) {
+      return Math.max(0, Math.floor(ts - 2));
+    }
+    return 0;
+  }
 
   const header = renderAppHeader('home', { onNavigate });
   const firstEpisode = STARTER_SERIES.episodes[0];
-  const starterIndexMap = new Map(STARTER_SERIES.episodes.map((ep, idx) => [ep.id, ep]));
+  const starterIndexMap = new Map(STARTER_SERIES.episodes.map((ep) => [ep.id, ep]));
 
   // Featured carousel slides (EP01 lead pick + EP02 & EP03 quick jump slides)
   const heroSlides = [
@@ -49,7 +98,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       title: '纯真年代的爱情',
       subtitle: 'Love Story in the 1970s — EP02',
       note: STARTER_SERIES.episodes[1].subtitle,
-      cast: '45:40 · Spoken drama phrases ready',
+      cast: `${STARTER_SERIES.episodes[1].duration || 'Full episode'} · Spoken drama`,
       thumb: `https://img.youtube.com/vi/${STARTER_SERIES.episodes[1].id}/maxresdefault.jpg`,
       fallbackThumb: `https://img.youtube.com/vi/${STARTER_SERIES.episodes[1].id}/hqdefault.jpg`,
       isMain: false,
@@ -60,7 +109,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       title: '纯真年代的爱情',
       subtitle: 'Love Story in the 1970s — EP03',
       note: STARTER_SERIES.episodes[2].subtitle,
-      cast: '45:40 · Spoken drama phrases ready',
+      cast: `${STARTER_SERIES.episodes[2].duration || 'Full episode'} · Spoken drama`,
       thumb: `https://img.youtube.com/vi/${STARTER_SERIES.episodes[2].id}/maxresdefault.jpg`,
       fallbackThumb: `https://img.youtube.com/vi/${STARTER_SERIES.episodes[2].id}/hqdefault.jpg`,
       isMain: false,
@@ -112,7 +161,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                     <div class="starter-body">
                       <div class="starter-kicker-row">
                         <span class="tag tag-accent">${escapeHtml(slide.kicker)}</span>
-                        <span class="muted-small">${escapeHtml(slide.cast)}</span>
+                        <span class="muted-small" ${slide.isMain ? '' : `data-hero-meta="${escapeHtml(slide.ep.id)}"`}>${escapeHtml(slide.cast)}</span>
                         ${
                           idx === 0
                             ? `<a
@@ -227,7 +276,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
           <div id="video-grid" class="video-shelf"></div>
         </section>
 
-        <section id="phrase-spotlight" class="phrase-spotlight" aria-label="Phrase spotlight" hidden>
+        <section id="phrase-spotlight" class="phrase-spotlight" aria-label="Phrase spotlight" tabindex="-1" hidden>
           <div class="section-header">
             <h2 class="section-title">Phrase of the Moment</h2>
             <div class="slider-controls-group">
@@ -419,7 +468,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     const pad = (n) => String(n).padStart(2, '0');
     spotlightIndexEl.textContent = `${pad(phraseIndex + 1)} / ${pad(samplePhrases.length)}`;
     spotlightBadgeEl.textContent = `EP ${pad(item.epNum)}`;
-    spotlightTimeEl.textContent = formatTime(item.lineStart ?? item.timestamp);
+    spotlightTimeEl.textContent = formatTime(getSpotlightStartTime(item));
     spotlightHanziEl.textContent = item.hanzi;
     spotlightPinyinEl.textContent = item.pinyin || '';
     spotlightPinyinEl.hidden = !phrasePinyinShown || !item.pinyin;
@@ -443,6 +492,23 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     renderSpotlight();
   }
 
+  function handleSpotlightKeydown(e) {
+    if (!samplePhrases.length) return;
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      stepSpotlight(-1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      stepSpotlight(1);
+    }
+  }
+
+  spotlightSection?.addEventListener('keydown', handleSpotlightKeydown);
   spotlightPrevBtn?.addEventListener('click', () => stepSpotlight(-1));
   spotlightNextBtn?.addEventListener('click', () => stepSpotlight(1));
   spotlightNextInline?.addEventListener('click', () => stepSpotlight(1));
@@ -450,11 +516,32 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     phrasePinyinShown = !phrasePinyinShown;
     renderSpotlight();
   });
-  spotlightWatchBtn?.addEventListener('click', () => {
+  spotlightWatchBtn?.addEventListener('click', async () => {
     const item = samplePhrases[phraseIndex];
-    if (!item) return;
-    const t = Math.max(0, Math.floor(item.lineStart != null ? item.lineStart : item.timestamp - 2));
-    onNavigate?.(`#/video/${item.videoId}?t=${t}`);
+    if (!item?.videoId) return;
+    const t = getSpotlightStartTime(item);
+    spotlightWatchBtn.disabled = true;
+    try {
+      if (seedPromise) {
+        await raceWithTimeout(seedPromise, 1500);
+        if (destroyed) return;
+      }
+      if (!videos.some((v) => v.id === item.videoId)) {
+        const ep = starterIndexMap.get(item.videoId);
+        if (ep) {
+          await saveVideo({
+            id: ep.id,
+            title: `${ep.title} — ${ep.subtitle}`,
+            thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
+          });
+          await hydrateStarterEpisode(ep.id);
+          if (destroyed) return;
+        }
+      }
+      onNavigate?.(`#/video/${encodeURIComponent(item.videoId)}?t=${t}`);
+    } finally {
+      if (!destroyed) spotlightWatchBtn.disabled = false;
+    }
   });
 
   function updateHeroUI(nextIdx, scroll = true) {
@@ -520,9 +607,10 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   drawerCloseBtn.addEventListener('click', () => setDrawerOpen(false));
 
   function updateStarterStates() {
-    const savedIds = new Set(videos.map((v) => v.id));
+    const videoMap = new Map(videos.map((v) => [v.id, v]));
+    const savedIds = new Set(videoMap.keys());
     if (starterEp1Label) {
-      const ep1 = videos.find((v) => v.id === firstEpisode.id);
+      const ep1 = videoMap.get(firstEpisode.id);
       if (ep1 && ep1.lastPosition >= 15) {
         starterEp1Label.textContent = `Resume · ${formatTime(ep1.lastPosition)}`;
       } else {
@@ -531,6 +619,20 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
           : 'Try Episode 1';
       }
     }
+    starterSection.querySelectorAll('[data-hero-meta]').forEach((metaEl) => {
+      const id = metaEl.dataset.heroMeta;
+      const ep = starterIndexMap.get(id);
+      if (!ep) return;
+      const base = ep.duration || 'Full episode';
+      const count = videoMap.get(id)?.clipCount || preAnalyzedCounts.get(id) || 0;
+      if (count > 0) {
+        metaEl.textContent = `${base} · ${formatPhraseReadyCount(count)}`;
+      } else if (preAnalyzedIds.has(id)) {
+        metaEl.textContent = `${base} · Phrases ready`;
+      } else {
+        metaEl.textContent = `${base} · Spoken drama`;
+      }
+    });
     const missingCount = STARTER_SERIES.episodes.filter((ep) => !savedIds.has(ep.id)).length;
     if (addAllBtn) {
       addAllBtn.hidden = missingCount === 0;
@@ -544,7 +646,14 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       const ep = starterIndexMap.get(id);
       if (meta && ep) {
         const base = ep.duration || 'Full episode';
-        meta.textContent = preAnalyzedIds.has(id) ? `${base} · Phrases ready` : base;
+        const count = videoMap.get(id)?.clipCount || preAnalyzedCounts.get(id) || 0;
+        if (count > 0) {
+          meta.textContent = `${base} · ${formatPhraseReadyCount(count)}`;
+        } else if (preAnalyzedIds.has(id)) {
+          meta.textContent = `${base} · Phrases ready`;
+        } else {
+          meta.textContent = base;
+        }
       }
       if (!btn) return;
       if (savedIds.has(id)) {
@@ -768,47 +877,61 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   }
 
   async function loadSpotlightPhrases() {
-    const data = await fetchPreAnalyzedStarter();
-    if (destroyed || !data?.episodes) return;
-    const curated = [];
-    const others = [];
-    for (const ep of STARTER_SERIES.episodes) {
-      const epData = data.episodes[ep.id];
-      if (!epData?.stops?.length) continue;
-      for (const s of epData.stops) {
-        const entry = {
-          videoId: ep.id,
-          epNum: ep.num,
-          hanzi: s.hanzi,
-          pinyin: s.pinyin,
-          meaning: s.meaning,
-          sentence: s.sentence,
-          note: s.note || '',
-          timestamp: s.timestamp,
-          lineStart: s.lineStart,
-        };
-        if (s.note) curated.push(entry);
-        else others.push(entry);
+    try {
+      const data = await fetchPreAnalyzedStarter();
+      if (destroyed || !data?.episodes) return;
+      syncPreAnalyzedMeta(data);
+      updateStarterStates();
+
+      const curated = [];
+      const others = [];
+      for (const ep of STARTER_SERIES.episodes) {
+        const epData = data.episodes[ep.id];
+        if (!epData?.stops?.length) continue;
+        for (const s of epData.stops) {
+          const entry = {
+            videoId: ep.id,
+            epNum: ep.num,
+            hanzi: s.hanzi,
+            pinyin: s.pinyin,
+            meaning: s.meaning,
+            sentence: s.sentence,
+            note: s.note || '',
+            timestamp: s.timestamp,
+            lineStart: s.lineStart,
+          };
+          if (s.note) curated.push(entry);
+          else others.push(entry);
+        }
       }
+      // Deduplicate hanzi so every spotlight card shows a fresh phrase
+      const seen = new Set();
+      samplePhrases = [...curated, ...others].filter((x) => {
+        if (!x.hanzi || seen.has(x.hanzi)) return false;
+        seen.add(x.hanzi);
+        return true;
+      }).slice(0, 12);
+      phraseIndex = 0;
+      renderSpotlight();
+    } catch {
+      // Optional spotlight data; fail silently
     }
-    // Deduplicate hanzi so every spotlight card shows a fresh phrase
-    const seen = new Set();
-    samplePhrases = [...curated, ...others].filter((x) => {
-      if (!x.hanzi || seen.has(x.hanzi)) return false;
-      seen.add(x.hanzi);
-      return true;
-    }).slice(0, 12);
-    phraseIndex = 0;
-    renderSpotlight();
   }
 
   async function initLibrary() {
-    await refresh();
     loadSpotlightPhrases();
+    await refresh();
     seedPromise = ensureStarterSeriesSeeded()
       .then(async (seedResult) => {
         if (destroyed) return;
-        preAnalyzedIds = seedResult.preAnalyzedIds || new Set();
+        if (seedResult.preAnalyzedIds) {
+          for (const id of seedResult.preAnalyzedIds) preAnalyzedIds.add(id);
+        }
+        if (seedResult.phraseCounts) {
+          for (const [id, count] of seedResult.phraseCounts.entries()) {
+            if (count > 0) preAnalyzedCounts.set(id, count);
+          }
+        }
         if (seedResult.changed) {
           await refresh();
         } else {
@@ -819,7 +942,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
         const data = await fetchPreAnalyzedStarter();
         if (destroyed) return;
         if (data?.episodes) {
-          preAnalyzedIds = new Set(Object.keys(data.episodes));
+          syncPreAnalyzedMeta(data);
           updateStarterStates();
         }
       });
@@ -831,18 +954,35 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     if (!ep) return;
 
     if (seedPromise) {
-      await Promise.race([
-        seedPromise,
-        new Promise((resolve) => window.setTimeout(resolve, 1500)),
-      ]);
+      await raceWithTimeout(seedPromise, 1500);
       if (destroyed) return;
     }
 
-    const isLikelyPreAnalyzed = preAnalyzedIds.has(videoId) || ep.num <= 3;
     const existing = videos.find((v) => v.id === videoId);
+    const hasClips = existing ? existing.clipCount > 0 : false;
+    let hasPreAnalyzed = preAnalyzedIds.has(videoId);
+
+    // Offline edge case: only treat EP01-EP03 as ready if starter data actually loaded
+    if (!hasClips && !hasPreAnalyzed && ep.num <= 3) {
+      const data = await raceWithTimeout(fetchPreAnalyzedStarter(), 1500, null);
+      if (destroyed) return;
+      if (data?.episodes) {
+        syncPreAnalyzedMeta(data);
+        hasPreAnalyzed = Boolean(data.episodes[videoId]);
+        updateStarterStates();
+      }
+    }
+
     if (existing) {
+      if (!hasClips && hasPreAnalyzed) {
+        await hydrateStarterEpisode(existing.id);
+        if (destroyed) return;
+        setDrawerOpen(false);
+        onOpenVideo(existing.id);
+        return;
+      }
       setDrawerOpen(false);
-      if (existing.clipCount === 0 && !isLikelyPreAnalyzed) {
+      if (!hasClips && !hasPreAnalyzed) {
         (onAnalyzeVideo || onOpenVideo)(existing.id);
       } else {
         onOpenVideo(existing.id);
@@ -855,9 +995,13 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       title: `${ep.title} — ${ep.subtitle}`,
       thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
     });
+    if (hasPreAnalyzed) {
+      await hydrateStarterEpisode(saved.id);
+    }
     await refresh();
+    if (destroyed) return;
     setDrawerOpen(false);
-    if (isLikelyPreAnalyzed) {
+    if (hasPreAnalyzed) {
       onOpenVideo(saved.id);
     } else {
       (onAnalyzeVideo || onOpenVideo)(saved.id);
@@ -920,7 +1064,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     try {
       await openOrAddStarterEpisode(epBtn.dataset.starterEp);
     } finally {
-      epBtn.disabled = false;
+      if (!destroyed) epBtn.disabled = false;
     }
   });
 
@@ -931,7 +1075,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     try {
       await openOrAddStarterEpisode(epBtn.dataset.starterEp);
     } finally {
-      epBtn.disabled = false;
+      if (!destroyed) epBtn.disabled = false;
     }
   });
 
@@ -939,9 +1083,12 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     addAllBtn.disabled = true;
     try {
       await addAllStarterEpisodes();
+      if (!samplePhrases.length) {
+        await loadSpotlightPhrases();
+      }
       await refresh();
     } finally {
-      addAllBtn.disabled = false;
+      if (!destroyed) addAllBtn.disabled = false;
     }
   });
 
@@ -952,8 +1099,13 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     destroy() {
       destroyed = true;
       window.removeEventListener('keydown', handleKeydown);
+      spotlightSection?.removeEventListener('keydown', handleSpotlightKeydown);
       if (heroScrollTick) window.clearTimeout(heroScrollTick);
       if (shelfScrollTick) window.clearTimeout(shelfScrollTick);
+      for (const timerId of activeTimers) {
+        window.clearTimeout(timerId);
+      }
+      activeTimers.clear();
       document.body.classList.remove('drawer-open');
       navCtrl.destroy();
     },

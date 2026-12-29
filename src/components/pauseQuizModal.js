@@ -86,7 +86,9 @@ export function openPauseQuizModal({
   }
 
   function cleanupAndClose(shouldResume = true) {
+    if (closed) return;
     closed = true;
+    document.removeEventListener('keydown', onKeyDown);
     stopVoiceRecognition();
     if (cancelReplayFn) {
       cancelReplayFn();
@@ -100,6 +102,27 @@ export function openPauseQuizModal({
     overlay.remove();
     onContinue?.(shouldResume);
   }
+
+  let backdropPointerDown = false;
+  overlay.addEventListener('pointerdown', (e) => {
+    backdropPointerDown = e.target === overlay;
+  });
+  overlay.addEventListener('click', (e) => {
+    if (backdropPointerDown && e.target === overlay && !closed && !activeHandwritingModal) {
+      cleanupAndClose(true);
+    }
+    backdropPointerDown = false;
+  });
+
+  function onKeyDown(e) {
+    if (closed || activeHandwritingModal || e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      cleanupAndClose(true);
+    }
+  }
+  document.addEventListener('keydown', onKeyDown);
 
   function startReplay() {
     if (!onReplayLine || isReplaying) return;
@@ -148,9 +171,17 @@ export function openPauseQuizModal({
     overlay.querySelector('#replay-return-btn').addEventListener('click', stopReplayEarly);
   }
 
-  async function handleMarkKnown() {
+  async function handleMarkKnown(btn) {
+    if (closed) return;
+    if (btn) btn.disabled = true;
     stopVoiceRecognition();
-    await markWordKnown(clip.hanzi);
+    try {
+      await markWordKnown(clip.hanzi);
+    } catch {
+      if (btn && !closed) btn.disabled = false;
+      return;
+    }
+    if (closed) return;
     onMarkedKnown?.(clip);
     cleanupAndClose(true);
   }
@@ -229,8 +260,10 @@ export function openPauseQuizModal({
       },
       onContinue() {
         activeHandwritingModal = null;
-        document.body.classList.add('modal-open');
-        overlay.hidden = false;
+        if (!closed) {
+          document.body.classList.add('modal-open');
+          overlay.hidden = false;
+        }
       },
     });
   }
@@ -497,10 +530,16 @@ export function openPauseQuizModal({
         });
       } finally {
         isGrading = false;
+        if (!closed && stage === 'quiz') {
+          checkBtn.disabled = false;
+          dontKnowBtn.disabled = false;
+          if (micBtn) micBtn.disabled = false;
+          checkBtn.innerHTML = `<span>Check Answer</span>${icon('arrow-right', 17)}`;
+        }
       }
     });
 
-    knownBtn.addEventListener('click', handleMarkKnown);
+    knownBtn.addEventListener('click', () => handleMarkKnown(knownBtn));
     skipBtn.addEventListener('click', () => cleanupAndClose(true));
 
     if (window.matchMedia('(pointer: fine)').matches) {
@@ -691,7 +730,8 @@ export function openPauseQuizModal({
       onWatchMoment?.(clip.videoId, targetTime);
     });
     overlay.querySelector('#btn-practice-writing')?.addEventListener('click', openHandwritingPractice);
-    overlay.querySelector('#teach-known-btn').addEventListener('click', handleMarkKnown);
+    const teachKnownBtn = overlay.querySelector('#teach-known-btn');
+    teachKnownBtn.addEventListener('click', () => handleMarkKnown(teachKnownBtn));
     overlay.querySelector('#btn-teach-continue').addEventListener('click', () => cleanupAndClose(true));
 
     const feedbackBtnsWrap = overlay.querySelector('.teach-feedback-btns');

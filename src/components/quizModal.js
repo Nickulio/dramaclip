@@ -24,8 +24,12 @@ export function openQuizModal({ clip, onGraded, onContinue }) {
   document.body.classList.add('modal-open');
 
   let cleanupFns = [];
+  let closed = false;
 
   function closeAndContinue(shouldResume = true) {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onKeyDown);
     for (const fn of cleanupFns) {
       try {
         fn();
@@ -38,6 +42,27 @@ export function openQuizModal({ clip, onGraded, onContinue }) {
     overlay.remove();
     onContinue?.(shouldResume);
   }
+
+  let backdropPointerDown = false;
+  overlay.addEventListener('pointerdown', (e) => {
+    backdropPointerDown = e.target === overlay;
+  });
+  overlay.addEventListener('click', (e) => {
+    if (backdropPointerDown && e.target === overlay && !closed) {
+      closeAndContinue(true);
+    }
+    backdropPointerDown = false;
+  });
+
+  function onKeyDown(e) {
+    if (closed || e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeAndContinue(true);
+    }
+  }
+  document.addEventListener('keydown', onKeyDown);
 
   if (clip.type === 'character') {
     mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanupFns });
@@ -63,6 +88,10 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
   let totalStrokesCount = 0;
   let completedStrokesCount = 0;
   let allDone = false;
+  let isDisposed = false;
+  let loadToken = 0;
+  let activeAnimId = 0;
+  let loadFailed = false;
 
   const charResults = new Array(chars.length).fill(null);
 
@@ -201,6 +230,9 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
   stageEl.addEventListener('gesturechange', preventTouchDefault, { passive: false });
 
   cleanupFns.push(() => {
+    isDisposed = true;
+    loadToken += 1;
+    activeAnimId += 1;
     stageEl.removeEventListener('touchmove', preventTouchDefault);
     stageEl.removeEventListener('touchstart', preventTouchDefault);
     stageEl.removeEventListener('gesturestart', preventTouchDefault);
@@ -392,16 +424,19 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
 
           const updated = clip.id ? await recordClipQuizResult(clip.id, finalGrade) : null;
           await recordDeckReview(clip, finalGrade);
-          if (updated) onGraded?.(updated);
+          if (!isDisposed && updated) onGraded?.(updated);
         }
       },
     });
   }
 
   async function loadCharacterAt(index) {
+    const token = ++loadToken;
+    activeAnimId += 1;
     currentIndex = index;
     currentCharDone = false;
     isAnimating = false;
+    loadFailed = false;
     totalStrokesCount = 0;
     completedStrokesCount = 0;
     currentCharMistakes = 0;
@@ -410,6 +445,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
     renderProgressPills();
     hideGradeBanner();
     nextCharBtn.hidden = true;
+    nextCharBtn.innerHTML = `<span>Next Character</span>${icon('arrow-right', 17)}`;
     continueBtn.hidden = false;
     continueBtn.className = 'btn btn-ghost btn-lg btn-block';
     continueBtn.innerHTML = '<span>Continue Watching</span>';
@@ -433,6 +469,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
 
     const char = chars[index];
     if (!char) {
+      loadFailed = true;
       statusOverlayEl.innerHTML =
         '<span>No Chinese characters found in this clip yet.</span>';
       setFeedback('Edit this clip to add Chinese characters (汉字).', 'warn');
@@ -441,6 +478,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
 
     try {
       const { data, fromCache } = await loadStrokeData(char);
+      if (isDisposed || token !== loadToken) return;
       totalStrokesCount = Array.isArray(data?.strokes) ? data.strokes.length : 0;
       cacheIndicatorEl.textContent = fromCache ? 'Offline ready' : 'Saved offline';
       statusOverlayEl.hidden = true;
@@ -467,23 +505,34 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
       strokeOrderBtn.disabled = false;
       practiceAgainBtn.disabled = false;
       startQuizOnWriter();
-    } catch (err) {
+    } catch {
+      if (isDisposed || token !== loadToken) return;
+      loadFailed = true;
       statusOverlayEl.hidden = false;
       statusOverlayEl.innerHTML = `
         <div class="grid-error">
           <div class="grid-error-char" lang="zh-CN">${escapeHtml(char)}</div>
-          <p>${escapeHtml(err?.message || 'Could not load stroke data right now.')}</p>
-          <p class="muted-small">Connect to the internet once to save this character for offline practice.</p>
+          <p>Stroke guide isn't available for this character right now.</p>
+          <p class="muted-small">If you're offline, connect once to save it for offline practice. You can still move on anytime.</p>
         </div>
       `;
       strokeProgressEl.textContent = 'Strokes unavailable';
-      setFeedback('Could not load stroke data for this character right now.', 'warn');
-      continueBtn.className = 'btn btn-primary btn-lg btn-block';
+      practiceAgainBtn.disabled = false;
+      setFeedback('No worries — try again later or move on when ready.', 'warn');
+      if (index + 1 < chars.length) {
+        nextCharBtn.hidden = false;
+        nextCharBtn.innerHTML = `<span>Skip to next character</span>${icon('arrow-right', 17)}`;
+        continueBtn.hidden = false;
+        continueBtn.className = 'btn btn-ghost btn-lg btn-block';
+      } else {
+        continueBtn.className = 'btn btn-primary btn-lg btn-block';
+      }
     }
   }
 
   strokeOrderBtn.addEventListener('click', () => {
     if (!writer || isAnimating) return;
+    const animId = ++activeAnimId;
     isAnimating = true;
     const wasDone = currentCharDone;
     if (!wasDone) {
@@ -499,6 +548,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
 
     writer.animateCharacter({
       onComplete() {
+        if (isDisposed || animId !== activeAnimId) return;
         isAnimating = false;
         strokeOrderBtn.disabled = false;
         if (!wasDone) {
@@ -517,7 +567,17 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
   });
 
   practiceAgainBtn.addEventListener('click', () => {
+    if (loadFailed) {
+      loadCharacterAt(currentIndex);
+      return;
+    }
     if (!writer) return;
+    if (isAnimating) {
+      charResults[currentIndex] = null;
+      allDone = false;
+      loadCharacterAt(currentIndex);
+      return;
+    }
     if (allDone && chars.length > 1) {
       allDone = false;
       charResults.fill(null);
@@ -644,13 +704,15 @@ function mountPhraseQuiz(overlay, clip, { onGraded, closeAndContinue }) {
   gradeButtons.forEach((btn) => {
     btn.addEventListener('click', async () => {
       selectedGrade = btn.dataset.grade;
-      gradeButtons.forEach((b) =>
-        b.classList.toggle('is-selected', b.dataset.grade === selectedGrade)
-      );
+      gradeButtons.forEach((b) => {
+        const isOn = b.dataset.grade === selectedGrade;
+        b.classList.toggle('is-selected', isOn);
+        b.setAttribute('aria-pressed', String(isOn));
+      });
       continueBtn.disabled = false;
       continueBtn.innerHTML = `<span>Continue Watching</span>${icon('arrow-right', 17)}`;
 
-      const updated = await recordClipQuizResult(clip.id, selectedGrade);
+      const updated = clip.id ? await recordClipQuizResult(clip.id, selectedGrade) : null;
       if (updated) onGraded?.(updated);
     });
   });
