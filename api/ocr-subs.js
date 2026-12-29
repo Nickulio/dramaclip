@@ -1,12 +1,19 @@
 import { cardsFromReading } from '../src/captionClock.js';
-import { cardsFromSeconds, normalizeChunkLines, parseTimestampValue, repairAndParseJson } from '../src/ocrLines.js';
+import {
+  cardsFromSightings,
+  normalizeChunkLines,
+  parseTimestampValue,
+  repairAndParseJson,
+  sightingsFrom,
+} from '../src/ocrLines.js';
 import { callGeminiGenerate } from './_gemini.js';
 import { fetchVideoInfo } from './_youtube.js';
 
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const HANZI_RE = /[\u3400-\u4DBF\u4E00-\u9FFF]/;
 
-function parseBody(req) {
+function parseRequest(req) {
+  if (req.method === 'GET') return Object.fromEntries(new URL(req.url, 'http://localhost').searchParams);
   if (req.body && typeof req.body === 'object') return req.body;
   if (typeof req.body === 'string' && req.body.trim()) {
     return JSON.parse(req.body);
@@ -86,7 +93,13 @@ function buildCueRequest(cues, { intro, task, rules }) {
     ([start, end, hint], i) => `${i + 1} | ${stamp(start)} - ${stamp(end)}${hasHints ? ` | ${hint}` : ''}`
   );
   return {
-    clips: [{ from: Math.max(0, cues[0][0] - 0.5), to: cues[cues.length - 1][1] + 0.5, fps: framesPerSecond(cues) }],
+    clips: [
+      {
+        from: Math.max(0, Math.floor(cues[0][0] - 0.5)),
+        to: Math.ceil(cues[cues.length - 1][1] + 0.5),
+        fps: framesPerSecond(cues),
+      },
+    ],
     schema: answerWith('answers', {
       n: { type: 'INTEGER' },
       s: STRING,
@@ -190,8 +203,8 @@ function extractAnswers(rawText) {
 
 /** Up to 10 whole seconds, which is also the most clips Gemini takes at once. */
 function cleanMoments(moments) {
-  return (Array.isArray(moments) ? moments : [])
-    .map((at) => Math.floor(Number(at)))
+  return (Array.isArray(moments) ? moments : String(moments || '').split(','))
+    .map((at) => Math.floor(parseFloat(at)))
     .filter((at) => at >= 0)
     .slice(0, 10);
 }
@@ -224,14 +237,21 @@ function readingFor(cues, answers) {
   return { texts, answered };
 }
 
+/**
+ * { videoId, mode: 'look', moments }                             what is printed on screen at a few moments
+ * { videoId, mode: 'read' | 'listen', startSeconds, endSeconds } a part of the video, second by second
+ * { videoId, mode: 'read' | 'listen', cues }                     the same with exact times, see buildCueRequest
+ * By POST, or by GET for the first two. A part always reads the same, so GET answers are kept for
+ * everyone and the next device gets the episode for free.
+ */
 export default async function handler(req, res) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed. Use POST.' });
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed. Use GET or POST.' });
   }
 
   let body;
   try {
-    body = parseBody(req);
+    body = parseRequest(req);
   } catch {
     return res.status(400).json({ error: 'Invalid JSON request body.' });
   }
@@ -258,7 +278,9 @@ export default async function handler(req, res) {
   const moments = body.mode === 'look' ? cleanMoments(body.moments) : [];
   const cues = cleanCues(body.cues);
   const startSeconds = Math.max(0, Number(body.startSeconds) || 0);
-  const endSeconds = Math.min(startSeconds + 120, Number(body.endSeconds) || startSeconds + 90);
+  // Without a mode it is an app that was opened before the last update, and that wants three minutes
+  const longest = body.mode ? 120 : 180;
+  const endSeconds = Math.min(startSeconds + longest, Number(body.endSeconds) || startSeconds + 90);
   const isListening = body.mode === 'listen';
   const { clips, schema, prompt } =
     moments.length > 0
@@ -286,8 +308,8 @@ export default async function handler(req, res) {
                   mimeType: 'video/mp4',
                 },
                 videoMetadata: {
-                  startOffset: `${Math.floor(from)}s`,
-                  endOffset: `${Math.ceil(to)}s`,
+                  startOffset: `${from}s`,
+                  endOffset: `${to}s`,
                   fps,
                 },
               },
@@ -310,27 +332,32 @@ export default async function handler(req, res) {
     });
 
     const answers = extractAnswers(rawText);
+    const answer = (result) => {
+      if (req.method === 'GET') res.setHeader('Cache-Control', 'public, s-maxage=2592000');
+      return res.status(200).json({ videoId, model, ...result });
+    };
     if (moments.length > 0) {
       const texts = moments.map((_, i) => String(answers.find(({ n }) => n === i + 1)?.t || '').trim());
-      return res.status(200).json({ videoId, model, texts });
+      return answer({ texts });
     }
 
-    let lines;
     if (cues.length > 0) {
       const { texts, answered } = readingFor(cues, answers);
       // Better to ask again than to leave a silent hole in the episode
       if (answered < cues.length * 0.8) throw new Error('Gemini skipped some of these subtitles');
-      lines = cardsFromReading(cues, texts);
-    } else {
-      if (!isListening && answers.length < (endSeconds - startSeconds) * 0.6) {
-        throw new Error('Gemini skipped part of this scene');
-      }
-      lines = normalizeChunkLines(isListening ? answers : cardsFromSeconds(answers), startSeconds, endSeconds);
-      if (lines.length === 0 && answers.some((l) => HANZI_RE.test(l?.t))) {
-        throw new Error('Gemini answered with times outside this part of the video');
-      }
+      return answer({ lines: cardsFromReading(cues, texts) });
     }
-    return res.status(200).json({ videoId, model, lines });
+
+    const seen = isListening ? [] : sightingsFrom(answers, startSeconds, endSeconds);
+    if (!isListening && seen.length < (endSeconds - startSeconds) * 0.6) {
+      throw new Error('Gemini skipped part of this scene');
+    }
+    const spans = isListening ? answers : cardsFromSightings(seen);
+    const lines = normalizeChunkLines(spans, startSeconds, endSeconds);
+    if (lines.length === 0 && answers.some((l) => HANZI_RE.test(l?.t))) {
+      throw new Error('Gemini answered with times outside this part of the video');
+    }
+    return answer({ seen, lines });
   } catch (err) {
     const status =
       err?.httpStatus === 429

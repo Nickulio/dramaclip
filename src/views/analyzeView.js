@@ -692,8 +692,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             const cards = await readPart(part, 'read');
             if (isStopped()) return;
             sampled.push([part, cards]);
-            // Seen in whole seconds, so surely up from the first one to the last
-            lines = cards.map(({ start, dur }) => [start - 0.2, start + dur - 0.8, '']);
+            // Surely up from the first time it was seen to the last
+            lines = cards.map(({ start, dur }) => [start + 0.5, start + dur - 0.5, '']);
             if (lines.length >= 5) break;
           }
           const moments = pickMoments(lines);

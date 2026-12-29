@@ -144,18 +144,35 @@ export function mergeOcrLines(allLines, endsAt = Infinity) {
   });
 }
 
-/** Turn "what is on screen in this second" entries into cards that run from first to last sighting. */
-export function cardsFromSeconds(entries) {
+/**
+ * Gemini's "what is on screen in this second" answers, as [moment, text]. Seconds count from where
+ * the clip starts, which can be halfway into one, and it looks about in the middle of each.
+ */
+export function sightingsFrom(answers, clipStart, clipEnd) {
+  const first = Math.floor(clipStart);
+  const entries = (Array.isArray(answers) ? answers : [])
+    .map((entry) => [parseTimestampValue(entry?.at), String(entry?.t ?? '').replace(/\s+/g, ' ').trim()])
+    .filter(([second]) => second >= 0);
+  // Some answers count from 00:00 instead of the time in the episode, see normalizeChunkLines
+  const votes = entries.reduce(
+    (sum, [second]) => sum + (second >= first && second < clipEnd) - (second < clipEnd - clipStart),
+    0
+  );
+  const offset = clipStart - (votes < 0 ? 0 : first) + 0.5;
+  return entries
+    .map(([second, text]) => [round(second + offset), text])
+    .filter(([at]) => at > clipStart && at < clipEnd);
+}
+
+/** Cards from looking once a second: each runs from its first to its last sighting. */
+export function cardsFromSightings(sightings) {
   const cards = [];
   let isUp = false;
-  for (const { at, t } of entries) {
-    const s = parseTimestampValue(at);
-    const text = String(t ?? '').replace(/\s+/g, ' ').trim();
-    if (!(s >= 0)) continue;
+  for (const [at, text] of sightings) {
     const last = cards[cards.length - 1];
     // The same card can be read a character differently from one second to the next
-    if (isUp && text && similarity(last.t, text) >= 0.75) last.e = s + 1;
-    else if (text) cards.push({ s, e: s + 1, t: text });
+    if (isUp && text && similarity(last.text, text) >= 0.75) last.dur = round(at + 0.5 - last.start);
+    else if (text) cards.push({ start: round(at - 0.5), dur: 1, text });
     isUp = Boolean(text);
   }
   return cards;
