@@ -274,6 +274,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           <span class="status-hint" id="next-stop-readout">Getting episode ready…</span>
         </div>
         <div class="status-right">
+          <button type="button" id="jump-next-quiz-btn" class="btn btn-secondary btn-sm" hidden title="Jump straight to the next quiz line">
+            ${icon('skip-forward', 14)}
+            <span>Next quiz</span>
+          </button>
           <button type="button" id="quick-manual-clip-btn" class="btn btn-ghost btn-sm">
             ${icon('plus', 15)}
             <span>Manual Clip</span>
@@ -341,6 +345,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const seekFwd10Btn = container.querySelector('#seek-fwd-10-btn');
   const timeReadoutEl = container.querySelector('#current-time-readout');
   const nextStopReadoutEl = container.querySelector('#next-stop-readout');
+  const jumpNextQuizBtn = container.querySelector('#jump-next-quiz-btn');
   const quickManualClipBtn = container.querySelector('#quick-manual-clip-btn');
   const ytFallbackEl = container.querySelector('#yt-player-fallback');
 
@@ -561,10 +566,12 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   function updateNextStopReadout(timeSec) {
     if (clips.length === 0) {
       nextStopReadoutEl.textContent = 'No pause words yet — tap Stops to analyze or add one';
+      if (jumpNextQuizBtn) jumpNextQuizBtn.hidden = true;
       return;
     }
     if (!quizMode) {
       nextStopReadoutEl.textContent = 'Quiz mode off';
+      if (jumpNextQuizBtn) jumpNextQuizBtn.hidden = true;
       return;
     }
     const next = clips.find(
@@ -572,10 +579,37 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     );
     if (next) {
       nextStopReadoutEl.textContent = `Next pause at ${formatTime(next.timestamp)}`;
+      if (jumpNextQuizBtn) {
+        jumpNextQuizBtn.hidden = false;
+        jumpNextQuizBtn.dataset.nextClipId = next.id;
+      }
     } else {
       nextStopReadoutEl.textContent = 'All pause words done for this episode';
+      if (jumpNextQuizBtn) jumpNextQuizBtn.hidden = true;
     }
   }
+
+  jumpNextQuizBtn?.addEventListener('click', () => {
+    resetControlsTimer();
+    const id = jumpNextQuizBtn.dataset.nextClipId;
+    const clip = clips.find((c) => c.id === id);
+    if (!clip) return;
+    const target = Math.max(
+      0,
+      clip.lineStart != null ? clip.lineStart - 1 : clip.timestamp - 3
+    );
+    triggeredClipIds.delete(clip.id);
+    pendingSeek = { target, expiresAt: Date.now() + 1200 };
+    currentTimeDisplay = target;
+    lastPolledTime = target;
+    timeReadoutEl.textContent = formatTime(target);
+    updateSubtitleDisplay(target);
+    updateSkipIntroButton(target);
+    updateNextStopReadout(target);
+    ytController?.seekTo(target, true);
+    ytController?.play();
+    scheduleControlsFade();
+  });
 
   function renderClipsList() {
     const label =

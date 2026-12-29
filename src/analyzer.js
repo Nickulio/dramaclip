@@ -437,7 +437,8 @@ export function analyzeTranscript({
 
   rankedCandidates.sort((a, b) => b.score - a.score);
 
-  // Pass 4: Greedily pick top N conversational stops spread across the episode
+  // Pass 4: Chapter-bucket spreading so the FIRST quiz arrives early (~2-3 min)
+  // and every section of the episode stays evenly paced with zero long dead zones.
   const desired = Math.max(1, Math.min(30, Number(targetCount) || 10));
   const maxChengyu = Math.max(2, Math.floor(desired * 0.25));
   const maxSingleChar = Math.max(1, Math.floor(desired * 0.15));
@@ -446,6 +447,42 @@ export function analyzeTranscript({
   const selectedStops = [];
   const usedLineIndices = new Set();
 
+  const firstStart = cleanLines.length > 0 ? Math.max(0, Number(cleanLines[0].start) || 0) : 0;
+  const lastEnd = cleanLines.length > 0
+    ? Math.max(firstStart + 60, Number(cleanLines[cleanLines.length - 1].start || 0) + Number(cleanLines[cleanLines.length - 1].dur || 0))
+    : 600;
+  const chapterLen = (lastEnd - firstStart) / desired;
+
+  for (let b = 0; b < desired; b++) {
+    const winStart = firstStart + b * chapterLen;
+    const winEnd = firstStart + (b + 1) * chapterLen;
+
+    for (const cand of rankedCandidates) {
+      if (cand.info.isChengyu && !cand.info.convTier && selectedChengyu >= maxChengyu) continue;
+      if (cand.word.length === 1 && selectedSingleChar >= maxSingleChar) continue;
+      if (overlapsSelected(selectedStops, cand.word)) continue;
+
+      let chosenOcc = null;
+      for (const occ of cand.occurrences) {
+        if (usedLineIndices.has(occ.index)) continue;
+        const { stopTimestamp } = computeStopTiming(occ.line);
+        if (stopTimestamp < winStart || stopTimestamp > winEnd) continue;
+        if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
+          chosenOcc = occ;
+          break;
+        }
+      }
+      if (!chosenOcc) continue;
+
+      usedLineIndices.add(chosenOcc.index);
+      if (cand.info.isChengyu && !cand.info.convTier) selectedChengyu += 1;
+      if (cand.word.length === 1) selectedSingleChar += 1;
+      selectedStops.push(buildStopFromOccurrence(cand, chosenOcc));
+      break;
+    }
+  }
+
+  // Backfill any chapters that didn't match a spaced candidate
   for (const cand of rankedCandidates) {
     if (selectedStops.length >= desired) break;
     if (cand.info.isChengyu && !cand.info.convTier && selectedChengyu >= maxChengyu) continue;
