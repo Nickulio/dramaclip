@@ -87,7 +87,9 @@ function getSpeechRecognitionCtor() {
  */
 export function openPauseQuizModal({
   clip,
+  studyMode = 'reading',
   onReplayLine,
+  onReplayWithCC,
   onWatchMoment,
   onGraded,
   onMarkedKnown,
@@ -95,6 +97,7 @@ export function openPauseQuizModal({
   continueLabel = 'Continue',
   progressLabel = '',
 }) {
+  const isListeningMode = studyMode === 'listening';
   const overlay = document.createElement('div');
   overlay.className = 'modal-backdrop pause-quiz-backdrop';
   overlay.setAttribute('role', 'dialog');
@@ -104,6 +107,7 @@ export function openPauseQuizModal({
   document.body.classList.add('modal-open');
 
   let stage = 'quiz'; // 'quiz' | 'teach'
+  let textRevealed = !isListeningMode;
   let pinyinVisible = false;
   let lineVisible = true;
   let lastUserAnswer = '';
@@ -194,17 +198,19 @@ export function openPauseQuizModal({
     return { start: replayStart, end: lineEnd };
   }
 
-  function startReplay() {
-    if (!onReplayLine || isReplaying) return;
+  function startReplay({ withCC = false } = {}) {
+    const replayHandler = withCC && onReplayWithCC ? onReplayWithCC : onReplayLine;
+    if (!replayHandler || isReplaying) return;
     stopVoiceRecognition();
     isReplaying = true;
     overlay.classList.add('is-replaying');
     const win = getReplayWindow();
-    renderReplayBanner(win.start);
+    renderReplayBanner(win.start, { withCC: Boolean(withCC && onReplayWithCC) });
 
-    cancelReplayFn = onReplayLine({
+    cancelReplayFn = replayHandler({
       start: win.start,
       end: win.end,
+      forceCC: Boolean(withCC && onReplayWithCC),
       onDone: () => {
         isReplaying = false;
         cancelReplayFn = null;
@@ -224,12 +230,16 @@ export function openPauseQuizModal({
     render();
   }
 
-  function renderReplayBanner(startSec = getReplayWindow().start) {
+  function renderReplayBanner(startSec = getReplayWindow().start, { withCC = false } = {}) {
     overlay.innerHTML = `
       <div class="replay-bar paper-sheet" aria-live="polite">
         <div class="replay-bar-left">
-          ${icon('volume', 17)}
-          <span>Replaying scene from ${escapeHtml(formatTime(startSec))}…</span>
+          ${icon(withCC ? 'captions' : 'volume', 17)}
+          <span>${
+            withCC
+              ? `Replaying with CC from ${escapeHtml(formatTime(startSec))}…`
+              : `Replaying scene from ${escapeHtml(formatTime(startSec))}…`
+          }</span>
         </div>
         <button type="button" id="replay-return-btn" class="btn btn-secondary btn-sm">
           <span>Back to card</span>
@@ -338,12 +348,20 @@ export function openPauseQuizModal({
 
   function renderQuizStage() {
     const hasLineTiming = clip.lineStart != null || clip.timestamp > 0;
+    const hideTextNow = isListeningMode && !textRevealed;
 
     overlay.innerHTML = `
       <div class="paper-sheet flashcard-sheet pause-quiz-card">
         <div class="quiz-header">
           <div class="quiz-header-left">
-            <h2 id="pause-quiz-title" class="flashcard-kicker">What does this mean?</h2>
+            <h2 id="pause-quiz-title" class="flashcard-kicker">${
+              isListeningMode ? 'What just happened?' : 'What does this mean?'
+            }</h2>
+            ${
+              isListeningMode
+                ? '<span class="tag tag-accent">Listening</span>'
+                : ''
+            }
             ${
               progressLabel
                 ? `<span class="tag">${escapeHtml(progressLabel)}</span>`
@@ -351,63 +369,100 @@ export function openPauseQuizModal({
             }
           </div>
           <div class="quiz-header-right">
-            <button type="button" id="quiz-known-btn" class="btn btn-ghost btn-sm" title="Mark as known — skip this word in future episodes">
-              ${icon('check', 15)}
-              <span>I know this</span>
-            </button>
+            ${
+              !hideTextNow
+                ? `<button type="button" id="quiz-known-btn" class="btn btn-ghost btn-sm" title="Mark as known — skip this word in future episodes">
+                    ${icon('check', 15)}
+                    <span>I know this</span>
+                  </button>`
+                : ''
+            }
             <button type="button" id="quiz-skip-btn" class="icon-btn" aria-label="Skip and keep watching" title="Skip for now">
               ${icon('x', 17)}
             </button>
           </div>
         </div>
 
-        <div class="pause-word-stage">
-          <div id="pause-pinyin-slot" class="pause-pinyin" aria-live="polite" ${pinyinVisible ? '' : 'hidden'}>
-            ${escapeHtml(clip.pinyin || '')}
-          </div>
-          <div class="pause-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</div>
-          ${
-            clip.sentence
-              ? `<div id="pause-line-slot" class="teach-sentence pause-context-line${pinyinVisible ? ' has-pinyin' : ''}" lang="zh-CN" ${lineVisible ? '' : 'hidden'}>
-                  ${buildContextLinesHtml(clip, pinyinVisible)}
-                </div>`
-              : ''
-          }
-          <div class="pause-assist-row">
-            ${
-              clip.pinyin || clip.sentence
-                ? `<button type="button" id="btn-show-pinyin" class="btn btn-ghost btn-sm">
+        ${
+          hideTextNow
+            ? `
+              <div class="pause-word-stage listening-stage">
+                <div class="listening-icon-box" aria-hidden="true">
+                  ${icon('headphones', 26)}
+                </div>
+                <p class="listening-prompt-copy">
+                  No subtitles on first pass. Listen to the moment and guess what they meant or were talking about.
+                </p>
+                <div class="pause-assist-row">
+                  ${
+                    hasLineTiming && onReplayLine
+                      ? `<button type="button" id="btn-replay-line" class="btn btn-secondary btn-sm" title="Replay the audio without subtitles">
+                          ${icon('rotate-ccw', 15)}
+                          <span>Replay audio</span>
+                        </button>`
+                      : ''
+                  }
+                  <button type="button" id="btn-peek-text" class="btn btn-ghost btn-sm" title="Reveal the Chinese text before guessing">
                     ${icon('eye', 15)}
-                    <span>${pinyinVisible ? 'Hide pinyin' : 'Show pinyin'}</span>
-                  </button>`
-                : ''
-            }
-            ${
-              clip.sentence
-                ? `<button type="button" id="btn-show-line" class="btn btn-ghost btn-sm">
-                    ${icon('file-text', 15)}
-                    <span>${lineVisible ? 'Hide line' : 'Show line'}</span>
-                  </button>`
-                : ''
-            }
-            ${
-              hasLineTiming && onReplayLine
-                ? `<button type="button" id="btn-replay-line" class="btn btn-ghost btn-sm" title="Replay the setup line and target line for context">
-                    ${icon('rotate-ccw', 15)}
-                    <span>Replay scene</span>
-                  </button>`
-                : ''
-            }
-          </div>
-        </div>
+                    <span>Peek at text</span>
+                  </button>
+                </div>
+              </div>
+            `
+            : `
+              <div class="pause-word-stage">
+                <div id="pause-pinyin-slot" class="pause-pinyin" aria-live="polite" ${pinyinVisible ? '' : 'hidden'}>
+                  ${escapeHtml(clip.pinyin || '')}
+                </div>
+                <div class="pause-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</div>
+                ${
+                  clip.sentence
+                    ? `<div id="pause-line-slot" class="teach-sentence pause-context-line${pinyinVisible ? ' has-pinyin' : ''}" lang="zh-CN" ${lineVisible ? '' : 'hidden'}>
+                        ${buildContextLinesHtml(clip, pinyinVisible)}
+                      </div>`
+                    : ''
+                }
+                <div class="pause-assist-row">
+                  ${
+                    clip.pinyin || clip.sentence
+                      ? `<button type="button" id="btn-show-pinyin" class="btn btn-ghost btn-sm">
+                          ${icon('eye', 15)}
+                          <span>${pinyinVisible ? 'Hide pinyin' : 'Show pinyin'}</span>
+                        </button>`
+                      : ''
+                  }
+                  ${
+                    clip.sentence
+                      ? `<button type="button" id="btn-show-line" class="btn btn-ghost btn-sm">
+                          ${icon('file-text', 15)}
+                          <span>${lineVisible ? 'Hide line' : 'Show line'}</span>
+                        </button>`
+                      : ''
+                  }
+                  ${
+                    hasLineTiming && onReplayLine
+                      ? `<button type="button" id="btn-replay-line" class="btn btn-ghost btn-sm" title="Replay the setup line and target line for context">
+                          ${icon('rotate-ccw', 15)}
+                          <span>${isListeningMode ? 'Replay audio' : 'Replay scene'}</span>
+                        </button>`
+                      : ''
+                  }
+                </div>
+              </div>
+            `
+        }
 
         <form id="pause-answer-form" class="pause-answer-form" novalidate>
           <div class="form-field">
             <label class="field-label" for="pause-answer-input">
-              What does this mean in English?
+              ${isListeningMode ? 'What did they say or mean in this scene?' : 'What does this mean in English?'}
             </label>
             <p class="modal-helper">
-              Take a relaxed guess — type, write with Apple Pencil Scribble, or use ${SpeechRecognitionCtor ? 'the mic button or ' : ''}dictation.
+              ${
+                isListeningMode
+                  ? `Give the gist in English — after you guess, you can replay the scene with CC on.`
+                  : `Take a relaxed guess — type, write with Apple Pencil Scribble, or use ${SpeechRecognitionCtor ? 'the mic button or ' : ''}dictation.`
+              }
             </p>
             <div class="answer-input-row">
               <input
@@ -416,7 +471,7 @@ export function openPauseQuizModal({
                 type="text"
                 class="text-input input-lg"
                 value="${escapeHtml(lastUserAnswer)}"
-                placeholder="Your best guess in English"
+                placeholder="${isListeningMode ? 'Summarize what happened or what they meant' : 'Your best guess in English'}"
                 autocomplete="off"
                 enterkeyhint="done"
               />
@@ -442,7 +497,7 @@ export function openPauseQuizModal({
 
           <div class="pause-quiz-actions">
             <button type="button" id="btn-dont-know" class="btn btn-secondary btn-lg">
-              <span>I don't know</span>
+              <span>${isListeningMode ? "I couldn't catch it" : "I don't know"}</span>
             </button>
             <button type="submit" id="btn-check-answer" class="btn btn-primary btn-lg">
               <span>Check Answer</span>
@@ -455,6 +510,7 @@ export function openPauseQuizModal({
 
     const form = overlay.querySelector('#pause-answer-form');
     const answerInput = overlay.querySelector('#pause-answer-input');
+    const peekTextBtn = overlay.querySelector('#btn-peek-text');
     const showPinyinBtn = overlay.querySelector('#btn-show-pinyin');
     const pinyinSlot = overlay.querySelector('#pause-pinyin-slot');
     const showLineBtn = overlay.querySelector('#btn-show-line');
@@ -466,6 +522,12 @@ export function openPauseQuizModal({
     const checkBtn = overlay.querySelector('#btn-check-answer');
     const knownBtn = overlay.querySelector('#quiz-known-btn');
     const skipBtn = overlay.querySelector('#quiz-skip-btn');
+
+    peekTextBtn?.addEventListener('click', () => {
+      lastUserAnswer = answerInput.value;
+      textRevealed = true;
+      render();
+    });
 
     function setVoiceStatus(msg) {
       voiceStatusText = msg || '';
@@ -614,6 +676,9 @@ export function openPauseQuizModal({
           pinyin: clip.pinyin,
           meaning: clip.meaning,
           sentence: clip.sentence,
+          contextPrevLine: clip.contextPrevLine || '',
+          sentenceTranslation: clip.sentenceTranslation || '',
+          quizMode: studyMode,
           userAnswer: typed,
         });
 
@@ -636,7 +701,7 @@ export function openPauseQuizModal({
       }
     });
 
-    knownBtn.addEventListener('click', () => handleMarkKnown(knownBtn));
+    knownBtn?.addEventListener('click', () => handleMarkKnown(knownBtn));
     skipBtn.addEventListener('click', () => cleanupAndClose(true));
 
     if (window.matchMedia('(pointer: fine)').matches) {
@@ -653,7 +718,9 @@ export function openPauseQuizModal({
           ? 'Almost there'
           : verdict === 'incorrect'
             ? 'Not quite'
-            : "Here's the meaning";
+            : isListeningMode
+              ? "Here's what they said"
+              : "Here's the meaning";
 
     const bannerClass =
       verdict === 'incorrect' || verdict === 'unknown'
@@ -758,11 +825,16 @@ export function openPauseQuizModal({
         <div class="teach-actions">
           <div class="teach-secondary-actions">
             ${
-              hasLineTiming && onReplayLine
-                ? `<button type="button" id="btn-teach-replay" class="btn btn-secondary" title="Replay the setup line and target line for context">
-                    ${icon('rotate-ccw', 16)}
-                    <span>Replay scene</span>
-                  </button>`
+              hasLineTiming && (onReplayWithCC || onReplayLine)
+                ? isListeningMode && onReplayWithCC
+                  ? `<button type="button" id="btn-teach-replay-cc" class="btn btn-secondary replay-cc-btn" title="Replay the scene with Chinese and English subtitles turned on">
+                      ${icon('captions', 16)}
+                      <span>Replay scene with CC</span>
+                    </button>`
+                  : `<button type="button" id="btn-teach-replay" class="btn btn-secondary" title="Replay the setup line and target line for context">
+                      ${icon('rotate-ccw', 16)}
+                      <span>Replay scene</span>
+                    </button>`
                 : ''
             }
             ${
@@ -820,7 +892,8 @@ export function openPauseQuizModal({
       </div>
     `;
 
-    overlay.querySelector('#btn-teach-replay')?.addEventListener('click', startReplay);
+    overlay.querySelector('#btn-teach-replay')?.addEventListener('click', () => startReplay({ withCC: false }));
+    overlay.querySelector('#btn-teach-replay-cc')?.addEventListener('click', () => startReplay({ withCC: true }));
     overlay.querySelector('#btn-watch-moment')?.addEventListener('click', () => {
       const targetTime = clip.lineStart != null ? clip.lineStart : Math.max(0, (clip.timestamp || 0) - 3);
       cleanupAndClose(false);

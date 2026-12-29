@@ -143,6 +143,17 @@ export function renderSettingsView(container, { onNavigate }) {
 
             <div class="settings-row">
               <div>
+                <span class="settings-label">Default watch mode</span>
+                <p id="setting-study-mode-desc" class="muted-small">Reading keeps subtitles on for low-stress phrase learning. Listening hides subtitles first, checks scene context, then replays with CC.</p>
+              </div>
+              <div class="cc-pos-group study-mode-group" role="group" aria-label="Default study mode">
+                <button type="button" class="cc-pos-btn is-active" data-setting-study-mode="reading" aria-pressed="true">Reading</button>
+                <button type="button" class="cc-pos-btn" data-setting-study-mode="listening" aria-pressed="false">Listening</button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div>
                 <span class="settings-label">iPad &amp; Apple Pencil Mode</span>
                 <p class="muted-small">Adds character writing practice right inside episode analysis and lets you mix writing with recognize &amp; translate pauses.</p>
               </div>
@@ -245,10 +256,12 @@ export function renderSettingsView(container, { onNavigate }) {
   const spacingInput = container.querySelector('#setting-spacing');
   const spacingValueEl = container.querySelector('#setting-spacing-value');
   const spacingFillEl = container.querySelector('#setting-spacing-fill');
+  const studyModeBtns = [...container.querySelectorAll('[data-setting-study-mode]')];
   const ipadModeBtn = container.querySelector('#setting-ipad-mode');
   const ipadModeLabel = container.querySelector('#setting-ipad-mode-label');
   const subPosBtns = [...container.querySelectorAll('[data-setting-sub-pos]')];
   const savedNoteEl = container.querySelector('#settings-saved-note');
+  let studyMode = 'reading';
   let ipadMode = false;
   let subtitlePosition = 'center';
   const exportBtn = container.querySelector('#export-data-btn');
@@ -457,6 +470,15 @@ export function renderSettingsView(container, { onNavigate }) {
       .join('');
   }
 
+  function syncStudyModeUI(mode) {
+    studyMode = mode === 'listening' ? 'listening' : 'reading';
+    studyModeBtns.forEach((btn) => {
+      const active = btn.dataset.settingStudyMode === studyMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
   function syncIpadUI(on) {
     ipadMode = Boolean(on);
     ipadModeBtn.classList.toggle('is-on', ipadMode);
@@ -474,11 +496,12 @@ export function renderSettingsView(container, { onNavigate }) {
   }
 
   async function refresh() {
-    const [stats, countSetting, spacingSetting, savedIpadMode, savedSubPos, known, feedback] =
+    const [stats, countSetting, spacingSetting, savedStudyMode, savedIpadMode, savedSubPos, known, feedback] =
       await Promise.all([
         getStudyStats(),
         getSetting('autoStopCount', 15),
         getSetting('minSpacingSeconds', 90),
+        getSetting('studyMode', 'reading'),
         getSetting('ipadMode', false),
         getSetting('subtitlePosition', 'center'),
         listKnownWords(),
@@ -493,6 +516,7 @@ export function renderSettingsView(container, { onNavigate }) {
 
     syncStopSliderUI(countSetting || 15);
     syncGapSliderUI(gapSecondsToIndex(spacingSetting || 90));
+    syncStudyModeUI(savedStudyMode);
     syncIpadUI(savedIpadMode);
     syncSubPosUI(savedSubPos);
 
@@ -523,6 +547,15 @@ export function renderSettingsView(container, { onNavigate }) {
     syncGapSliderUI(idx);
     await setSetting('minSpacingSeconds', GAP_OPTIONS[idx].seconds);
     await repickCachedEpisodesForNewPacing(val, GAP_OPTIONS[idx].seconds);
+  });
+
+  studyModeBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const next = btn.dataset.settingStudyMode === 'listening' ? 'listening' : 'reading';
+      syncStudyModeUI(next);
+      await setSetting('studyMode', studyMode);
+      flashSaved(studyMode === 'listening' ? 'Listening Mode default' : 'Reading Mode default');
+    });
   });
 
   ipadModeBtn.addEventListener('click', async () => {

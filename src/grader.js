@@ -170,7 +170,16 @@ export function gradeAnswerFuzzy({ userAnswer, meaning }) {
  * Grade a learner's English answer via /api/grade (Gemini LLM), automatically falling back
  * to local CC-CEDICT fuzzy matching if the API is unavailable, unconfigured, or times out.
  */
-export async function gradeAnswer({ word, pinyin, meaning, sentence, userAnswer }) {
+export async function gradeAnswer({
+  word,
+  pinyin,
+  meaning,
+  sentence,
+  contextPrevLine = '',
+  sentenceTranslation = '',
+  quizMode = 'reading',
+  userAnswer,
+}) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 14000);
 
@@ -184,8 +193,10 @@ export async function gradeAnswer({ word, pinyin, meaning, sentence, userAnswer 
         pinyin,
         meanings: meaning,
         sentence,
+        contextPrevLine,
         userAnswer,
         mode: 'grade',
+        quizMode,
       }),
     });
 
@@ -205,8 +216,9 @@ export async function gradeAnswer({ word, pinyin, meaning, sentence, userAnswer 
       source: 'llm',
     };
   } catch {
+    const combinedMeaning = [meaning, sentenceTranslation].filter(Boolean).join('; ');
     return {
-      ...gradeAnswerFuzzy({ userAnswer, meaning }),
+      ...gradeAnswerFuzzy({ userAnswer, meaning: combinedMeaning || meaning }),
       sentenceTranslation: '',
     };
   } finally {

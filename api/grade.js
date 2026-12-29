@@ -8,7 +8,7 @@ function parseBody(req) {
   return {};
 }
 
-function buildGradePrompt({ word, pinyin, meanings, sentence, userAnswer, mode }) {
+function buildGradePrompt({ word, pinyin, meanings, sentence, contextPrevLine, userAnswer, mode, quizMode }) {
   if (mode === 'translate') {
     return [
       'You are a concise Mandarin Chinese tutor helping a student watching a drama.',
@@ -20,6 +20,31 @@ function buildGradePrompt({ word, pinyin, meanings, sentence, userAnswer, mode }
       '{"sentenceTranslation": "<natural English translation of the subtitle sentence>"}',
       'Keep the translation natural, accurate to how the target word is used in this sentence, and concise.',
     ].join('\n');
+  }
+
+  if (quizMode === 'listening') {
+    return [
+      'You are a fair, encouraging Mandarin Chinese tutor grading a LISTENING COMPREHENSION check from a TV drama.',
+      'The learner heard this short scene WITHOUT subtitles and guessed what was happening or what the speaker meant.',
+      contextPrevLine ? `Previous line in the scene: ${contextPrevLine}` : '',
+      `Target spoken line: ${sentence || word}`,
+      `Key phrase inside the line: ${word}${pinyin ? ` (${pinyin})` : ''}${meanings ? ` — ${meanings}` : ''}`,
+      `Learner's English guess: "${userAnswer}"`,
+      '',
+      'Grade whether the learner caught the gist or context of what was said.',
+      '- Accept paraphrases of the scene meaning, the emotional intent, OR the meaning of the key phrase as true.',
+      '- Use "close" if they caught part of the context, tone, or roughly what was going on.',
+      '- Use false if their guess missed the meaning of the scene.',
+      '',
+      'Return ONLY a JSON object with this exact shape:',
+      '{',
+      '  "correct": true | false | "close",',
+      '  "feedback": "<one short, grounded sentence noting what they caught or missed>",',
+      '  "sentenceTranslation": "<natural English translation of the target spoken line>"',
+      '}',
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   return [
@@ -67,8 +92,10 @@ export default async function handler(req, res) {
   const pinyin = String(body.pinyin || '').trim();
   const meanings = String(body.meanings || body.meaning || '').trim();
   const sentence = String(body.sentence || '').trim();
+  const contextPrevLine = String(body.contextPrevLine || '').trim();
   const userAnswer = String(body.userAnswer || '').trim();
   const mode = body.mode === 'translate' ? 'translate' : 'grade';
+  const quizMode = body.quizMode === 'listening' ? 'listening' : 'reading';
 
   if (!word) {
     return res.status(400).json({ error: 'Missing required field: word.' });
@@ -84,8 +111,10 @@ export default async function handler(req, res) {
       pinyin,
       meanings,
       sentence,
+      contextPrevLine,
       userAnswer,
       mode,
+      quizMode,
     });
 
     const { rawText } = await callGeminiGenerate({

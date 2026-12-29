@@ -56,6 +56,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let manualSkipDismissed = false;
   let ytController = null;
   let quizMode = true;
+  let studyMode = 'reading'; // 'reading' | 'listening'
+  let savedReadingEnCC = true;
+  let savedReadingSoftZh = true;
+  let savedReadingBurnedZh = false;
   let englishCCEnabled = true;
   let chineseSubsEnabled = true;
   let subtitlePosition = 'center'; // 'top' | 'center' | 'low'
@@ -132,6 +136,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
                 <button type="button" id="cc-popover-close" class="icon-btn cc-popover-close-btn" aria-label="Close caption menu">
                   ${icon('x', 15)}
                 </button>
+              </div>
+
+              <div class="cc-mode-row">
+                <span class="cc-pos-label">Watch mode</span>
+                <div class="cc-pos-group" role="group" aria-label="Study watch mode">
+                  <button type="button" class="cc-pos-btn is-active" data-watch-mode-btn="reading" aria-pressed="true">Reading</button>
+                  <button type="button" class="cc-pos-btn" data-watch-mode-btn="listening" aria-pressed="false">Listening</button>
+                </div>
               </div>
 
               <button type="button" id="toggle-en-cc" class="cc-option-row" role="menuitemcheckbox" aria-checked="true">
@@ -453,12 +465,18 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const isBurnedIn = transcriptSource === 'gemini-ocr';
 
     // Top bar concise live indicator
-    let shortLabel = 'CC: OFF';
+    let shortLabel = studyMode === 'listening' ? 'Listen · CC off' : 'CC: OFF';
     if (englishCCEnabled && zhActive) shortLabel = 'CC: EN+ZH';
     else if (englishCCEnabled) shortLabel = 'CC: EN';
     else if (zhActive) shortLabel = 'CC: ZH';
     ccBtnLabel.textContent = shortLabel;
-    ccMenuBtn.classList.toggle('is-on', englishCCEnabled || zhActive);
+    ccMenuBtn.classList.toggle('is-on', studyMode === 'listening' || englishCCEnabled || zhActive);
+
+    container.querySelectorAll('[data-watch-mode-btn]').forEach((btn) => {
+      const active = btn.dataset.watchModeBtn === studyMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
 
     // Popover English CC row
     toggleEnCCBtn.setAttribute('aria-checked', String(englishCCEnabled));
@@ -505,7 +523,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   }
 
   function updateSubtitleDisplay(timeSec) {
-    if (!chineseSubsEnabled || transcriptLines.length === 0 || activeModal) {
+    const allowDuringReplay = Boolean(activeReplay?.forceCC);
+    if (!chineseSubsEnabled || transcriptLines.length === 0 || (activeModal && !allowDuringReplay)) {
       subtitleOverlayEl.hidden = true;
       return;
     }
@@ -737,17 +756,45 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   // --- Replay Line Support ---
 
-  function handleReplayLine({ start, end, onDone }) {
+  function restoreReplayCC() {
+    if (!activeReplay?.restoreCC) return;
+    const prev = activeReplay.restoreCC;
+    activeReplay.restoreCC = null;
+    englishCCEnabled = prev.englishCCEnabled;
+    chineseSubsEnabled = prev.chineseSubsEnabled;
+    ytController?.setCaptionsEnabled(englishCCEnabled, 'en');
+    updateCaptionsUI();
+  }
+
+  function handleReplayLine({ start, end, onDone, forceCC = false }) {
     const safeStart = Math.max(0, Number(start) || 0);
     const safeEnd = Math.max(safeStart + 1.2, (Number(end) || safeStart + 2.5) + 0.25);
+
+    let restoreCC = null;
+    if (forceCC) {
+      restoreCC = {
+        englishCCEnabled,
+        chineseSubsEnabled,
+      };
+      englishCCEnabled = true;
+      chineseSubsEnabled = transcriptLines.length > 0;
+      ytController?.setCaptionsEnabled(true, 'en');
+      updateCaptionsUI();
+    }
 
     activeReplay = {
       start: safeStart,
       end: safeEnd,
       onDone,
+      forceCC: Boolean(forceCC),
+      restoreCC,
       seekIssuedAt: Date.now(),
       seenBeforeEnd: false,
     };
+
+    if (forceCC) {
+      updateSubtitleDisplay(safeStart);
+    }
 
     lastPolledTime = safeStart;
     pendingSeek = { target: safeStart, expiresAt: Date.now() + 1200 };
@@ -756,6 +803,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     // Return cancel function in case user clicks "Back to card" early
     return () => {
+      restoreReplayCC();
       activeReplay = null;
       ytController?.pause();
     };
@@ -834,7 +882,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         contextPrevLine
           ? { ...clip, contextPrevLine, contextPrevLineStart }
           : clip,
-      onReplayLine: handleReplayLine,
+      studyMode,
+      onReplayLine: (opts) => handleReplayLine({ ...opts, forceCC: false }),
+      onReplayWithCC: (opts) => handleReplayLine({ ...opts, forceCC: true }),
       onGraded(updatedClip) {
         const idx = clips.findIndex((c) => c.id === updatedClip.id);
         if (idx >= 0) {
@@ -848,6 +898,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         await refreshClips();
       },
       onContinue(shouldResume) {
+        restoreReplayCC();
         activeModal = null;
         activeReplay = null;
         updateSubtitleDisplay(currentTimeDisplay);
@@ -914,12 +965,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     // Handle active Replay Line auto-pause (wait until YouTube actually seeks back before checking end!)
     if (activeReplay) {
+      if (activeReplay.forceCC) {
+        updateSubtitleDisplay(rawTime);
+      }
       if (rawTime < activeReplay.end - 0.5) {
         activeReplay.seenBeforeEnd = true;
       }
       const graceExpired = nowMs - activeReplay.seekIssuedAt >= 1200;
       if ((activeReplay.seenBeforeEnd || graceExpired) && rawTime >= activeReplay.end && !pendingSeek) {
         const done = activeReplay.onDone;
+        restoreReplayCC();
         activeReplay = null;
         ytController.pause();
         done?.();
@@ -1000,18 +1055,45 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     englishCCEnabled = !englishCCEnabled;
     ytController?.setCaptionsEnabled(englishCCEnabled, 'en');
     updateCaptionsUI();
-    await setSetting('ytEnglishCCEnabled', englishCCEnabled);
+    if (studyMode === 'reading') {
+      savedReadingEnCC = englishCCEnabled;
+      await setSetting('ytEnglishCCEnabled', englishCCEnabled);
+    }
   });
 
   toggleZhSubsBtn.addEventListener('click', async () => {
     if (transcriptLines.length === 0) return;
     chineseSubsEnabled = !chineseSubsEnabled;
     updateCaptionsUI();
-    const settingKey =
-      transcriptSource === 'gemini-ocr'
-        ? 'zhOverlayBurnedIn'
-        : 'zhOverlaySoft';
-    await setSetting(settingKey, chineseSubsEnabled);
+    if (studyMode === 'reading') {
+      if (transcriptSource === 'gemini-ocr') {
+        savedReadingBurnedZh = chineseSubsEnabled;
+        await setSetting('zhOverlayBurnedIn', chineseSubsEnabled);
+      } else {
+        savedReadingSoftZh = chineseSubsEnabled;
+        await setSetting('zhOverlaySoft', chineseSubsEnabled);
+      }
+    }
+  });
+
+  container.querySelectorAll('[data-watch-mode-btn]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const nextMode = btn.dataset.watchModeBtn === 'listening' ? 'listening' : 'reading';
+      if (nextMode === studyMode) return;
+      studyMode = nextMode;
+      const isBurnedIn = transcriptSource === 'gemini-ocr';
+      if (studyMode === 'listening') {
+        englishCCEnabled = false;
+        chineseSubsEnabled = false;
+      } else {
+        englishCCEnabled = savedReadingEnCC;
+        chineseSubsEnabled = isBurnedIn ? savedReadingBurnedZh : savedReadingSoftZh;
+      }
+      ytController?.setCaptionsEnabled(englishCCEnabled, 'en');
+      updateCaptionsUI();
+      await setSetting('studyMode', studyMode);
+    });
   });
 
   const handleDocumentClick = (e) => {
@@ -1299,6 +1381,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const [
       savedVideo,
       savedQuizMode,
+      savedStudyMode,
       savedEnCC,
       savedSoftZh,
       savedBurnedZh,
@@ -1310,6 +1393,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     ] = await Promise.all([
       getVideo(videoId),
       getSetting('quizModeEnabled', true),
+      getSetting('studyMode', 'reading'),
       getSetting('ytEnglishCCEnabled', true),
       getSetting('zhOverlaySoft', true),
       getSetting('zhOverlayBurnedIn', false),
@@ -1330,7 +1414,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     titleEl.textContent = video.title;
 
     quizMode = savedQuizMode !== false;
-    englishCCEnabled = savedEnCC !== false;
+    studyMode = savedStudyMode === 'listening' ? 'listening' : 'reading';
+    savedReadingEnCC = savedEnCC !== false;
+    savedReadingSoftZh = savedSoftZh !== false;
+    savedReadingBurnedZh = savedBurnedZh === true;
+    englishCCEnabled = studyMode === 'listening' ? false : savedReadingEnCC;
     subtitlePosition =
       savedSubPos === 'top' || savedSubPos === 'low' || savedSubPos === 'center'
         ? savedSubPos
@@ -1349,9 +1437,15 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     introWindows = detectIntroWindows(transcriptLines);
 
     // Separate preferences for soft-sub vs burned-in episodes so you never accidentally
-    // get duplicate Chinese subtitles on a burned-in cdrama
+    // get duplicate Chinese subtitles on a burned-in cdrama.
+    // Listening mode starts with subtitles off on first pass.
     const isBurnedIn = transcriptSource === 'gemini-ocr';
-    chineseSubsEnabled = isBurnedIn ? savedBurnedZh === true : savedSoftZh !== false;
+    chineseSubsEnabled =
+      studyMode === 'listening'
+        ? false
+        : isBurnedIn
+          ? savedReadingBurnedZh
+          : savedReadingSoftZh;
 
     const previewResumeTime =
       initialTime != null && Number.isFinite(initialTime) && initialTime >= 0

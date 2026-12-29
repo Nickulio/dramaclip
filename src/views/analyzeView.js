@@ -55,6 +55,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let lexicon = null;
   let targetCount = 15;
   let minSpacingSeconds = 90;
+  let studyMode = 'reading'; // 'reading' | 'listening'
   let ipadMode = false;
   let previewStops = [];
   let episodeStats = null;
@@ -273,6 +274,25 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             </div>
           </div>
 
+          <div id="study-mode-strip" class="study-mode-strip" role="region" aria-label="Choose how to study this episode">
+            <div class="study-mode-strip-left">
+              <span class="coverage-label">Analyze mode</span>
+              <p id="study-mode-desc" class="muted-small">
+                Subtitles on &mdash; low-stress reading, ruby pinyin, and phrase stops.
+              </p>
+            </div>
+            <div class="cc-pos-group study-mode-group" role="group" aria-label="Study mode">
+              <button type="button" class="cc-pos-btn is-active" data-study-mode-btn="reading" aria-pressed="true">
+                ${icon('book-open', 14)}
+                <span>Reading</span>
+              </button>
+              <button type="button" class="cc-pos-btn" data-study-mode-btn="listening" aria-pressed="false">
+                ${icon('headphones', 14)}
+                <span>Listening</span>
+              </button>
+            </div>
+          </div>
+
           <div id="coverage-timeline" class="coverage-timeline" aria-label="Episode phrase timeline" hidden>
             <div class="coverage-head">
               <span class="coverage-label">Episode Coverage</span>
@@ -342,6 +362,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   const repickBtn = container.querySelector('#repick-btn');
   const ipadToggleBtn = container.querySelector('#preview-ipad-toggle');
   const ipadToggleLabel = container.querySelector('#preview-ipad-label');
+  const studyModeBtns = [...container.querySelectorAll('[data-study-mode-btn]')];
+  const studyModeDescEl = container.querySelector('#study-mode-desc');
   const previewOcrBtn = container.querySelector('#preview-ocr-btn');
   const replaceSubsBtn = container.querySelector('#replace-subs-btn');
   const previewListEl = container.querySelector('#preview-list');
@@ -768,8 +790,13 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       ipadToggleLabel.textContent = ipadMode ? 'iPad Mode: ON' : 'iPad Mode: OFF';
     }
 
+    syncStudyModeUI();
+
+    const startVerb = studyMode === 'listening' ? 'Start Listening' : 'Start Watching';
     footerStartLabel.textContent =
-      count > 0 ? `Start Watching (${count} ${count === 1 ? 'stop' : 'stops'})` : 'Start Watching';
+      count > 0 ? `${startVerb} (${count} ${count === 1 ? 'stop' : 'stops'})` : startVerb;
+    const headerStartSpan = headerStartBtn.querySelector('span');
+    if (headerStartSpan) headerStartSpan.textContent = startVerb;
 
     if (count === 0) {
       if (coverageTimeline) coverageTimeline.hidden = true;
@@ -1192,6 +1219,30 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     await runAnalysisOnTranscript(transcript);
   });
 
+  function syncStudyModeUI() {
+    studyModeBtns.forEach((btn) => {
+      const active = btn.dataset.studyModeBtn === studyMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    if (studyModeDescEl) {
+      studyModeDescEl.textContent =
+        studyMode === 'listening'
+          ? 'Subtitles hidden on first pass — ear-first context check, then replay the scene with CC.'
+          : 'Subtitles on — low-stress reading, ruby pinyin, and phrase stops.';
+    }
+  }
+
+  studyModeBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const next = btn.dataset.studyModeBtn === 'listening' ? 'listening' : 'reading';
+      if (next === studyMode) return;
+      studyMode = next;
+      await setSetting('studyMode', studyMode);
+      renderPreviewList();
+    });
+  });
+
   ipadToggleBtn?.addEventListener('click', async () => {
     ipadMode = !ipadMode;
     await setSetting('ipadMode', ipadMode);
@@ -1274,10 +1325,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   // --- Boot flow ---
 
   async function init() {
-    const [savedVideo, savedCount, savedSpacing, savedIpadMode, cachedTr] = await Promise.all([
+    const [savedVideo, savedCount, savedSpacing, savedStudyMode, savedIpadMode, cachedTr] = await Promise.all([
       getVideo(videoId),
       getSetting('autoStopCount', 15),
       getSetting('minSpacingSeconds', 90),
+      getSetting('studyMode', 'reading'),
       getSetting('ipadMode', false),
       getTranscript(videoId),
     ]);
@@ -1286,7 +1338,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     syncThemeButton();
     targetCount = Number(savedCount) || 15;
     minSpacingSeconds = Number(savedSpacing) || 90;
+    studyMode = savedStudyMode === 'listening' ? 'listening' : 'reading';
     ipadMode = savedIpadMode === true;
+    syncStudyModeUI();
     if ([8, 12, 15, 20, 25, 30].includes(targetCount)) {
       stopCountSelect.value = String(targetCount);
     }
