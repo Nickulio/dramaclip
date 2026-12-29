@@ -68,10 +68,11 @@ function buildContextLinesHtml(clip, showPinyin) {
           : escapeHtml(clip.contextPrevLine)
       }</div>`
     : '';
+  const highlightTerm = clip.isListeningCheckpoint ? '' : clip.hanzi;
   const mainHtml = `<div class="context-target-line${showPinyin ? ' has-pinyin' : ''}">${
     showPinyin
-      ? renderLineWithPinyin(clip.sentence, clip.hanzi)
-      : highlightWord(clip.sentence, clip.hanzi)
+      ? renderLineWithPinyin(clip.sentence, highlightTerm)
+      : highlightWord(clip.sentence, highlightTerm)
   }</div>`;
   return prevHtml + mainHtml;
 }
@@ -98,6 +99,7 @@ export function openPauseQuizModal({
   progressLabel = '',
 }) {
   const isListeningMode = studyMode === 'listening';
+  const isCheckpoint = Boolean(clip.isListeningCheckpoint);
   const overlay = document.createElement('div');
   overlay.className = 'modal-backdrop pause-quiz-backdrop';
   overlay.setAttribute('role', 'dialog');
@@ -340,7 +342,9 @@ export function openPauseQuizModal({
 
     if (translation && translation !== clip.sentenceTranslation) {
       clip.sentenceTranslation = translation;
-      saveClipTranslation(clip.id, translation).catch(() => {});
+      if (!isCheckpoint && clip.id) {
+        saveClipTranslation(clip.id, translation).catch(() => {});
+      }
     }
 
     const mappedGrade =
@@ -350,11 +354,13 @@ export function openPauseQuizModal({
           ? 'okay'
           : 'missed';
 
-    const [updated, deckUpdated, existingFeedback] = await Promise.all([
-      clip.id ? recordClipQuizResult(clip.id, mappedGrade) : Promise.resolve(null),
-      recordDeckReview(clip, verdict),
-      getPhraseFeedback(clip.hanzi).catch(() => null),
-    ]);
+    const [updated, deckUpdated, existingFeedback] = isCheckpoint
+      ? [null, null, null]
+      : await Promise.all([
+          clip.id ? recordClipQuizResult(clip.id, mappedGrade) : Promise.resolve(null),
+          recordDeckReview(clip, verdict),
+          getPhraseFeedback(clip.hanzi).catch(() => null),
+        ]);
     feedbackRating = existingFeedback?.rating || null;
     feedbackNote = feedbackRating ? 'Noted' : '';
     if (deckUpdated) {
@@ -431,7 +437,7 @@ export function openPauseQuizModal({
           </div>
           <div class="quiz-header-right">
             ${
-              !hideTextNow
+              !hideTextNow && !isCheckpoint
                 ? `<button type="button" id="quiz-known-btn" class="btn btn-ghost btn-sm" title="Mark as known, skip this word in future episodes">
                     ${icon('check', 15)}
                     <span>I know this</span>
@@ -475,10 +481,16 @@ export function openPauseQuizModal({
             `
             : `
               <div class="pause-word-stage">
-                <div id="pause-pinyin-slot" class="pause-pinyin" aria-live="polite" ${pinyinVisible ? '' : 'hidden'}>
-                  ${escapeHtml(clip.pinyin || '')}
-                </div>
-                <div class="pause-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</div>
+                ${
+                  !isCheckpoint
+                    ? `
+                      <div id="pause-pinyin-slot" class="pause-pinyin" aria-live="polite" ${pinyinVisible ? '' : 'hidden'}>
+                        ${escapeHtml(clip.pinyin || '')}
+                      </div>
+                      <div class="pause-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</div>
+                    `
+                    : ''
+                }
                 ${
                   clip.sentence
                     ? `<div id="pause-line-slot" class="teach-sentence pause-context-line${pinyinVisible ? ' has-pinyin' : ''}" lang="zh-CN" ${lineVisible ? '' : 'hidden'}>
@@ -836,10 +848,14 @@ export function openPauseQuizModal({
             ${metaTags.join('')}
           </div>
           <div class="quiz-header-right">
-            <button type="button" id="teach-known-btn" class="btn btn-ghost btn-sm" title="Mark as known, skip this word in future episodes">
-              ${icon('check', 15)}
-              <span>I know this</span>
-            </button>
+            ${
+              !isCheckpoint
+                ? `<button type="button" id="teach-known-btn" class="btn btn-ghost btn-sm" title="Mark as known, skip this word in future episodes">
+                    ${icon('check', 15)}
+                    <span>I know this</span>
+                  </button>`
+                : ''
+            }
           </div>
         </div>
 
@@ -864,17 +880,23 @@ export function openPauseQuizModal({
           }
         </div>
 
-        <div class="teach-entry">
-          <div class="hanzi-stack hanzi-stack-center">
-            ${
-              clip.pinyin
-                ? `<span class="teach-pinyin">${escapeHtml(clip.pinyin)}</span>`
-                : ''
-            }
-            <span class="teach-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</span>
-          </div>
-          <div class="teach-meaning">${escapeHtml(clip.meaning || '')}</div>
-        </div>
+        ${
+          !isCheckpoint
+            ? `
+              <div class="teach-entry">
+                <div class="hanzi-stack hanzi-stack-center">
+                  ${
+                    clip.pinyin
+                      ? `<span class="teach-pinyin">${escapeHtml(clip.pinyin)}</span>`
+                      : ''
+                  }
+                  <span class="teach-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</span>
+                </div>
+                <div class="teach-meaning">${escapeHtml(clip.meaning || '')}</div>
+              </div>
+            `
+            : ''
+        }
 
         ${
           clip.sentence
@@ -960,34 +982,40 @@ export function openPauseQuizModal({
             ${icon('arrow-right', 17)}
           </button>
 
-          <div class="teach-feedback-row">
-            <span class="teach-feedback-prompt">
-              <span>Helpful phrase?</span>
-              <span id="teach-feedback-status" class="teach-feedback-status" aria-live="polite" ${feedbackNote ? '' : 'hidden'}>${escapeHtml(feedbackNote)}</span>
-            </span>
-            <div class="teach-feedback-btns" role="group" aria-label="Rate phrase usefulness">
-              <button
-                type="button"
-                class="feedback-icon-btn ${feedbackRating === 'useful' ? 'is-selected' : ''}"
-                data-feedback="useful"
-                aria-label="Useful phrase"
-                aria-pressed="${feedbackRating === 'useful' ? 'true' : 'false'}"
-                title="Useful phrase"
-              >
-                ${icon('thumbs-up', 14)}
-              </button>
-              <button
-                type="button"
-                class="feedback-icon-btn ${feedbackRating === 'not_useful' ? 'is-selected is-down' : ''}"
-                data-feedback="not_useful"
-                aria-label="Not useful"
-                aria-pressed="${feedbackRating === 'not_useful' ? 'true' : 'false'}"
-                title="Not useful"
-              >
-                ${icon('thumbs-down', 14)}
-              </button>
-            </div>
-          </div>
+          ${
+            !isCheckpoint
+              ? `
+                <div class="teach-feedback-row">
+                  <span class="teach-feedback-prompt">
+                    <span>Helpful phrase?</span>
+                    <span id="teach-feedback-status" class="teach-feedback-status" aria-live="polite" ${feedbackNote ? '' : 'hidden'}>${escapeHtml(feedbackNote)}</span>
+                  </span>
+                  <div class="teach-feedback-btns" role="group" aria-label="Rate phrase usefulness">
+                    <button
+                      type="button"
+                      class="feedback-icon-btn ${feedbackRating === 'useful' ? 'is-selected' : ''}"
+                      data-feedback="useful"
+                      aria-label="Useful phrase"
+                      aria-pressed="${feedbackRating === 'useful' ? 'true' : 'false'}"
+                      title="Useful phrase"
+                    >
+                      ${icon('thumbs-up', 14)}
+                    </button>
+                    <button
+                      type="button"
+                      class="feedback-icon-btn ${feedbackRating === 'not_useful' ? 'is-selected is-down' : ''}"
+                      data-feedback="not_useful"
+                      aria-label="Not useful"
+                      aria-pressed="${feedbackRating === 'not_useful' ? 'true' : 'false'}"
+                      title="Not useful"
+                    >
+                      ${icon('thumbs-down', 14)}
+                    </button>
+                  </div>
+                </div>
+              `
+              : ''
+          }
         </div>
       </div>
     `;

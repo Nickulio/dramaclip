@@ -154,6 +154,19 @@ export function renderSettingsView(container, { onNavigate }) {
 
             <div class="settings-row">
               <div>
+                <span class="settings-label">Listening quiz every</span>
+                <p class="muted-small">How often Listening mode pauses for a quick scene comprehension check (separate from your saved Reading stops).</p>
+              </div>
+              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Listening quiz frequency">
+                <button type="button" class="cc-pos-btn" data-setting-listen-gap="30" aria-pressed="false">30s</button>
+                <button type="button" class="cc-pos-btn is-active" data-setting-listen-gap="45" aria-pressed="true">45s</button>
+                <button type="button" class="cc-pos-btn" data-setting-listen-gap="60" aria-pressed="false">60s</button>
+                <button type="button" class="cc-pos-btn" data-setting-listen-gap="90" aria-pressed="false">90s</button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div>
                 <span class="settings-label">iPad &amp; Apple Pencil Mode</span>
                 <p class="muted-small">Adds character writing practice right inside episode analysis and lets you mix writing with recognize &amp; translate pauses.</p>
               </div>
@@ -257,12 +270,14 @@ export function renderSettingsView(container, { onNavigate }) {
   const spacingValueEl = container.querySelector('#setting-spacing-value');
   const spacingFillEl = container.querySelector('#setting-spacing-fill');
   const studyModeBtns = [...container.querySelectorAll('[data-setting-study-mode]')];
+  const listenGapBtns = [...container.querySelectorAll('[data-setting-listen-gap]')];
   const studyModeDescEl = container.querySelector('#setting-study-mode-desc');
   const ipadModeBtn = container.querySelector('#setting-ipad-mode');
   const ipadModeLabel = container.querySelector('#setting-ipad-mode-label');
   const subPosBtns = [...container.querySelectorAll('[data-setting-sub-pos]')];
   const savedNoteEl = container.querySelector('#settings-saved-note');
   let studyMode = 'reading';
+  let listeningGapSeconds = 45;
   let ipadMode = false;
   let subtitlePosition = 'center';
   const exportBtn = container.querySelector('#export-data-btn');
@@ -486,6 +501,16 @@ export function renderSettingsView(container, { onNavigate }) {
     }
   }
 
+  function syncListenGapUI(sec) {
+    const val = [30, 45, 60, 90].includes(Number(sec)) ? Number(sec) : 45;
+    listeningGapSeconds = val;
+    listenGapBtns.forEach((btn) => {
+      const active = Number(btn.dataset.settingListenGap) === val;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
   function syncIpadUI(on) {
     ipadMode = Boolean(on);
     ipadModeBtn.classList.toggle('is-on', ipadMode);
@@ -503,12 +528,13 @@ export function renderSettingsView(container, { onNavigate }) {
   }
 
   async function refresh() {
-    const [stats, countSetting, spacingSetting, savedStudyMode, savedIpadMode, savedSubPos, known, feedback] =
+    const [stats, countSetting, spacingSetting, savedStudyMode, savedListenGap, savedIpadMode, savedSubPos, known, feedback] =
       await Promise.all([
         getStudyStats(),
         getSetting('autoStopCount', 15),
         getSetting('minSpacingSeconds', 90),
         getSetting('studyMode', 'reading'),
+        getSetting('listeningGapSeconds', 45),
         getSetting('ipadMode', false),
         getSetting('subtitlePosition', 'center'),
         listKnownWords(),
@@ -524,6 +550,7 @@ export function renderSettingsView(container, { onNavigate }) {
     syncStopSliderUI(countSetting || 15);
     syncGapSliderUI(gapSecondsToIndex(spacingSetting || 90));
     syncStudyModeUI(savedStudyMode);
+    syncListenGapUI(savedListenGap);
     syncIpadUI(savedIpadMode);
     syncSubPosUI(savedSubPos);
 
@@ -562,6 +589,15 @@ export function renderSettingsView(container, { onNavigate }) {
       syncStudyModeUI(next);
       await setSetting('studyMode', studyMode);
       flashSaved(studyMode === 'listening' ? 'Listening Mode default' : 'Reading Mode default');
+    });
+  });
+
+  listenGapBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const next = Number(btn.dataset.settingListenGap) || 45;
+      syncListenGapUI(next);
+      await setSetting('listeningGapSeconds', next);
+      flashSaved(`Listening quiz every ${next}s`);
     });
   });
 
