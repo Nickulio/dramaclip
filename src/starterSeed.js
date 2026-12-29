@@ -12,7 +12,7 @@ import {
 import { STARTER_SERIES } from './starter.js';
 
 const SEEDED_LIBRARY_KEY = 'starterSeeded_1970s_v1';
-const APPLIED_DATA_KEY = 'starterAnalyzedIds_1970s_v2';
+const APPLIED_DATA_KEY = 'starterAnalyzedIds_1970s_v3';
 
 let preAnalyzedCache = null;
 let preAnalyzedInFlight = null;

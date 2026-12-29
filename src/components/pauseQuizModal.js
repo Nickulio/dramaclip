@@ -53,6 +53,7 @@ export function openPauseQuizModal({
 
   let stage = 'quiz'; // 'quiz' | 'teach'
   let pinyinVisible = false;
+  let lineVisible = false;
   let lastUserAnswer = '';
   let lastResult = null; // { verdict, feedback, translation, source, nextDueLabel, rating }
   let isReplaying = false;
@@ -298,12 +299,27 @@ export function openPauseQuizModal({
             ${escapeHtml(clip.pinyin || '')}
           </div>
           <div class="pause-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</div>
+          ${
+            clip.sentence
+              ? `<div id="pause-line-slot" class="teach-sentence pause-context-line" lang="zh-CN" ${lineVisible ? '' : 'hidden'}>
+                  ${highlightWord(clip.sentence, clip.hanzi)}
+                </div>`
+              : ''
+          }
           <div class="pause-assist-row">
             ${
               clip.pinyin
                 ? `<button type="button" id="btn-show-pinyin" class="btn btn-ghost btn-sm">
                     ${icon('eye', 15)}
                     <span>${pinyinVisible ? 'Hide pinyin' : 'Show pinyin'}</span>
+                  </button>`
+                : ''
+            }
+            ${
+              clip.sentence
+                ? `<button type="button" id="btn-show-line" class="btn btn-ghost btn-sm">
+                    ${icon('file-text', 15)}
+                    <span>${lineVisible ? 'Hide line' : 'Show line'}</span>
                   </button>`
                 : ''
             }
@@ -374,6 +390,8 @@ export function openPauseQuizModal({
     const answerInput = overlay.querySelector('#pause-answer-input');
     const showPinyinBtn = overlay.querySelector('#btn-show-pinyin');
     const pinyinSlot = overlay.querySelector('#pause-pinyin-slot');
+    const showLineBtn = overlay.querySelector('#btn-show-line');
+    const lineSlot = overlay.querySelector('#pause-line-slot');
     const replayBtn = overlay.querySelector('#btn-replay-line');
     const micBtn = overlay.querySelector('#btn-voice-mic');
     const voiceStatusEl = overlay.querySelector('#voice-status');
@@ -472,6 +490,14 @@ export function openPauseQuizModal({
       showPinyinBtn.querySelector('span').textContent = pinyinVisible
         ? 'Hide pinyin'
         : 'Show pinyin';
+    });
+
+    showLineBtn?.addEventListener('click', () => {
+      lineVisible = !lineVisible;
+      if (lineSlot) lineSlot.hidden = !lineVisible;
+      showLineBtn.querySelector('span').textContent = lineVisible
+        ? 'Hide line'
+        : 'Show line';
     });
 
     replayBtn?.addEventListener('click', () => {

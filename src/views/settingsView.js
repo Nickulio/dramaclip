@@ -14,6 +14,7 @@ import { icon } from '../icons.js';
 import { escapeHtml } from '../utils.js';
 
 const GAP_OPTIONS = [
+  { seconds: 45, label: '45 sec' },
   { seconds: 60, label: '60 sec' },
   { seconds: 90, label: '90 sec' },
   { seconds: 120, label: '2 min' },
@@ -71,8 +72,8 @@ export function renderSettingsView(container, { onNavigate }) {
             <h2 class="section-title">Episode Pacing</h2>
             <span id="settings-saved-note" class="muted-count" role="status" aria-live="polite" hidden>Saved</span>
           </div>
-          <p class="muted-small editorial-intro">
-            Slide to tune how often Dramaclip pauses. Changes save automatically on this device.
+          <p id="pacing-summary-line" class="muted-small editorial-intro">
+            About 1 quiz every ~3 min on a 45-min episode. Changes save automatically on this device.
           </p>
 
           <div class="settings-rows">
@@ -80,9 +81,9 @@ export function renderSettingsView(container, { onNavigate }) {
               <div class="settings-slider-top">
                 <div>
                   <label class="settings-label" for="setting-stop-count">Phrases per episode</label>
-                  <p class="muted-small">How many pause cards Dramaclip picks when analyzing a new episode.</p>
+                  <p class="muted-small">How many pause cards Dramaclip picks across each episode (15 recommended for full cdramas).</p>
                 </div>
-                <span id="setting-stop-count-value" class="slider-live-value">10 words</span>
+                <span id="setting-stop-count-value" class="slider-live-value">15 phrases</span>
               </div>
               <div class="editorial-range-wrap">
                 <div class="editorial-range-track">
@@ -93,15 +94,15 @@ export function renderSettingsView(container, { onNavigate }) {
                   class="editorial-range"
                   type="range"
                   min="5"
-                  max="20"
+                  max="30"
                   step="1"
-                  value="10"
+                  value="15"
                 />
                 <div class="editorial-range-ticks" aria-hidden="true">
                   <span>5</span>
-                  <span>10</span>
                   <span>15</span>
-                  <span>20</span>
+                  <span>22</span>
+                  <span>30</span>
                 </div>
               </div>
             </div>
@@ -230,6 +231,7 @@ export function renderSettingsView(container, { onNavigate }) {
   const statDueEl = container.querySelector('#set-stat-due');
   const statDeckEl = container.querySelector('#set-stat-deck');
   const statStreakEl = container.querySelector('#set-stat-streak');
+  const pacingSummaryEl = container.querySelector('#pacing-summary-line');
   const stopCountInput = container.querySelector('#setting-stop-count');
   const stopCountValueEl = container.querySelector('#setting-stop-count-value');
   const stopCountFillEl = container.querySelector('#setting-stop-count-fill');
@@ -257,12 +259,20 @@ export function renderSettingsView(container, { onNavigate }) {
   let knownStatusTimer = null;
   let feedbackStatusTimer = null;
 
+  function updatePacingSummary() {
+    if (!pacingSummaryEl) return;
+    const count = Math.max(5, Math.min(30, Number(stopCountInput.value) || 15));
+    const avgMin = Math.max(1, Math.round(45 / count * 10) / 10);
+    pacingSummaryEl.textContent = `About 1 quiz every ~${avgMin} min on a 45-min episode. Changes save automatically on this device.`;
+  }
+
   function syncStopSliderUI(val) {
-    const num = Math.max(5, Math.min(20, Number(val) || 10));
+    const num = Math.max(5, Math.min(30, Number(val) || 15));
     stopCountInput.value = String(num);
-    stopCountValueEl.textContent = `${num} words`;
-    const pct = ((num - 5) / 15) * 100;
+    stopCountValueEl.textContent = `${num} phrases`;
+    const pct = ((num - 5) / 25) * 100;
     stopCountFillEl.style.width = `${pct}%`;
+    updatePacingSummary();
   }
 
   function syncGapSliderUI(idx) {
@@ -271,6 +281,7 @@ export function renderSettingsView(container, { onNavigate }) {
     spacingValueEl.textContent = GAP_OPTIONS[safeIdx].label;
     const pct = (safeIdx / (GAP_OPTIONS.length - 1)) * 100;
     spacingFillEl.style.width = `${pct}%`;
+    updatePacingSummary();
   }
 
   function flashSaved(label = 'Saved') {
@@ -386,7 +397,7 @@ export function renderSettingsView(container, { onNavigate }) {
     const [stats, countSetting, spacingSetting, savedIpadMode, savedSubPos, known, feedback] =
       await Promise.all([
         getStudyStats(),
-        getSetting('autoStopCount', 10),
+        getSetting('autoStopCount', 15),
         getSetting('minSpacingSeconds', 90),
         getSetting('ipadMode', false),
         getSetting('subtitlePosition', 'center'),
@@ -400,7 +411,7 @@ export function renderSettingsView(container, { onNavigate }) {
     statDeckEl.textContent = String(stats.deckCount);
     statStreakEl.textContent = String(stats.streak);
 
-    syncStopSliderUI(countSetting || 10);
+    syncStopSliderUI(countSetting || 15);
     syncGapSliderUI(gapSecondsToIndex(spacingSetting || 90));
     syncIpadUI(savedIpadMode);
     syncSubPosUI(savedSubPos);
@@ -416,7 +427,7 @@ export function renderSettingsView(container, { onNavigate }) {
     syncStopSliderUI(stopCountInput.value);
   });
   stopCountInput.addEventListener('change', async () => {
-    const val = Number(stopCountInput.value) || 10;
+    const val = Number(stopCountInput.value) || 15;
     syncStopSliderUI(val);
     await setSetting('autoStopCount', val);
     flashSaved('Saved on this device');

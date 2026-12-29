@@ -53,7 +53,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let videoDurationSeconds = 0;
   let transcript = null;
   let lexicon = null;
-  let targetCount = 10;
+  let targetCount = 15;
   let minSpacingSeconds = 90;
   let ipadMode = false;
   let previewStops = [];
@@ -240,11 +240,12 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
               <div class="stop-count-control">
                 <label class="field-label" for="stop-count-select">Stops</label>
                 <select id="stop-count-select" class="select-input">
-                  <option value="5">5</option>
                   <option value="8">8</option>
-                  <option value="10" selected>10</option>
-                  <option value="15">15</option>
+                  <option value="12">12</option>
+                  <option value="15" selected>15</option>
                   <option value="20">20</option>
+                  <option value="25">25</option>
+                  <option value="30">30</option>
                 </select>
               </div>
               <button
@@ -1154,7 +1155,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
   stopCountSelect.addEventListener('change', async () => {
     closePracticeModal();
-    targetCount = Number(stopCountSelect.value) || 10;
+    targetCount = Number(stopCountSelect.value) || 15;
     await setSetting('autoStopCount', targetCount);
     if (transcript) {
       resetProgressUI();
@@ -1275,7 +1276,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   async function init() {
     const [savedVideo, savedCount, savedSpacing, savedIpadMode, cachedTr] = await Promise.all([
       getVideo(videoId),
-      getSetting('autoStopCount', 10),
+      getSetting('autoStopCount', 15),
       getSetting('minSpacingSeconds', 90),
       getSetting('ipadMode', false),
       getTranscript(videoId),
@@ -1283,10 +1284,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (destroyed) return;
 
     syncThemeButton();
-    targetCount = Number(savedCount) || 10;
+    targetCount = Number(savedCount) || 15;
     minSpacingSeconds = Number(savedSpacing) || 90;
     ipadMode = savedIpadMode === true;
-    if ([5, 8, 10, 15, 20].includes(targetCount)) {
+    if ([8, 12, 15, 20, 25, 30].includes(targetCount)) {
       stopCountSelect.value = String(targetCount);
     }
 
