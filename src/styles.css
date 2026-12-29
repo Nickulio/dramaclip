@@ -2410,7 +2410,9 @@ button {
 
 .pause-quiz-backdrop.is-replaying {
   background: transparent;
-  align-items: flex-end;
+  align-items: flex-start;
+  padding-top: max(18px, env(safe-area-inset-top, 18px));
+  padding-bottom: 0;
   pointer-events: none;
 }
 

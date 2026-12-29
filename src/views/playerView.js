@@ -966,6 +966,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       updateSubtitleDisplay(safeStart);
     }
 
+    // Hide player chrome during replay so YouTube bottom English CC and video are 100% unobstructed
+    clearFadeTimer();
+    setControlsVisible(false);
+
     if (hasRateOverride) {
       ytController?.setPlaybackRate?.(clampedOverride);
     }
@@ -988,6 +992,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         lastPolledTime = cur;
         timeReadoutEl.textContent = formatTime(cur);
       }
+      setControlsVisible(true);
     };
   }
 
