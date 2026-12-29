@@ -597,12 +597,12 @@ export function openPauseQuizModal({
     const verdict = lastResult?.verdict || 'unknown';
     const verdictTitle =
       verdict === 'correct'
-        ? 'Nice — you got it'
+        ? 'Got it'
         : verdict === 'close'
           ? 'Almost there'
           : verdict === 'incorrect'
-            ? "Good catch — let's lock this in"
-            : "No rush — here's the phrase";
+            ? 'Not quite'
+            : "Here's the meaning";
 
     const bannerClass =
       verdict === 'incorrect' || verdict === 'unknown'
