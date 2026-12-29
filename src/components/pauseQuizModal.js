@@ -125,19 +125,34 @@ export function openPauseQuizModal({
   }
   document.addEventListener('keydown', onKeyDown);
 
+  function getReplayWindow() {
+    const rawLineStart = clip.lineStart != null ? clip.lineStart : Math.max(0, clip.timestamp - 3);
+    const rawLineEnd = clip.lineEnd != null ? clip.lineEnd : clip.timestamp;
+    const lineEnd = rawLineEnd + 0.6;
+    // Go back far enough for real scene context: include previous setup line (capped at 14s total lead-in)
+    // or fall back to 5 full seconds before the target line starts.
+    let replayStart = Math.max(0, rawLineStart - 5);
+    if (
+      clip.contextPrevLineStart != null &&
+      Number.isFinite(clip.contextPrevLineStart) &&
+      rawLineStart - clip.contextPrevLineStart <= 14
+    ) {
+      replayStart = Math.max(0, clip.contextPrevLineStart - 1.2);
+    }
+    return { start: replayStart, end: lineEnd };
+  }
+
   function startReplay() {
     if (!onReplayLine || isReplaying) return;
     stopVoiceRecognition();
     isReplaying = true;
     overlay.classList.add('is-replaying');
-    renderReplayBanner();
-
-    const lineStart = clip.lineStart != null ? clip.lineStart : Math.max(0, clip.timestamp - 3);
-    const lineEnd = clip.lineEnd != null ? clip.lineEnd : clip.timestamp;
+    const win = getReplayWindow();
+    renderReplayBanner(win.start);
 
     cancelReplayFn = onReplayLine({
-      start: lineStart,
-      end: lineEnd,
+      start: win.start,
+      end: win.end,
       onDone: () => {
         isReplaying = false;
         cancelReplayFn = null;
@@ -157,12 +172,12 @@ export function openPauseQuizModal({
     render();
   }
 
-  function renderReplayBanner() {
+  function renderReplayBanner(startSec = getReplayWindow().start) {
     overlay.innerHTML = `
       <div class="replay-bar paper-sheet" aria-live="polite">
         <div class="replay-bar-left">
           ${icon('volume', 17)}
-          <span>Playing that line again from ${escapeHtml(formatTime(clip.lineStart ?? Math.max(0, clip.timestamp - 3)))}…</span>
+          <span>Replaying scene from ${escapeHtml(formatTime(startSec))}…</span>
         </div>
         <button type="button" id="replay-return-btn" class="btn btn-secondary btn-sm">
           <span>Back to card</span>
@@ -330,9 +345,9 @@ export function openPauseQuizModal({
             }
             ${
               hasLineTiming && onReplayLine
-                ? `<button type="button" id="btn-replay-line" class="btn btn-ghost btn-sm">
+                ? `<button type="button" id="btn-replay-line" class="btn btn-ghost btn-sm" title="Replay the setup line and target line for context">
                     ${icon('rotate-ccw', 15)}
-                    <span>Replay line</span>
+                    <span>Replay scene</span>
                   </button>`
                 : ''
             }
@@ -698,9 +713,9 @@ export function openPauseQuizModal({
           <div class="teach-secondary-actions">
             ${
               hasLineTiming && onReplayLine
-                ? `<button type="button" id="btn-teach-replay" class="btn btn-secondary">
+                ? `<button type="button" id="btn-teach-replay" class="btn btn-secondary" title="Replay the setup line and target line for context">
                     ${icon('rotate-ccw', 16)}
-                    <span>Replay line</span>
+                    <span>Replay scene</span>
                   </button>`
                 : ''
             }

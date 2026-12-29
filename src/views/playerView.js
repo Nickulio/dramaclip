@@ -802,6 +802,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     // Attach 1-line scene context right before the target line when available
     let contextPrevLine = '';
+    let contextPrevLineStart = null;
     if (transcriptLines.length > 0 && (clip.lineStart != null || clip.timestamp > 0)) {
       const targetStart = clip.lineStart != null ? clip.lineStart : clip.timestamp - 3;
       let matchIdx = -1;
@@ -824,11 +825,15 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       const prev = prevIdx >= 0 ? transcriptLines[prevIdx] : null;
       if (prev?.text && prev.text.trim() !== clip.sentence && targetStart - (prev.start || 0) <= 25) {
         contextPrevLine = prev.text.trim();
+        contextPrevLineStart = Number(prev.start) || 0;
       }
     }
 
     activeModal = openPauseQuizModal({
-      clip: contextPrevLine ? { ...clip, contextPrevLine } : clip,
+      clip:
+        contextPrevLine
+          ? { ...clip, contextPrevLine, contextPrevLineStart }
+          : clip,
       onReplayLine: handleReplayLine,
       onGraded(updatedClip) {
         const idx = clips.findIndex((c) => c.id === updatedClip.id);
