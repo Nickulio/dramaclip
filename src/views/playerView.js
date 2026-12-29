@@ -29,7 +29,7 @@ const BAR_LEAVE_MS = 500; // full screen: how long a bar stays after the pointer
 const EDGE_ZONE_PX = 110; // full screen: how close to an edge brings its bar in
 const STALL_MS = 3000;
 const START_WAIT_MS = 4000;
-const CENTER_STATE_MS = 3400;
+const YOUTUBE_ICON_MS = 4500;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
 const LISTENING_GAP_OPTIONS = [30, 45, 60, 90];
 const zhWordSegmenter =
@@ -334,7 +334,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         <!-- YouTube is far wider than this frame, so its title, share and logo land outside. The picture and captions stay. -->
         <div class="yt-frame">
           <div id="yt-player-mount" class="yt-player-mount"></div>
-          <div id="center-state" class="center-state" aria-hidden="true" hidden></div>
+          <svg id="center-state" class="center-state" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 4.5v15l12-7.5z" /></svg>
           <button type="button" id="video-poster" class="video-poster">
             <img id="video-poster-img" alt="" />
             <span class="btn btn-primary video-poster-cta">
@@ -776,7 +776,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let hasPlayed = false;
   let playWanted = false;
   let startTimer = null;
-  let centerTimer = null;
+  let lastStartAt = 0;
 
   function setCovered(covered) {
     videoCovered = covered;
@@ -786,22 +786,20 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function stepAside() {
     posterEl.hidden = true;
-    centerStateEl.hidden = true;
+    centerStateEl.toggleAttribute('hidden', true);
     setCovered(false);
   }
 
   function showPoster(label) {
     posterLabel.textContent = label;
     posterEl.hidden = false;
-    centerStateEl.hidden = true;
+    centerStateEl.toggleAttribute('hidden', true);
   }
 
-  // YouTube prints its own icon in the middle for about 3 seconds after each start, so ours takes that spot
-  function showCenterState(playing) {
-    window.clearTimeout(centerTimer);
-    centerStateEl.innerHTML = icon(playing ? 'pause' : 'play', 24);
-    centerStateEl.hidden = false;
-    if (playing) centerTimer = window.setTimeout(() => (centerStateEl.hidden = true), CENTER_STATE_MS);
+  // For a few seconds after each start YouTube shows its own small white icon in the middle, and keeps it
+  // up if you pause right then. Later pauses show nothing, so ours fills in without ever doubling it.
+  function showPausedIcon() {
+    centerStateEl.toggleAttribute('hidden', Date.now() - lastStartAt < YOUTUBE_ICON_MS);
   }
 
   function clearStartTimer() {
@@ -2292,9 +2290,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           if (state === YT_STATE.PLAYING) {
             lastAdvanceAt = Date.now();
             onVideoRunning();
-            showCenterState(true);
+            lastStartAt = Date.now();
+            centerStateEl.toggleAttribute('hidden', true);
           } else if (state === YT_STATE.PAUSED && hasPlayed) {
-            showCenterState(false);
+            showPausedIcon();
           } else if (state === YT_STATE.ENDED) {
             showPoster('Watch again');
           } else if (state === YT_STATE.UNSTARTED && hasPlayed) {
@@ -2398,7 +2397,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       unsubTheme();
       clearBarTimer();
       clearStartTimer();
-      window.clearTimeout(centerTimer);
       barObserver.disconnect();
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       setFullscreen(false);

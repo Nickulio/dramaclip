@@ -2015,21 +2015,18 @@ button {
   padding: 0 22px;
 }
 
-/* Solid, and a little larger than the icon it stands in front of */
+/* Just the white icon. Its thin dark edge keeps it readable on a bright picture. */
 .center-state {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 68px;
-  height: 68px;
-  margin: -34px 0 0 -34px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(237, 231, 218, 0.28);
-  border-radius: var(--radius);
-  background: #1A1917;
-  color: #EDE7DA;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  fill: #FFFFFF;
+  stroke: rgba(0, 0, 0, 0.45);
+  stroke-width: 0.75;
+  stroke-linejoin: round;
   pointer-events: none;
 }
 
