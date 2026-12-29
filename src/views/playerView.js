@@ -28,6 +28,8 @@ const BAR_IDLE_MS = 3000; // full screen: how long a bar stays after the last mo
 const BAR_LEAVE_MS = 500; // full screen: how long a bar stays after the pointer moves off it
 const EDGE_ZONE_PX = 110; // full screen: how close to an edge brings its bar in
 const STALL_MS = 3000;
+const START_WAIT_MS = 4000;
+const CENTER_STATE_MS = 3400;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
 const LISTENING_GAP_OPTIONS = [30, 45, 60, 90];
 const zhWordSegmenter =
@@ -299,7 +301,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let playbackRatePref = 1;
   let ccMenuOpen = false;
   let isFullscreen = false;
-  let videoCovered = false;
+  let videoCovered = true;
   let lastRawTime = -1;
   let lastAdvanceAt = 0;
   let isPlayingState = false;
@@ -329,7 +331,18 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     <div class="immersive-shell" id="immersive-shell" data-sub-pos="center">
       <!-- Full-viewport edge-to-edge YouTube stage (no native YouTube fullscreen) -->
       <div class="immersive-video-stage">
-        <div id="yt-player-mount" class="yt-player-mount"></div>
+        <!-- YouTube is far wider than this frame, so its title, share and logo land outside. The picture and captions stay. -->
+        <div class="yt-frame">
+          <div id="yt-player-mount" class="yt-player-mount"></div>
+          <div id="center-state" class="center-state" aria-hidden="true" hidden></div>
+          <button type="button" id="video-poster" class="video-poster">
+            <img id="video-poster-img" alt="" />
+            <span class="btn btn-primary video-poster-cta">
+              ${icon('play', 18)}
+              <span id="video-poster-label">Play</span>
+            </span>
+          </button>
+        </div>
         <div id="yt-player-fallback" class="yt-player-fallback" hidden></div>
       </div>
 
@@ -611,6 +624,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const bottomBarEl = container.querySelector('#immersive-bottombar');
   const fullscreenBtn = container.querySelector('#fullscreen-btn');
   const videoCoverEl = container.querySelector('#video-cover');
+  const centerStateEl = container.querySelector('#center-state');
+  const posterEl = container.querySelector('#video-poster');
+  const posterImg = container.querySelector('#video-poster-img');
+  const posterLabel = container.querySelector('#video-poster-label');
   const subtitleOverlayEl = container.querySelector('#subtitle-overlay');
   const subtitleLineBtn = container.querySelector('#subtitle-line-btn');
   const skipIntroBtn = container.querySelector('#skip-intro-btn');
@@ -646,11 +663,12 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   // Both bars stay put and the video sits between them. Full screen hides both and gives the video the
   // whole window; a bar slides back in while the pointer is near its edge, or after a tap on the video.
 
+  const isAppleTouch =
+    /iP(ad|hone|od)/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
   // iPadOS leaves its own full screen on a downward swipe, which would throw you out mid-character when writing
-  const canUseNativeFullscreen =
-    Boolean(document.documentElement.requestFullscreen) &&
-    !/iP(ad|hone|od)/.test(navigator.userAgent) &&
-    !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const canUseNativeFullscreen = Boolean(document.documentElement.requestFullscreen) && !isAppleTouch;
 
   // The bars wrap to two rows on narrow screens, so measure them instead of guessing
   function measureBars() {
@@ -751,14 +769,83 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     );
   });
 
-  // Uncovered before the first play (iPadOS wants that tap inside YouTube) and during ads (so Skip works)
-  function setVideoCovered(covered) {
-    if (covered === videoCovered) return;
+  // --- Keeping YouTube's own buttons out of sight ---
+  // Our start screen, centre icon and clear cover sit over the player. All of it steps aside when YouTube
+  // needs a tap of its own: a Skip button on an ad, or a message about why the video will not start.
+
+  let hasPlayed = false;
+  let playWanted = false;
+  let startTimer = null;
+  let centerTimer = null;
+
+  function setCovered(covered) {
     videoCovered = covered;
     videoCoverEl.hidden = !covered;
     shellEl.classList.toggle('is-uncovered', !covered);
   }
-  shellEl.classList.add('is-uncovered');
+
+  function stepAside() {
+    posterEl.hidden = true;
+    centerStateEl.hidden = true;
+    setCovered(false);
+  }
+
+  function showPoster(label) {
+    posterLabel.textContent = label;
+    posterEl.hidden = false;
+    centerStateEl.hidden = true;
+  }
+
+  // YouTube prints its own icon in the middle for about 3 seconds after each start, so ours takes that spot
+  function showCenterState(playing) {
+    window.clearTimeout(centerTimer);
+    centerStateEl.innerHTML = icon(playing ? 'pause' : 'play', 24);
+    centerStateEl.hidden = false;
+    if (playing) centerTimer = window.setTimeout(() => (centerStateEl.hidden = true), CENTER_STATE_MS);
+  }
+
+  function clearStartTimer() {
+    window.clearTimeout(startTimer);
+    startTimer = null;
+  }
+
+  // Still nothing after a while: YouTube is showing an ad or a message, so let it be seen
+  function waitForStart() {
+    clearStartTimer();
+    startTimer = window.setTimeout(() => {
+      if (destroyed || ytController?.isPlaying?.()) return;
+      const wasTapped = document.activeElement?.tagName === 'IFRAME';
+      if (isAppleTouch && !wasTapped) posterLabel.textContent = 'Tap to play';
+      else stepAside();
+    }, START_WAIT_MS);
+  }
+
+  function startPlayback() {
+    playWanted = true;
+    posterLabel.textContent = 'Loading…';
+    if (!ytController?.isReady?.()) return; // picked up as soon as the player is there
+    ytController.play();
+    waitForStart();
+  }
+
+  function onVideoRunning() {
+    clearStartTimer();
+    hasPlayed = true;
+    posterEl.classList.remove('is-tap-through');
+    posterEl.hidden = true;
+    setCovered(true);
+  }
+
+  // Safari on iPad and iPhone only starts a video from a tap inside YouTube itself, so there the first tap passes through
+  posterEl.classList.toggle('is-tap-through', isAppleTouch);
+  posterEl.addEventListener('click', startPlayback);
+  // A missing large picture comes back as a tiny grey one instead of an error
+  posterImg.addEventListener('load', () => {
+    if (posterImg.naturalWidth < 200) posterImg.src = `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+  });
+  posterImg.src = `https://img.youtube.com/vi/${videoId}/hq720.jpg`;
+  setCovered(true);
+  videoCoverEl.hidden = isAppleTouch;
 
   function handleVideoTap(e) {
     if (activeModal) return;
@@ -767,7 +854,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       return;
     }
     // A finger has nothing to hover with, so in full screen a tap brings the bars in and another sends them away
-    if (isFullscreen && e.pointerType && e.pointerType !== 'mouse') {
+    if (hasPlayed && isFullscreen && e.pointerType && e.pointerType !== 'mouse') {
       if (barsShowing()) hideBarsAfter(0);
       else showBars({ top: true, bottom: true });
       return;
@@ -1501,9 +1588,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (rawTime !== lastRawTime) {
       lastRawTime = rawTime;
       lastAdvanceAt = nowMs;
-      if (ytController.isPlaying()) setVideoCovered(true);
+      if (!videoCovered && ytController.isPlaying()) onVideoRunning();
     } else if (videoCovered && ytController.isPlaying() && nowMs - lastAdvanceAt > STALL_MS) {
-      setVideoCovered(false);
+      stepAside();
     }
 
     // Respect short pendingSeek window so rapid taps don't snap back to YouTube's stale time
@@ -1755,6 +1842,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   document.addEventListener('click', handleDocumentClick);
 
   function togglePlayPause() {
+    if (!hasPlayed) {
+      startPlayback();
+      return;
+    }
     if (!ytController?.isReady()) return;
     if (ytController.isPlaying()) {
       ytController.pause();
@@ -2166,6 +2257,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           : 0;
     currentTimeDisplay = previewResumeTime;
     timeReadoutEl.textContent = formatTime(previewResumeTime);
+    if (!playWanted) posterLabel.textContent = previewResumeTime > 0 ? `Continue · ${formatTime(previewResumeTime)}` : 'Play';
 
     await refreshClips();
     if (destroyed) return;
@@ -2197,9 +2289,19 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             updateSubtitleDisplay(t);
             updateSkipIntroButton(t);
           }
-          if (state === YT_STATE.PLAYING) lastAdvanceAt = Date.now();
-          if (state === YT_STATE.UNSTARTED) setVideoCovered(false);
-          else if (state === YT_STATE.PLAYING || state === YT_STATE.PAUSED) setVideoCovered(true);
+          if (state === YT_STATE.PLAYING) {
+            lastAdvanceAt = Date.now();
+            onVideoRunning();
+            showCenterState(true);
+          } else if (state === YT_STATE.PAUSED && hasPlayed) {
+            showCenterState(false);
+          } else if (state === YT_STATE.ENDED) {
+            showPoster('Watch again');
+          } else if (state === YT_STATE.UNSTARTED && hasPlayed) {
+            stepAside();
+          } else if (state === YT_STATE.BUFFERING && !hasPlayed && isAppleTouch && !startTimer) {
+            waitForStart();
+          }
 
           if (state === YT_STATE.PLAYING) {
             updatePlayPauseUI(true);
@@ -2214,6 +2316,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         },
         onError: (code) => {
           if (destroyed) return;
+          clearStartTimer();
+          stepAside();
           ytFallbackEl.hidden = false;
           ytFallbackEl.innerHTML = `
             <p>YouTube couldn't play this video right now (error ${escapeHtml(code)}).</p>
@@ -2260,18 +2364,18 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         updateSkipIntroButton(resumeTime);
         updateNextQuizButton(resumeTime);
         ytController.seekTo(resumeTime, true);
-        if (initialTime != null) {
-          ytController.play();
-        }
       } else {
         const cur = ytController.getCurrentTime();
         currentTimeDisplay = cur;
         updateSkipIntroButton(cur);
       }
 
+      // Coming from a Watch button, the choice is made: start. After a reload the browser wants a tap first.
+      if (playWanted || navigator.userActivation?.hasBeenActive) startPlayback();
       startPolling();
     } catch {
       if (destroyed) return;
+      stepAside();
       ytFallbackEl.hidden = false;
       ytFallbackEl.innerHTML = `
         <p>Couldn't load the YouTube player.</p>
@@ -2293,6 +2397,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       }
       unsubTheme();
       clearBarTimer();
+      clearStartTimer();
+      window.clearTimeout(centerTimer);
       barObserver.disconnect();
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       setFullscreen(false);

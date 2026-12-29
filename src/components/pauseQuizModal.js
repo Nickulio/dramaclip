@@ -809,7 +809,7 @@ export function openPauseQuizModal({
       enterTeachCard({
         userAnswer: '',
         verdict: 'unknown',
-        feedback: 'No problem. Take a quick look at the meaning and how it sounded in the line.',
+        feedback: 'Take a quick look at the meaning and how it sounded in the line.',
         source: 'unknown',
       });
     });
@@ -824,7 +824,7 @@ export function openPauseQuizModal({
         enterTeachCard({
           userAnswer: '',
           verdict: 'unknown',
-          feedback: 'No problem. Take a quick look at the meaning and how it sounded in the line.',
+          feedback: 'Take a quick look at the meaning and how it sounded in the line.',
           source: 'unknown',
         });
         return;
@@ -892,8 +892,8 @@ export function openPauseQuizModal({
             : verdict === 'unsure'
               ? 'Check it yourself'
               : isListeningMode
-                ? "Here's what they said"
-                : "Here's the meaning";
+                ? "No problem, here's what they said"
+                : "No problem, here's the meaning";
 
     const bannerClass =
       verdict === 'incorrect' || verdict === 'unknown'

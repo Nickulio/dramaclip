@@ -18,7 +18,8 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
 - **App-Level Immersive Watch Mode**
   - Fills the viewport edge-to-edge without YouTube's native fullscreen (`playsinline=1`, `fs=0`), so interactive flashcards and subtitles work cleanly on iPadOS.
   - Both bars stay visible with the video between them. Full screen (button or F) hides both; the pointer near an edge, or a tap on the video, brings them back while it plays.
-  - YouTube's own buttons are switched off, and a clear layer over the playing video keeps its title and share overlay away. The layer steps aside before the first play and during ads.
+  - Only the app's own controls show. YouTube's are switched off, its frame is far wider than the picture so the title, share and logo fall outside, and a clear layer keeps the pointer off it. All of that steps aside for ads and YouTube messages.
+  - One Watch button per episode. A popup then asks for Reading or Listening, and the episode starts.
   - Synced bottom Chinese subtitle line in `Noto Serif SC` (toggleable).
   - Slide-over **Stops** drawer for jumping to stops, re-opening the word list, or adding optional **Manual Clips**.
 - **Pause Quiz & Teach Card**
