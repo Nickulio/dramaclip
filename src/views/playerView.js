@@ -504,14 +504,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     // Popover Chinese overlay row
     toggleZhSubsBtn.disabled = !hasZhLines;
     toggleZhSubsBtn.setAttribute('aria-checked', String(zhActive));
-    zhSubsStateEl.textContent = hasZhLines ? (zhActive ? 'ON' : 'OFF') : '—';
+    zhSubsStateEl.textContent = hasZhLines ? (zhActive ? 'ON' : 'OFF') : 'OFF';
     zhSubsStateEl.classList.toggle('is-on', zhActive);
     ccNoSubsCta.hidden = hasZhLines;
 
     if (!hasZhLines) {
       zhSubsDescEl.textContent = 'Add or read subtitles first';
     } else if (isBurnedIn) {
-      zhSubsDescEl.textContent = 'Already burned in on screen — toggle on if you want synced text';
+      zhSubsDescEl.textContent = 'Already burned in on screen. Toggle on if you want synced text';
     } else {
       zhSubsDescEl.textContent = 'Synced Chinese line underneath';
     }
@@ -603,7 +603,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function updateNextStopReadout(timeSec) {
     if (clips.length === 0) {
-      nextStopReadoutEl.textContent = 'No pause words yet — tap Stops to analyze or add one';
+      nextStopReadoutEl.textContent = 'No pause words yet. Tap Stops to analyze or add one';
       if (jumpNextQuizBtn) jumpNextQuizBtn.hidden = true;
       return;
     }
@@ -664,7 +664,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (clips.length === 0) {
       clipsListEl.innerHTML = `
         <div class="clips-empty">
-          <p>No pause words yet — run analysis or tap Manual Clip anytime to save a phrase.</p>
+          <p>No pause words yet. Run analysis or tap Manual Clip anytime to save a phrase.</p>
         </div>
       `;
       return;

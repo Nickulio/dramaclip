@@ -174,7 +174,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
           </div>
 
           <div id="quiz-feedback" class="quiz-feedback" aria-live="polite">
-            Take your time — trace the character in the 田字格 box with Apple Pencil or a finger.
+            Take your time. Trace the character in the 田字格 box with Apple Pencil or a finger.
           </div>
 
           <div id="quiz-grade-banner" class="quiz-grade-banner" aria-live="polite" hidden></div>
@@ -343,12 +343,12 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
           );
         } else if (strokeData.isBackwards) {
           setFeedback(
-            `Close — stroke ${strokeData.strokeNum + 1} goes the other direction. Try it again.`,
+            `Close. Stroke ${strokeData.strokeNum + 1} goes the other direction. Try it again.`,
             'warn'
           );
         } else {
           setFeedback(
-            `Almost — try stroke ${strokeData.strokeNum + 1} once more (${strokeData.mistakesOnStroke}/3 before a hint appears).`,
+            `Almost. Try stroke ${strokeData.strokeNum + 1} once more (${strokeData.mistakesOnStroke}/3 before a hint appears).`,
             'warn'
           );
         }
@@ -390,7 +390,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
           const hintNote = currentCharNeededHint ? ' · hint used' : '';
           showGradeBanner(
             charGrade,
-            `"${chars[currentIndex]}" — ${currentCharMistakes} ${
+            `"${chars[currentIndex]}": ${currentCharMistakes} ${
               currentCharMistakes === 1 ? 'miss' : 'misses'
             }${hintNote}`
           );
@@ -518,7 +518,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
       `;
       strokeProgressEl.textContent = 'Strokes unavailable';
       practiceAgainBtn.disabled = false;
-      setFeedback('No worries — try again later or move on when ready.', 'warn');
+      setFeedback('No worries. Try again later or move on when ready.', 'warn');
       if (index + 1 < chars.length) {
         nextCharBtn.hidden = false;
         nextCharBtn.innerHTML = `<span>Skip to next character</span>${icon('arrow-right', 17)}`;
@@ -558,7 +558,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
           currentCharNeededHint = preservedHint;
           currentCharMistakes = preservedMistakes;
           updateStrokeCounter();
-          setFeedback('Your turn — give it a try in the grid.', 'neutral');
+          setFeedback('Your turn. Give it a try in the grid.', 'neutral');
         } else {
           setFeedback('Watch again anytime, tap Practice again, or continue watching.', 'good');
         }
@@ -633,7 +633,7 @@ function mountPhraseQuiz(overlay, clip, { onGraded, closeAndContinue }) {
         <label class="field-label" for="phrase-answer-input">
           What does this mean in English?
         </label>
-        <p class="modal-helper">Write with Apple Pencil Scribble, dictate, or type — then compare when ready.</p>
+        <p class="modal-helper">Write with Apple Pencil Scribble, dictate, or type, then compare when ready.</p>
         <textarea
           id="phrase-answer-input"
           rows="2"
@@ -644,7 +644,7 @@ function mountPhraseQuiz(overlay, clip, { onGraded, closeAndContinue }) {
 
       <div id="phrase-reveal-box" class="phrase-reveal-box" aria-live="polite" hidden>
         <div class="reveal-label">Saved Meaning</div>
-        <div class="reveal-meaning">${escapeHtml(clip.meaning || '—')}</div>
+        <div class="reveal-meaning">${escapeHtml(clip.meaning || '')}</div>
         ${
           clip.note
             ? `

@@ -187,7 +187,7 @@ export function renderSettingsView(container, { onNavigate }) {
             <h2 class="section-title">Backup &amp; Restore</h2>
           </div>
           <p class="muted-small editorial-intro">
-            Stored locally on this device — export a backup anytime if you switch browsers or move between devices.
+            Stored locally on this device. Export a backup anytime if you switch browsers or move between devices.
           </p>
 
           <div class="backup-actions">
@@ -628,7 +628,7 @@ export function renderSettingsView(container, { onNavigate }) {
     const word = btn.dataset.word;
     await unmarkWordKnown(word);
     await refresh();
-    flashKnownStatus(`Restored "${word}" — it can appear in future episodes again.`);
+    flashKnownStatus(`Restored "${word}". It can appear in future episodes again.`);
   });
 
   feedbackListEl.addEventListener('click', async (e) => {

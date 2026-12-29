@@ -282,7 +282,7 @@ export default async function handler(req, res) {
         .filter(Boolean);
       return res.status(404).json({
         error:
-          'No Chinese captions found on YouTube for this video. Many cdramas have burned-in subtitles — let Gemini read them directly from the video, or upload an .srt/.vtt file.',
+          'No Chinese captions found on YouTube for this video. Many cdramas have burned-in subtitles. Let Gemini read them directly from the video, or upload an .srt/.vtt file.',
         code: 'NO_CHINESE_CAPTIONS',
         title: result?.title || null,
         durationSeconds: result?.durationSeconds || 0,

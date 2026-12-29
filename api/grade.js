@@ -28,7 +28,7 @@ function buildGradePrompt({ word, pinyin, meanings, sentence, contextPrevLine, u
       'The learner heard this short scene WITHOUT subtitles and guessed what was happening or what the speaker meant.',
       contextPrevLine ? `Previous line in the scene: ${contextPrevLine}` : '',
       `Target spoken line: ${sentence || word}`,
-      `Key phrase inside the line: ${word}${pinyin ? ` (${pinyin})` : ''}${meanings ? ` — ${meanings}` : ''}`,
+      `Key phrase inside the line: ${word}${pinyin ? ` (${pinyin})` : ''}${meanings ? `: ${meanings}` : ''}`,
       `Learner's English guess: "${userAnswer}"`,
       '',
       'Grade whether the learner caught the gist or context of what was said.',
@@ -158,8 +158,8 @@ export default async function handler(req, res) {
       (correct === true
         ? 'Good answer.'
         : correct === 'close'
-          ? 'Close — check the exact nuance below.'
-          : 'Not quite — review the meaning below.');
+          ? 'Close. Check the exact nuance below.'
+          : 'Not quite. Review the meaning below.');
 
     const sentenceTranslation = String(parsed?.sentenceTranslation || '').trim();
 

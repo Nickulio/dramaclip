@@ -432,7 +432,7 @@ export function openPauseQuizModal({
           <div class="quiz-header-right">
             ${
               !hideTextNow
-                ? `<button type="button" id="quiz-known-btn" class="btn btn-ghost btn-sm" title="Mark as known — skip this word in future episodes">
+                ? `<button type="button" id="quiz-known-btn" class="btn btn-ghost btn-sm" title="Mark as known, skip this word in future episodes">
                     ${icon('check', 15)}
                     <span>I know this</span>
                   </button>`
@@ -530,8 +530,8 @@ export function openPauseQuizModal({
             <p class="modal-helper">
               ${
                 isListeningMode
-                  ? `Give the gist in English — after you guess, you can replay the scene with CC on.`
-                  : `Take a relaxed guess — type, write with Apple Pencil Scribble, or use ${SpeechRecognitionCtor ? 'the mic button or ' : ''}dictation.`
+                  ? `Give the gist in English. After you guess, you can replay the scene with CC on.`
+                  : `Take a relaxed guess. Type, write with Apple Pencil Scribble, or use ${SpeechRecognitionCtor ? 'the mic button or ' : ''}dictation.`
               }
             </p>
             <div class="answer-input-row">
@@ -665,7 +665,7 @@ export function openPauseQuizModal({
           if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
             setVoiceStatus('Microphone access is off. You can type or use keyboard dictation anytime.');
           } else if (errCode === 'no-speech') {
-            setVoiceStatus('Did not catch anything — try again or type your answer.');
+            setVoiceStatus('Did not catch anything. Try again or type your answer.');
           } else if (errCode !== 'aborted') {
             setVoiceStatus('Voice input is unavailable right now. You can type or use keyboard dictation.');
           }
@@ -728,7 +728,7 @@ export function openPauseQuizModal({
       enterTeachCard({
         userAnswer: '',
         verdict: 'unknown',
-        feedback: 'No problem at all — take a quick look at the meaning and how it sounded in the line.',
+        feedback: 'No problem. Take a quick look at the meaning and how it sounded in the line.',
         source: 'unknown',
       });
     });
@@ -743,7 +743,7 @@ export function openPauseQuizModal({
         enterTeachCard({
           userAnswer: '',
           verdict: 'unknown',
-          feedback: 'No problem at all — take a quick look at the meaning and how it sounded in the line.',
+          feedback: 'No problem. Take a quick look at the meaning and how it sounded in the line.',
           source: 'unknown',
         });
         return;
@@ -836,7 +836,7 @@ export function openPauseQuizModal({
             ${metaTags.join('')}
           </div>
           <div class="quiz-header-right">
-            <button type="button" id="teach-known-btn" class="btn btn-ghost btn-sm" title="Mark as known — skip this word in future episodes">
+            <button type="button" id="teach-known-btn" class="btn btn-ghost btn-sm" title="Mark as known, skip this word in future episodes">
               ${icon('check', 15)}
               <span>I know this</span>
             </button>
@@ -873,7 +873,7 @@ export function openPauseQuizModal({
             }
             <span class="teach-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</span>
           </div>
-          <div class="teach-meaning">${escapeHtml(clip.meaning || '—')}</div>
+          <div class="teach-meaning">${escapeHtml(clip.meaning || '')}</div>
         </div>
 
         ${

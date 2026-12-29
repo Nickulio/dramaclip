@@ -100,7 +100,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       ep: STARTER_SERIES.episodes[1],
       kicker: 'Episode 02 · Featured',
       title: '纯真年代的爱情',
-      subtitle: 'Love Story in the 1970s — EP02',
+      subtitle: 'Love Story in the 1970s · EP02',
       note: STARTER_SERIES.episodes[1].subtitle,
       cast: `${STARTER_SERIES.episodes[1].duration || 'Full episode'} · Spoken drama`,
       thumb: `https://img.youtube.com/vi/${STARTER_SERIES.episodes[1].id}/maxresdefault.jpg`,
@@ -111,7 +111,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       ep: STARTER_SERIES.episodes[2],
       kicker: 'Episode 03 · Featured',
       title: '纯真年代的爱情',
-      subtitle: 'Love Story in the 1970s — EP03',
+      subtitle: 'Love Story in the 1970s · EP03',
       note: STARTER_SERIES.episodes[2].subtitle,
       cast: `${STARTER_SERIES.episodes[2].duration || 'Full episode'} · Spoken drama`,
       thumb: `https://img.youtube.com/vi/${STARTER_SERIES.episodes[2].id}/maxresdefault.jpg`,
@@ -183,6 +183,23 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                       <h3 class="starter-hanzi" lang="zh-CN">${escapeHtml(slide.title)}</h3>
                       <p class="starter-english">${escapeHtml(slide.subtitle)}</p>
                       <p class="starter-note" ${slide.isMain ? '' : 'lang="zh-CN"'}>${escapeHtml(slide.note)}</p>
+
+                      <div class="hero-mode-picker" role="group" aria-label="Choose study mode">
+                        <button type="button" class="hero-mode-option is-active" data-home-study-mode="reading" aria-pressed="true">
+                          <span class="hero-mode-top">
+                            ${icon('book-open', 16)}
+                            <span>Reading</span>
+                          </span>
+                          <span class="hero-mode-sub">Subtitles on, phrase cards</span>
+                        </button>
+                        <button type="button" class="hero-mode-option" data-home-study-mode="listening" aria-pressed="false">
+                          <span class="hero-mode-top">
+                            ${icon('headphones', 16)}
+                            <span>Listening</span>
+                          </span>
+                          <span class="hero-mode-sub">No subtitles first, replay with CC</span>
+                        </button>
+                      </div>
 
                       <div class="starter-actions">
                         <button
@@ -372,6 +389,14 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
           </button>
         </div>
 
+        <div class="drawer-mode-bar">
+          <span class="drawer-mode-label">Study mode</span>
+          <div class="home-mode-toggle" role="group" aria-label="Study mode for Love Story in the 1970s">
+            <button type="button" class="home-mode-btn is-active" data-home-study-mode="reading" aria-pressed="true">Reading</button>
+            <button type="button" class="home-mode-btn" data-home-study-mode="listening" aria-pressed="false">Listening</button>
+          </div>
+        </div>
+
         <div id="starter-episode-list" class="episode-drawer-list">
           ${STARTER_SERIES.episodes
             .map((ep) => {
@@ -430,6 +455,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   const filterTabBtns = [...container.querySelectorAll('[data-filter]')];
   const layoutBtns = [...container.querySelectorAll('[data-layout]')];
   const homeModeBtns = [...container.querySelectorAll('[data-home-study-mode]')];
+  let activeChooserModal = null;
 
   const starterSection = container.querySelector('.starter-section');
   const starterEp1Label = container.querySelector('#starter-ep1-label');
@@ -541,7 +567,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
         if (ep) {
           await saveVideo({
             id: ep.id,
-            title: `${ep.title} — ${ep.subtitle}`,
+            title: `${ep.title} · ${ep.subtitle}`,
             thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
           });
           await hydrateStarterEpisode(ep.id);
@@ -836,7 +862,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
               : `${video.clipCount} phrases ready`;
           secondaryStatus = resumeLabel || 'Ready to watch';
         } else if (video.hasTranscript) {
-          primaryStatus = 'Transcript ready — tap to pick phrases';
+          primaryStatus = 'Transcript ready, tap to pick phrases';
           secondaryStatus = resumeLabel || '';
         } else {
           primaryStatus = 'Needs subtitles';
@@ -1041,7 +1067,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
 
     const saved = await saveVideo({
       id: ep.id,
-      title: `${ep.title} — ${ep.subtitle}`,
+      title: `${ep.title} · ${ep.subtitle}`,
       thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
     });
     if (hasPreAnalyzed) {
@@ -1085,6 +1111,108 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     });
   });
 
+  function closeModeChooser() {
+    if (!activeChooserModal) return;
+    activeChooserModal.cleanup();
+    activeChooserModal = null;
+  }
+
+  function openStarterModeChooser(videoId) {
+    closeModeChooser();
+    const ep = starterIndexMap.get(videoId);
+    const saved = videos.find((v) => v.id === videoId);
+    const epTag = ep ? `EP ${String(ep.num).padStart(2, '0')}` : 'Episode';
+    const titleText = ep ? `${ep.title} · ${epTag}` : saved?.title || videoId;
+    const subText = ep?.subtitle || '';
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop mode-chooser-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-labelledby', 'mode-chooser-title');
+
+    backdrop.innerHTML = `
+      <div class="paper-sheet mode-chooser-sheet">
+        <div class="quiz-header">
+          <div class="quiz-header-left">
+            <h2 id="mode-chooser-title" class="flashcard-kicker">Choose how to watch</h2>
+          </div>
+          <button type="button" id="mode-chooser-close" class="icon-btn" aria-label="Close">
+            ${icon('x', 17)}
+          </button>
+        </div>
+
+        <div class="mode-chooser-ep">
+          <div class="mode-chooser-ep-title">${escapeHtml(titleText)}</div>
+          ${subText ? `<div class="mode-chooser-ep-sub" lang="zh-CN">${escapeHtml(subText)}</div>` : ''}
+        </div>
+
+        <div class="mode-chooser-grid">
+          <button type="button" class="mode-chooser-card ${studyMode === 'reading' ? 'is-recommended' : ''}" data-pick-mode="reading">
+            <div class="mode-chooser-card-head">
+              <span class="mode-chooser-card-title">${icon('book-open', 18)} <span>Reading</span></span>
+              ${studyMode === 'reading' ? '<span class="tag tag-accent">Current</span>' : ''}
+            </div>
+            <p class="mode-chooser-card-desc">Subtitles on. Low-stress phrase cards with pinyin and meanings.</p>
+            <span class="mode-chooser-card-cta">Start Reading ${icon('arrow-right', 15)}</span>
+          </button>
+
+          <button type="button" class="mode-chooser-card ${studyMode === 'listening' ? 'is-recommended' : ''}" data-pick-mode="listening">
+            <div class="mode-chooser-card-head">
+              <span class="mode-chooser-card-title">${icon('headphones', 18)} <span>Listening</span></span>
+              ${studyMode === 'listening' ? '<span class="tag tag-accent">Current</span>' : ''}
+            </div>
+            <p class="mode-chooser-card-desc">Subtitles off first. Guess what happened in the scene, then replay with CC.</p>
+            <span class="mode-chooser-card-cta">Start Listening ${icon('arrow-right', 15)}</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    let closed = false;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModeChooser();
+      }
+    };
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKey);
+      document.body.classList.remove('modal-open');
+      backdrop.remove();
+    };
+
+    backdrop.addEventListener('click', async (e) => {
+      if (e.target === backdrop || e.target.closest('#mode-chooser-close')) {
+        closeModeChooser();
+        return;
+      }
+      const pickBtn = e.target.closest('[data-pick-mode]');
+      if (!pickBtn) return;
+      const picked = pickBtn.dataset.pickMode === 'listening' ? 'listening' : 'reading';
+      pickBtn.disabled = true;
+      homeModeTouched = true;
+      studyMode = picked;
+      syncHomeStudyModeUI();
+      updateStarterStates();
+      await setSetting('studyMode', studyMode);
+      if (destroyed || closed) return;
+      closeModeChooser();
+      if (ep) {
+        await openOrAddStarterEpisode(videoId);
+      } else {
+        onOpenVideo(videoId);
+      }
+    });
+
+    document.addEventListener('keydown', onKey);
+    document.body.classList.add('modal-open');
+    document.body.appendChild(backdrop);
+    activeChooserModal = { cleanup };
+  }
+
   gridEl.addEventListener('click', async (e) => {
     const deleteBtn = e.target.closest('[data-action="delete"]');
     if (deleteBtn) {
@@ -1110,34 +1238,31 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
 
     const openBtn = e.target.closest('[data-action="open"]');
     if (openBtn) {
-      onOpenVideo(openBtn.dataset.videoId);
+      const videoId = openBtn.dataset.videoId;
+      if (starterIndexMap.has(videoId)) {
+        openStarterModeChooser(videoId);
+      } else {
+        onOpenVideo(videoId);
+      }
     }
   });
 
-  starterSection.addEventListener('click', async (e) => {
+  starterSection.addEventListener('click', (e) => {
     if (e.target.closest('[data-open-drawer="episodes"]')) {
       setDrawerOpen(true);
       return;
     }
+    if (e.target.closest('[data-home-study-mode]')) return;
     const epBtn = e.target.closest('[data-starter-ep]');
     if (!epBtn) return;
-    epBtn.disabled = true;
-    try {
-      await openOrAddStarterEpisode(epBtn.dataset.starterEp);
-    } finally {
-      if (!destroyed) epBtn.disabled = false;
-    }
+    openStarterModeChooser(epBtn.dataset.starterEp);
   });
 
-  drawerEl.addEventListener('click', async (e) => {
+  drawerEl.addEventListener('click', (e) => {
+    if (e.target.closest('[data-home-study-mode]')) return;
     const epBtn = e.target.closest('[data-starter-ep]');
     if (!epBtn) return;
-    epBtn.disabled = true;
-    try {
-      await openOrAddStarterEpisode(epBtn.dataset.starterEp);
-    } finally {
-      if (!destroyed) epBtn.disabled = false;
-    }
+    openStarterModeChooser(epBtn.dataset.starterEp);
   });
 
   addAllBtn?.addEventListener('click', async () => {
@@ -1167,6 +1292,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
         window.clearTimeout(timerId);
       }
       activeTimers.clear();
+      closeModeChooser();
       document.body.classList.remove('drawer-open');
       navCtrl.destroy();
     },

@@ -35,7 +35,7 @@ export function openClipModal({
       <div class="modal-header">
         <div>
           <h2 id="clip-modal-title" class="modal-title">${isEdit ? 'Edit Clip' : 'Save Clip'}</h2>
-          <span class="modal-subtitle">${isEdit ? `Saved at ${escapeHtml(formatTime(initialTime))}` : `Paused at ${escapeHtml(formatTime(initialTime))} — tuck this word into your notebook`}</span>
+          <span class="modal-subtitle">${isEdit ? `Saved at ${escapeHtml(formatTime(initialTime))}` : `Paused at ${escapeHtml(formatTime(initialTime))}. Save this word to your notebook`}</span>
         </div>
         <button type="button" class="icon-btn" id="clip-modal-close" aria-label="Close">
           ${icon('x', 18)}
@@ -253,7 +253,7 @@ export function openClipModal({
       removeModalDom();
       onSaved?.(saved);
     } catch (err) {
-      errorEl.textContent = err?.message || 'Could not save just now — please try again.';
+      errorEl.textContent = err?.message || 'Could not save just now. Please try again.';
       errorEl.hidden = false;
       saveBtn.disabled = false;
       saveBtn.textContent = isEdit ? 'Save Changes' : 'Save Clip';

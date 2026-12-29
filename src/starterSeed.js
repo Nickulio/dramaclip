@@ -142,7 +142,7 @@ async function runEnsureStarterSeriesSeeded() {
         missingEpisodes.map((ep) =>
           saveVideo({
             id: ep.id,
-            title: `${ep.title} — ${ep.subtitle}`,
+            title: `${ep.title} · ${ep.subtitle}`,
             thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
           })
         )
@@ -221,7 +221,7 @@ export async function addAllStarterEpisodes() {
       missingEpisodes.map((ep) =>
         saveVideo({
           id: ep.id,
-          title: `${ep.title} — ${ep.subtitle}`,
+          title: `${ep.title} · ${ep.subtitle}`,
           thumbnailUrl: `https://img.youtube.com/vi/${ep.id}/hqdefault.jpg`,
         })
       )

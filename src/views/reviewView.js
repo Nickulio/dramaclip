@@ -57,7 +57,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
           <div>
             <h1 class="preview-title">Your Review Deck</h1>
             <p id="review-cta-sub" class="muted-small">
-              Every phrase you pause on shows up here right before you'd forget it — short, calm sessions.
+              Every phrase you pause on shows up here right before you'd forget it. Short, calm sessions.
             </p>
           </div>
           <div class="review-cta-actions">
@@ -104,7 +104,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
       startReviewBtn.disabled = true;
       startReviewLabel.textContent = 'Start Review';
       reviewCtaSub.textContent =
-        "Every phrase you pause on shows up here right before you'd forget it — short, calm sessions.";
+        "Every phrase you pause on shows up here right before you'd forget it. Short, calm sessions.";
       deckListEl.innerHTML = `
         <div class="empty-state">
           <div class="empty-hanzi" lang="zh-CN">温故知新</div>
@@ -162,7 +162,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
                   <span class="stack-hanzi" lang="zh-CN">${escapeHtml(card.hanzi)}</span>
                 </div>
                 <div class="preview-meaning-col">
-                  <div class="preview-meaning">${escapeHtml(card.meaning || '—')}</div>
+                  <div class="preview-meaning">${escapeHtml(card.meaning || '')}</div>
                   <div class="preview-tags">${tags.join('')}</div>
                 </div>
               </div>
@@ -213,7 +213,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
                 class="btn btn-ghost btn-sm"
                 data-action="known"
                 data-word="${escapeHtml(card.word)}"
-                title="Mark as known — skip in future episodes"
+                title="Mark as known, skip in future episodes"
                 aria-label="Mark ${escapeHtml(card.hanzi)} as known"
               >
                 ${icon('check', 14)}

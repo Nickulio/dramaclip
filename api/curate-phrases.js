@@ -16,7 +16,7 @@ function buildCuratePrompt({
   videoTitle,
 }) {
   const candidateBlock = candidates.map((c, idx) => {
-    const bits = [`${idx + 1}. ${c.word} (${c.pinyin}) — ${c.meaning}`];
+    const bits = [`${idx + 1}. ${c.word} (${c.pinyin}): ${c.meaning}`];
     if (c.isConversational) bits.push('[spoken]');
     if (c.hskLevel) bits.push(`[HSK${c.hskLevel}]`);
     if (c.episodeCount > 1) bits.push(`[${c.episodeCount}x]`);
@@ -30,7 +30,7 @@ function buildCuratePrompt({
   return [
     'You are an elite native Mandarin tutor helping a learner prove they can learn real conversational Chinese directly from a TV drama.',
     videoTitle ? `Episode: ${videoTitle}` : '',
-    `Goal: Pick the ${targetCount} MOST genuinely useful, natural, everyday spoken Chinese phrases/expressions from this episode (spread across different parts of the episode — no synonyms or redundant overlaps).`,
+    `Goal: Pick the ${targetCount} MOST genuinely useful, natural, everyday spoken Chinese phrases/expressions from this episode (spread across different parts of the episode, no synonyms or redundant overlaps).`,
     '',
     'RULES FOR PICKING:',
     '- You may pick from the candidate list OR spot even better multi-word spoken expressions directly inside the sample dialogue lines below!',

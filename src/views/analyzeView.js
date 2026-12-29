@@ -279,7 +279,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             <div class="study-mode-strip-left">
               <span class="coverage-label">Analyze mode</span>
               <p id="study-mode-desc" class="muted-small">
-                Subtitles on &mdash; low-stress reading, ruby pinyin, and phrase stops.
+                Subtitles on. Low-stress reading, ruby pinyin, and phrase stops.
               </p>
             </div>
             <div class="study-mode-strip-actions">
@@ -310,7 +310,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           <div id="coverage-timeline" class="coverage-timeline" aria-label="Episode phrase timeline" hidden>
             <div class="coverage-head">
               <span class="coverage-label">Episode Coverage</span>
-              <span id="coverage-span-label" class="slider-index">0:00 — 0:00</span>
+              <span id="coverage-span-label" class="slider-index">0:00 to 0:00</span>
             </div>
             <div id="coverage-track" class="coverage-track"></div>
           </div>
@@ -467,7 +467,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     uploadHeadingEl.textContent = heading;
     uploadErrorMessageEl.textContent =
       message ||
-      "That's totally common for cdramas — most have subtitles burned right into the video. Let Gemini read them from the screen, upload an .srt/.vtt file, or paste lines below.";
+      "That's totally common for cdramas. Most have subtitles burned right into the video. Let Gemini read them from the screen, upload an .srt/.vtt file, or paste lines below.";
     uploadParseErrorEl.hidden = true;
     showOnly('upload');
   }
@@ -641,7 +641,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             updateOcrProgressUI(
               Math.max(5, (completedCount / chunks.length) * 100),
               `Part ${chunk.idx + 1} of ${chunks.length} (${rangeLabel})`,
-              `Gemini is briefly busy — retrying ${rangeLabel} in ${attempts * 5}s…`
+              `Gemini is briefly busy. Retrying ${rangeLabel} in ${attempts * 5}s…`
             );
             await sleepWithAbort(attempts * 5000, signal);
             continue;
@@ -697,7 +697,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             donePct,
             `Finished ${completedCount} of ${chunks.length} parts`,
             completedCount < chunks.length
-              ? `${ocrCollectedLines.length} lines read — continuing through the full episode…`
+              ? `${ocrCollectedLines.length} lines read. Continuing through the full episode…`
               : `Finished reading the entire episode!`
           );
           if (completedCount < chunks.length && !ocrStopEarly) {
@@ -835,7 +835,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     );
     if (coverageTimeline && coverageTrack && coverageSpanLabel) {
       coverageTimeline.hidden = false;
-      coverageSpanLabel.textContent = `0:00 — ${formatTime(totalDur)}`;
+      coverageSpanLabel.textContent = `0:00 to ${formatTime(totalDur)}`;
       coverageTrack.innerHTML = previewStops
         .map((stop, idx) => {
           const pct = Math.min(98, Math.max(2, (stop.timestamp / totalDur) * 100));
@@ -976,7 +976,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                 class="btn btn-ghost btn-sm"
                 data-action="mark-known"
                 data-index="${idx}"
-                title="Mark as known — never quiz again"
+                title="Mark as known, never quiz again"
               >
                 ${icon('check', 15)}
                 <span>I know this</span>
@@ -1076,7 +1076,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             }
           }
         } catch {
-          // Offline or timeout — seamlessly keep upgraded local conversational ranking
+          // Offline or timeout, seamlessly keep upgraded local conversational ranking
         } finally {
           window.clearTimeout(timer);
         }
@@ -1223,7 +1223,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   replaceSubsBtn.addEventListener('click', () => {
     closePracticeModal();
     showUploadFallback(
-      'Swap in a fresh subtitle track anytime — let Gemini read on-screen Chinese subtitles, upload an .srt/.vtt file, or paste lines below.',
+      'Swap in a fresh subtitle track anytime. Let Gemini read on-screen Chinese subtitles, upload an .srt/.vtt file, or paste lines below.',
       'Replace episode subtitles'
     );
   });
@@ -1276,8 +1276,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     });
     if (studyModeDescEl) {
       studyModeDescEl.textContent = isListening
-        ? 'Subtitles hidden on first pass — ear-first context check, then replay the scene with CC.'
-        : 'Subtitles on — low-stress reading, ruby pinyin, and phrase stops.';
+        ? 'Subtitles hidden on first pass. Ear-first context check, then replay the scene with CC.'
+        : 'Subtitles on. Low-stress reading, ruby pinyin, and phrase stops.';
     }
     if (spoilerFreeToggleBtn) {
       spoilerFreeToggleBtn.hidden = !isListening;
@@ -1449,7 +1449,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       if (!resp.ok || !Array.isArray(payload.lines) || payload.lines.length === 0) {
         transcriptError =
           payload?.error ||
-          "That's totally common for cdramas — most have subtitles burned right into the video. Let Gemini read them from the screen, upload an .srt/.vtt file, or paste lines below.";
+          "That's totally common for cdramas. Most have subtitles burned right into the video. Let Gemini read them from the screen, upload an .srt/.vtt file, or paste lines below.";
         showUploadFallback(transcriptError);
         return;
       }

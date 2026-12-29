@@ -154,14 +154,14 @@ export function gradeAnswerFuzzy({ userAnswer, meaning }) {
   if (bestScore >= 0.35) {
     return {
       verdict: 'close',
-      feedback: 'Close — check the full definition below.',
+      feedback: 'Close. Check the full definition below.',
       source: 'fuzzy',
     };
   }
 
   return {
     verdict: 'incorrect',
-    feedback: 'Not quite — review the meaning and sentence below.',
+    feedback: 'Not quite. Review the meaning and sentence below.',
     source: 'fuzzy',
   };
 }
