@@ -2015,19 +2015,26 @@ button {
   padding: 0 22px;
 }
 
-/* Just the white icon. Its thin dark edge keeps it readable on a bright picture. */
+/* The same as YouTube's own, which shows for a few seconds after each start */
 .center-state {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 40px;
-  height: 40px;
-  margin: -20px 0 0 -20px;
-  fill: #FFFFFF;
-  stroke: rgba(0, 0, 0, 0.45);
-  stroke-width: 0.75;
-  stroke-linejoin: round;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
   pointer-events: none;
+}
+
+.center-state circle {
+  fill: rgba(0, 0, 0, 0.35);
+}
+
+.center-state path {
+  fill: #FFFFFF;
+  stroke: #FFFFFF;
+  stroke-width: 0.9;
+  stroke-linejoin: round;
 }
 
 .video-cover {
@@ -2068,7 +2075,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px max(18px, env(safe-area-inset-right, 18px))
+  padding: 26px max(18px, env(safe-area-inset-right, 18px))
     calc(8px + env(safe-area-inset-bottom, 0px))
     max(18px, env(safe-area-inset-left, 18px));
   background: var(--bg-paper);
@@ -2076,6 +2083,93 @@ button {
   opacity: 1;
   transform: translateZ(0);
   transition: opacity var(--motion), transform var(--motion);
+}
+
+/* Runs along the top edge of the bar, over its padding */
+.episode-progress {
+  position: absolute;
+  top: 0;
+  left: max(18px, env(safe-area-inset-left, 18px));
+  right: max(18px, env(safe-area-inset-right, 18px));
+  height: 26px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.episode-progress-track {
+  position: absolute;
+  top: 11px;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--border-strong);
+}
+
+.episode-progress-fill {
+  width: 0;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.quiz-mark {
+  position: absolute;
+  top: 7px;
+  width: 6px;
+  height: 12px;
+  margin-left: -3px;
+  border-radius: 1px;
+  background: var(--ink-secondary);
+}
+
+.episode-progress-thumb {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border: 1.5px solid var(--border-ink);
+  border-radius: 2px;
+  background: var(--bg-surface);
+}
+
+.episode-progress-tip {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.episode-progress input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.episode-progress:has(input:focus-visible) .episode-progress-track {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 3px;
+}
+
+.time-total {
+  color: var(--ink-secondary);
+  font-weight: 400;
+  white-space: pre;
 }
 
 .status-right {
@@ -2195,6 +2289,12 @@ button {
 /* One row, but tight: the plus sign alone stands for Manual Clip */
 @media (min-width: 781px) and (max-width: 900px) {
   .immersive-bottombar #quick-manual-clip-btn span {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .time-total {
     display: none;
   }
 }
@@ -3656,9 +3756,14 @@ body.modal-open .immersive-bottombar :is(.volume-control, .speed-cycle-btn) {
   .immersive-bottombar {
     flex-wrap: wrap;
     gap: 6px;
-    padding: 8px max(10px, env(safe-area-inset-right, 10px))
+    padding: 26px max(10px, env(safe-area-inset-right, 10px))
       calc(8px + env(safe-area-inset-bottom, 0px))
       max(10px, env(safe-area-inset-left, 10px));
+  }
+
+  .episode-progress {
+    left: max(16px, env(safe-area-inset-left, 16px));
+    right: max(16px, env(safe-area-inset-right, 16px));
   }
 
   .immersive-bottombar .seek-controls {

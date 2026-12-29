@@ -301,6 +301,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let playbackRatePref = 1;
   let ccMenuOpen = false;
   let isFullscreen = false;
+  let isScrubbing = false;
+  let quizMarksHtml = '';
   let videoCovered = true;
   let lastRawTime = -1;
   let lastAdvanceAt = 0;
@@ -334,7 +336,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         <!-- YouTube is far wider than this frame, so its title, share and logo land outside. The picture and captions stay. -->
         <div class="yt-frame">
           <div id="yt-player-mount" class="yt-player-mount"></div>
-          <svg id="center-state" class="center-state" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 4.5v15l12-7.5z" /></svg>
+          <svg id="center-state" class="center-state" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="12" /><path d="M8 6.7v10.6L18.1 12z" /></svg>
           <button type="button" id="video-poster" class="video-poster">
             <img id="video-poster-img" alt="" />
             <span class="btn btn-primary video-poster-cta">
@@ -499,6 +501,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
       <!-- Bottom playback & next-stop status bar: always there, except in full screen where it slides in near the bottom edge -->
       <footer class="immersive-bottombar" id="immersive-bottombar">
+        <div class="episode-progress" id="episode-progress">
+          <div class="episode-progress-track">
+            <div class="episode-progress-fill" id="episode-progress-fill"></div>
+          </div>
+          <div id="quiz-marks" aria-hidden="true"></div>
+          <div class="episode-progress-thumb" id="episode-progress-thumb"></div>
+          <span class="episode-progress-tip" id="episode-progress-tip" aria-hidden="true" hidden></span>
+          <!-- For the keyboard and screen readers. The pointer is handled on the whole strip. -->
+          <input type="range" id="episode-progress-input" min="0" max="0" step="1" value="0" aria-label="Position in the episode" />
+        </div>
         <div class="status-left">
           <div class="seek-controls" role="group" aria-label="Playback controls">
             <button type="button" id="play-pause-btn" class="btn btn-secondary btn-sm play-pause-btn" aria-label="Play video" title="Play / Pause (Space)">
@@ -550,7 +562,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           >
             <span id="speed-cycle-label">1×</span>
           </button>
-          <span class="time-readout" id="current-time-readout">0:00</span>
+          <span class="time-readout"><span id="current-time-readout">0:00</span><span id="total-time-readout" class="time-total"></span></span>
         </div>
         <div class="status-right">
           <button type="button" id="jump-next-quiz-btn" class="btn btn-secondary btn-sm" hidden title="Jump straight to the next quiz line">
@@ -636,6 +648,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const seekBack10Btn = container.querySelector('#seek-back-10-btn');
   const seekFwd10Btn = container.querySelector('#seek-fwd-10-btn');
   const timeReadoutEl = container.querySelector('#current-time-readout');
+  const totalTimeEl = container.querySelector('#total-time-readout');
+  const progressEl = container.querySelector('#episode-progress');
+  const progressFill = container.querySelector('#episode-progress-fill');
+  const progressThumb = container.querySelector('#episode-progress-thumb');
+  const progressTip = container.querySelector('#episode-progress-tip');
+  const progressInput = container.querySelector('#episode-progress-input');
+  const quizMarksEl = container.querySelector('#quiz-marks');
   const jumpNextQuizBtn = container.querySelector('#jump-next-quiz-btn');
   const jumpNextQuizTime = container.querySelector('#jump-next-quiz-time');
   const quickManualClipBtn = container.querySelector('#quick-manual-clip-btn');
@@ -1085,7 +1104,34 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     listeningStops = buildListeningStops(transcriptLines, clips, introWindows, listeningGapSeconds);
   }
 
+  const getDuration = () => ytController?.getDuration?.() || Number(video?.duration) || 0;
+
+  function showTime(timeSec) {
+    if (isScrubbing) return;
+    const duration = getDuration();
+    const percent = duration > 0 ? Math.min(100, (timeSec / duration) * 100) : 0;
+    timeReadoutEl.textContent = formatTime(timeSec);
+    totalTimeEl.textContent = duration > 0 ? ` / ${formatTime(duration)}` : '';
+    progressFill.style.width = `${percent}%`;
+    progressThumb.style.left = `${percent}%`;
+    progressInput.max = String(Math.floor(duration));
+    progressInput.value = String(Math.floor(timeSec));
+    progressInput.setAttribute('aria-valuetext', `${formatTime(timeSec)} of ${formatTime(duration)}`);
+  }
+
+  function renderQuizMarks() {
+    const duration = getDuration();
+    const stops = quizMode && duration > 0 ? getActiveStops().filter((c) => c.timestamp <= duration) : [];
+    const html = stops
+      .map((c) => `<i class="quiz-mark" style="left:${((c.timestamp / duration) * 100).toFixed(3)}%"></i>`)
+      .join('');
+    if (html === quizMarksHtml) return;
+    quizMarksHtml = html;
+    quizMarksEl.innerHTML = html;
+  }
+
   function updateNextQuizButton(timeSec) {
+    renderQuizMarks();
     const next = quizMode
       ? getActiveStops().find((c) => !triggeredClipIds.has(c.id) && c.timestamp >= timeSec - 0.5)
       : null;
@@ -1095,25 +1141,19 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     jumpNextQuizTime.textContent = formatTime(next.timestamp);
   }
 
-  jumpNextQuizBtn.addEventListener('click', () => {
-    const id = jumpNextQuizBtn.dataset.nextClipId;
-    const clip = getActiveStops().find((c) => c.id === id);
-    if (!clip) return;
-    const target = Math.max(
-      0,
-      clip.lineStart != null ? clip.lineStart - 1 : clip.timestamp - 3
-    );
+  /** Start a moment before a quiz, so its line plays first. */
+  function jumpToQuiz(clip) {
+    seekToTime(Math.max(0, clip.lineStart != null ? clip.lineStart - 1 : clip.timestamp - 3));
     triggeredClipIds.delete(clip.id);
-    if (recentlyCompletedClipId === clip.id) recentlyCompletedClipId = null;
-    pendingSeek = { target, expiresAt: Date.now() + 1200 };
-    currentTimeDisplay = target;
-    lastPolledTime = target;
-    timeReadoutEl.textContent = formatTime(target);
-    updateSubtitleDisplay(target);
-    updateSkipIntroButton(target);
-    updateNextQuizButton(target);
-    ytController?.seekTo(target, true);
-    ytController?.play();
+    recentlyCompletedClipId = null;
+    updateNextQuizButton(currentTimeDisplay);
+    if (hasPlayed) ytController?.play();
+    else startPlayback();
+  }
+
+  jumpNextQuizBtn.addEventListener('click', () => {
+    const clip = getActiveStops().find((c) => c.id === jumpNextQuizBtn.dataset.nextClipId);
+    if (clip) jumpToQuiz(clip);
   });
 
   function renderClipsList() {
@@ -1375,7 +1415,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         const cur = ytController.getCurrentTime();
         currentTimeDisplay = cur;
         lastPolledTime = cur;
-        timeReadoutEl.textContent = formatTime(cur);
+        showTime(cur);
       }
     };
   }
@@ -1521,7 +1561,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           }
           currentTimeDisplay = cur;
           lastPolledTime = cur;
-          timeReadoutEl.textContent = formatTime(cur);
+          showTime(cur);
         }
         triggeredClipIds.add(clip.id);
         recentlyCompletedClipId = clip.id;
@@ -1595,7 +1635,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     settlePendingSeek(rawTime);
     const nowTime = pendingSeek ? pendingSeek.target : rawTime;
     currentTimeDisplay = nowTime;
-    timeReadoutEl.textContent = formatTime(nowTime);
+    showTime(nowTime);
 
     // Handle active Replay Line auto-pause (wait until YouTube actually seeks back before checking end!)
     if (activeReplay) {
@@ -1613,7 +1653,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         ytController.pause();
         currentTimeDisplay = rawTime;
         lastPolledTime = rawTime;
-        timeReadoutEl.textContent = formatTime(rawTime);
+        showTime(rawTime);
         done?.();
         return;
       }
@@ -1865,8 +1905,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       if (!activeModal) showBars({ top: true, bottom: true }); // never tab through controls that are hidden
       return;
     }
-    const tag = document.activeElement?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || activeModal) return;
+    const active = document.activeElement;
+    const isSlider = active?.type === 'range';
+    if ((/^(INPUT|TEXTAREA|SELECT)$/.test(active?.tagName) && !isSlider) || activeModal) return;
+    if (isSlider && active !== progressInput && e.key.startsWith('Arrow')) return;
     if (e.code === 'Space') {
       e.preventDefault();
       togglePlayPause();
@@ -1895,17 +1937,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   quickManualClipBtn.addEventListener('click', openManualClipDialog);
   drawerManualClipBtn.addEventListener('click', openManualClipDialog);
 
-  function seekByDelta(deltaSeconds) {
-    const base = pendingSeek
-      ? pendingSeek.target
-      : ytController?.isReady()
-        ? ytController.getCurrentTime()
-        : currentTimeDisplay;
-    const duration = ytController?.isReady() ? ytController.getDuration() : 0;
-    let target = Math.max(0, base + deltaSeconds);
-    if (duration > 0) target = Math.min(duration, target);
+  /** Quizzes behind the new position count as passed, and going back brings the later ones back. */
+  function seekToTime(seconds) {
+    const base = getSeekBase();
+    const duration = getDuration();
+    const target = Math.max(0, duration > 0 ? Math.min(duration, seconds) : seconds);
 
-    if (deltaSeconds < 0) {
+    if (target < base) {
       recentlyCompletedClipId = null;
       for (const c of getActiveStops()) {
         if (c.timestamp > target - 0.5) {
@@ -1924,13 +1962,92 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     pendingSeek = { target, expiresAt: Date.now() + 1200 };
     lastPolledTime = target;
     currentTimeDisplay = target;
-    timeReadoutEl.textContent = formatTime(target);
+    showTime(target);
     updateSubtitleDisplay(target);
     updateSkipIntroButton(target);
     updateNextQuizButton(target);
     ytController?.seekTo(target, true);
     startSubtitleSyncLoop();
   }
+
+  function getSeekBase() {
+    if (pendingSeek) return pendingSeek.target;
+    return ytController?.isReady() ? ytController.getCurrentTime() : currentTimeDisplay;
+  }
+
+  const seekByDelta = (deltaSeconds) => seekToTime(getSeekBase() + deltaSeconds);
+
+  // --- Progress bar ---
+
+  const MARK_REACH_PX = 8;
+
+  /** What is under the pointer: a moment, and the quiz block there if there is one. */
+  function readProgress(clientX) {
+    const rect = progressEl.getBoundingClientRect();
+    const duration = getDuration();
+    const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
+    const toX = (time) => (time / duration) * rect.width;
+    const stops = quizMode ? getActiveStops() : [];
+    // Closely packed blocks must leave room to click between them
+    const reach = Math.min(MARK_REACH_PX, rect.width / stops.length / 4);
+    const clip = stops
+      .filter((c) => Math.abs(toX(c.timestamp) - x) <= reach)
+      .sort((a, b) => Math.abs(toX(a.timestamp) - x) - Math.abs(toX(b.timestamp) - x))[0];
+    return { x, width: rect.width, time: (x / rect.width) * duration, clip };
+  }
+
+  function showProgressTip({ x, width, time, clip }) {
+    progressTip.textContent = clip ? `Quiz ${formatTime(clip.timestamp)}` : formatTime(time);
+    progressTip.hidden = false;
+    const half = progressTip.offsetWidth / 2;
+    progressTip.style.left = `${Math.max(half, Math.min(width - half, x))}px`;
+  }
+
+  progressEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || activeModal || getDuration() <= 0) return;
+    e.preventDefault();
+    progressEl.setPointerCapture(e.pointerId);
+    isScrubbing = true;
+    previewScrub(readProgress(e.clientX));
+  });
+
+  function previewScrub(at) {
+    showProgressTip(at);
+    const percent = (at.x / at.width) * 100;
+    progressFill.style.width = `${percent}%`;
+    progressThumb.style.left = `${percent}%`;
+    timeReadoutEl.textContent = formatTime(at.time);
+  }
+
+  progressEl.addEventListener('pointermove', (e) => {
+    if (getDuration() <= 0) return;
+    const at = readProgress(e.clientX);
+    if (isScrubbing) previewScrub(at);
+    else showProgressTip(at);
+  });
+
+  progressEl.addEventListener('pointerup', (e) => {
+    if (!isScrubbing) return;
+    isScrubbing = false;
+    if (e.pointerType === 'touch') progressTip.hidden = true;
+    const { time, clip } = readProgress(e.clientX);
+    if (clip) {
+      jumpToQuiz(clip);
+      return;
+    }
+    seekToTime(time);
+    if (!hasPlayed) startPlayback();
+  });
+
+  progressEl.addEventListener('pointercancel', () => {
+    isScrubbing = false;
+    progressTip.hidden = true;
+    showTime(currentTimeDisplay);
+  });
+  progressEl.addEventListener('pointerleave', () => {
+    if (!isScrubbing) progressTip.hidden = true;
+  });
+  progressInput.addEventListener('change', () => seekToTime(Number(progressInput.value)));
 
   seekBack10Btn.addEventListener('click', () => seekByDelta(-10));
   seekFwd10Btn.addEventListener('click', () => seekByDelta(10));
@@ -1958,7 +2075,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     pendingSeek = { target: targetTime, expiresAt: Date.now() + 1200 };
     lastPolledTime = targetTime;
     currentTimeDisplay = targetTime;
-    timeReadoutEl.textContent = formatTime(targetTime);
+    showTime(targetTime);
     updateSubtitleDisplay(targetTime);
     updateSkipIntroButton(targetTime);
     updateNextQuizButton(targetTime);
@@ -1988,7 +2105,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       pendingSeek = { target: seekTarget, expiresAt: Date.now() + 1200 };
       lastPolledTime = seekTarget;
       currentTimeDisplay = seekTarget;
-      timeReadoutEl.textContent = formatTime(seekTarget);
+      showTime(seekTarget);
       updateSubtitleDisplay(seekTarget);
       updateSkipIntroButton(seekTarget);
       updateNextQuizButton(seekTarget);
@@ -2254,7 +2371,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           ? video.lastPosition
           : 0;
     currentTimeDisplay = previewResumeTime;
-    timeReadoutEl.textContent = formatTime(previewResumeTime);
+    showTime(previewResumeTime);
     if (!playWanted) posterLabel.textContent = previewResumeTime > 0 ? `Continue · ${formatTime(previewResumeTime)}` : 'Play';
 
     await refreshClips();
@@ -2283,7 +2400,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           const t = ytController?.getCurrentTime?.() ?? currentTimeDisplay;
           if (!pendingSeek) {
             currentTimeDisplay = t;
-            timeReadoutEl.textContent = formatTime(t);
+            showTime(t);
             updateSubtitleDisplay(t);
             updateSkipIntroButton(t);
           }
@@ -2358,7 +2475,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         pendingSeek = { target: resumeTime, expiresAt: Date.now() + 1200 };
         lastPolledTime = resumeTime;
         currentTimeDisplay = resumeTime;
-        timeReadoutEl.textContent = formatTime(resumeTime);
+        showTime(resumeTime);
         updateSubtitleDisplay(resumeTime);
         updateSkipIntroButton(resumeTime);
         updateNextQuizButton(resumeTime);
