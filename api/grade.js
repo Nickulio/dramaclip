@@ -1,4 +1,5 @@
 import { callGeminiGenerate } from './_gemini.js';
+import { withoutEmDashes } from './_text.js';
 
 function parseBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
@@ -105,15 +106,17 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Invalid JSON request body.' });
   }
 
-  const word = String(body.word || '').trim();
-  const pinyin = String(body.pinyin || '').trim();
-  const meanings = String(body.meanings || body.meaning || '').trim();
-  const sentence = String(body.sentence || '').trim();
-  const contextPrevLine = String(body.contextPrevLine || '').trim();
+  // Real cards are short. The caps stop anyone from using this as a free general-purpose chatbot.
+  const field = (value, max) => String(value || '').trim().slice(0, max);
+  const word = field(body.word, 120);
+  const pinyin = field(body.pinyin, 200);
+  const meanings = field(body.meanings || body.meaning, 600);
+  const sentence = field(body.sentence, 200);
+  const contextPrevLine = field(body.contextPrevLine, 200);
   const sceneLines = Array.isArray(body.sceneLines)
-    ? body.sceneLines.map((l) => String(l || '').trim()).filter(Boolean).slice(-6)
+    ? body.sceneLines.map((l) => field(l, 200)).filter(Boolean).slice(-6)
     : [];
-  const userAnswer = String(body.userAnswer || '').trim();
+  const userAnswer = field(body.userAnswer, 500);
   const mode = body.mode === 'translate' ? 'translate' : 'grade';
   const quizMode = body.quizMode === 'listening' ? 'listening' : 'reading';
 
@@ -142,8 +145,7 @@ export default async function handler(req, res) {
       apiKey,
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 300,
+        maxOutputTokens: 1000,
         responseMimeType: 'application/json',
       },
       disableThinking: true,
@@ -161,28 +163,23 @@ export default async function handler(req, res) {
 
     if (mode === 'translate') {
       return res.status(200).json({
-        sentenceTranslation: String(parsed?.sentenceTranslation || '').trim(),
+        sentenceTranslation: withoutEmDashes(parsed?.sentenceTranslation),
       });
     }
 
-    let correct = false;
-    if (parsed?.correct === true || parsed?.correct === 'true') {
-      correct = true;
-    } else if (String(parsed?.correct).toLowerCase() === 'close') {
-      correct = 'close';
-    } else {
-      correct = false;
-    }
+    const verdict = String(parsed?.correct).toLowerCase();
+    if (!['true', 'false', 'close'].includes(verdict)) throw new Error('The answer had no verdict.');
+    const correct = verdict === 'close' ? 'close' : verdict === 'true';
 
     const feedback =
-      String(parsed?.feedback || '').trim() ||
+      withoutEmDashes(parsed?.feedback) ||
       (correct === true
         ? 'Good answer.'
         : correct === 'close'
           ? 'Close. Check the exact nuance below.'
           : 'Not quite. Review the meaning below.');
 
-    const sentenceTranslation = String(parsed?.sentenceTranslation || '').trim();
+    const sentenceTranslation = withoutEmDashes(parsed?.sentenceTranslation);
 
     return res.status(200).json({
       correct,

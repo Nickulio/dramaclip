@@ -10,6 +10,25 @@
     <meta name="apple-mobile-web-app-title" content="Dramaclip" />
     <meta name="description" content="Learn Mandarin from YouTube cdramas and shows with interactive clips and handwriting quizzes." />
 
+    <script>
+      // Apply dark paper before the first paint so launching at night never flashes white
+      try {
+        if (localStorage.getItem('dramaclip-theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#1A1917');
+        }
+      } catch {}
+      // On a weak signal, open the app without waiting for Google Fonts; they swap in when they arrive
+      setTimeout(function () {
+        var fonts = document.querySelector('link[href*="fonts.googleapis.com/css2"]');
+        if (!fonts || fonts.sheet) return;
+        fonts.remove();
+        fonts.media = 'print';
+        fonts.onload = function () { fonts.media = 'all'; };
+        document.head.appendChild(fonts);
+      }, 2000);
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

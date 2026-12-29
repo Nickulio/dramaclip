@@ -1,4 +1,5 @@
 import { deleteClip, preloadStrokeDataForChars, saveClip } from '../db.js';
+import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
 import {
   escapeHtml,
@@ -151,6 +152,7 @@ export function openClipModal({
 
   document.body.classList.add('modal-open');
   document.body.appendChild(overlay);
+  const releaseFocus = holdFocus(overlay);
 
   const form = overlay.querySelector('#clip-form');
   const hanziInput = overlay.querySelector('#clip-hanzi-input');
@@ -162,7 +164,8 @@ export function openClipModal({
   const saveBtn = overlay.querySelector('#clip-save-btn');
 
   function onKeyDown(e) {
-    if (e.key === 'Escape' && !e.isComposing) {
+    // Safari reports the Escape that closes a Pinyin candidate list as 229 without isComposing
+    if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
       e.stopPropagation();
       closeModal();
     }
@@ -172,6 +175,7 @@ export function openClipModal({
     document.removeEventListener('keydown', onKeyDown);
     document.body.classList.remove('modal-open');
     overlay.remove();
+    releaseFocus();
   }
 
   function closeModal() {
@@ -182,8 +186,16 @@ export function openClipModal({
   document.addEventListener('keydown', onKeyDown);
   overlay.querySelector('#clip-modal-close').addEventListener('click', closeModal);
   overlay.querySelector('#clip-cancel-btn').addEventListener('click', closeModal);
+  // Only a press that starts outside closes the sheet, and never while it holds unsaved text
+  const textFields = [hanziInput, pinyinInput, meaningInput, noteInput];
+  let backdropPointerDown = false;
+  overlay.addEventListener('pointerdown', (e) => {
+    backdropPointerDown = e.target === overlay;
+  });
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) closeModal();
+    const hasUnsavedText = textFields.some((el) => el.value !== el.defaultValue);
+    if (backdropPointerDown && e.target === overlay && !hasUnsavedText) closeModal();
+    backdropPointerDown = false;
   });
 
   const deleteBtn = overlay.querySelector('#clip-delete-btn');
@@ -204,7 +216,11 @@ export function openClipModal({
     const pinyin = pinyinInput.value.trim();
     const meaning = meaningInput.value.trim();
     const note = noteInput.value.trim();
-    const parsedTime = parseTimeInput(timeInput.value);
+    // The box shows whole seconds: keep the exact saved moment unless it was edited
+    const typedTime = timeInput.value.trim();
+    const timestamp =
+      !typedTime || typedTime === formatTime(initialTime) ? initialTime : parseTimeInput(typedTime);
+    const movedBy = timestamp - initialTime;
 
     if (!hanzi) {
       errorEl.textContent = 'Add the Hanzi first so we know what to save.';
@@ -227,6 +243,13 @@ export function openClipModal({
       return;
     }
 
+    if (typedTime && !/^(\d+:){0,2}\d+(\.\d+)?$/.test(typedTime)) {
+      errorEl.textContent = 'Write the time like 13:50.';
+      errorEl.hidden = false;
+      timeInput.focus();
+      return;
+    }
+
     errorEl.hidden = true;
     saveBtn.disabled = true;
     saveBtn.textContent = 'Saving…';
@@ -235,7 +258,10 @@ export function openClipModal({
       const saved = await saveClip({
         id: clip?.id,
         videoId,
-        timestamp: parsedTime,
+        timestamp,
+        // The replay range travels with the clip
+        lineStart: clip?.lineStart != null ? clip.lineStart + movedBy : null,
+        lineEnd: clip?.lineEnd != null ? clip.lineEnd + movedBy : null,
         type,
         hanzi,
         pinyin,

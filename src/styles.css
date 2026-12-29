@@ -114,8 +114,38 @@ body.modal-open .immersive-video-stage iframe {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
+}
+
+/* These sit edge to edge inside clipped frames, so draw their ring on the inside */
+.video-card-open:focus-visible,
+.starter-thumb-btn:focus-visible,
+.clip-row-main:focus-visible,
+.cc-option-row:focus-visible,
+.cc-pos-btn:focus-visible,
+.stop-mode-btn:focus-visible,
+.filter-tab:focus-visible,
+.home-mode-toggle > button:focus-visible {
+  outline-offset: -3px;
+}
+
+/* The thumbnail covers the top of that ring, so colour the whole card edge as well */
+.video-item:has(.video-card-open:focus-visible) {
+  border-color: var(--accent-text);
+}
+
+/* The file inputs are visually hidden, so show their focus on the button people see */
+.upload-file-label:has(+ input:focus-visible) {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* Opening a sheet moves focus to the sheet itself; that needs no ring */
+.modal-backdrop:focus,
+.drawer-backdrop:focus,
+.episode-drawer:focus {
+  outline: none;
 }
 
 .sr-only {
@@ -356,7 +386,7 @@ button {
 
 .text-input::placeholder {
   color: var(--ink-secondary);
-  opacity: 0.75;
+  opacity: 1;
 }
 
 .input-lg {
@@ -378,6 +408,7 @@ button {
 }
 
 .form-error {
+  overflow-wrap: anywhere;
   margin: 8px 0 0;
   color: var(--accent-text);
   font-size: 0.9rem;
@@ -543,7 +574,11 @@ button {
 }
 
 .video-item-body {
-  padding: 16px 116px 16px 16px;
+  padding: 16px;
+}
+
+.video-item-body > .ep-folio-badge {
+  margin-bottom: 6px;
 }
 
 .video-item-title {
@@ -563,9 +598,11 @@ button {
 
 .video-item-meta {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 42px;
+  padding-right: 100px;
   font-size: 0.82rem;
   line-height: 1.4;
   color: var(--ink-secondary);
@@ -958,6 +995,11 @@ button {
   animation: overlayFade 150ms ease-out;
 }
 
+/* Auto margins centre a sheet but, unlike align-items, never push a tall one off the top */
+.modal-backdrop > .paper-sheet {
+  margin: auto;
+}
+
 .paper-sheet {
   width: 100%;
   background: var(--bg-surface);
@@ -965,6 +1007,11 @@ button {
   border-radius: var(--radius);
   padding: 24px 28px;
   animation: cardSlide 150ms ease-out;
+}
+
+/* Auto margins centre the sheet but let a tall one start at the top and scroll */
+.modal-backdrop > .paper-sheet:not(.replay-bar) {
+  margin-block: auto;
 }
 
 .clip-modal-card {
@@ -999,6 +1046,7 @@ button {
   color: var(--ink-secondary);
 }
 
+.add-video-form,
 .clip-form {
   display: flex;
   flex-direction: column;
@@ -1077,8 +1125,12 @@ button {
 }
 
 .segmented-option input:focus-visible + span {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: 2px solid var(--accent-text);
+  outline-offset: -4px;
+}
+
+.segmented-option input:checked:focus-visible + span {
+  outline-color: var(--accent-ink);
 }
 
 .modal-actions {
@@ -1309,6 +1361,11 @@ button {
   color: var(--ink-secondary);
   font-size: 0.9rem;
   transition: border-color var(--motion), color var(--motion);
+}
+
+/* Room for two lines, so the writing grid does not shift mid-stroke when a hint appears */
+.quiz-char-layout .quiz-feedback {
+  min-height: 4.6em;
 }
 
 .quiz-feedback.tone-good {
@@ -1733,7 +1790,7 @@ button {
   background-color: var(--bg-surface);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: 0.92rem;
+  font-size: 1rem;
   font-weight: 500;
   line-height: 42px;
   vertical-align: middle;
@@ -1794,7 +1851,7 @@ button {
   gap: 6px;
   padding-bottom: 4px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 180px;
 }
 
 .preview-meaning {
@@ -1864,6 +1921,8 @@ button {
 /* ---------- Immersive Full-Viewport Player ---------- */
 
 .immersive-shell {
+  /* The 16:9 video is letterboxed inside the stage, so subtitles measure from the video, not the screen */
+  --video-h: min(100dvh, 56.25vw);
   position: fixed;
   inset: 0;
   width: 100%;
@@ -1914,7 +1973,7 @@ button {
   top: 0;
   left: 0;
   right: 0;
-  z-index: 30;
+  z-index: 31; /* above the bottom bar, so the open CC menu is never covered by it */
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1948,6 +2007,13 @@ button {
   opacity: 1;
   transform: translateZ(0);
   transition: opacity var(--motion), transform var(--motion);
+}
+
+.status-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .seek-controls {
@@ -2057,22 +2123,25 @@ button {
   background: var(--bg-surface);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 900px) {
+  .immersive-bottombar .status-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 740px) {
   .volume-slider-wrap {
     display: none;
   }
 }
 
-/* Intuitive CC popover menu */
-.cc-menu-wrap {
-  position: relative;
-}
-
+/* Intuitive CC popover menu: hangs from the right edge of the top bar so the subtitle it adjusts stays in view */
 .cc-popover {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  right: max(18px, env(safe-area-inset-right, 18px));
   width: min(320px, calc(100vw - 32px));
+  max-height: calc(100dvh - 88px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   padding: 0;
   border: 1px solid var(--border-ink);
   z-index: 40;
@@ -2080,7 +2149,12 @@ button {
   display: flex;
   flex-direction: column;
   gap: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.cc-popover > * {
+  flex-shrink: 0;
 }
 
 .cc-popover-head {
@@ -2235,8 +2309,9 @@ button {
 }
 
 .subtitle-line.is-pinyin-only {
+  padding: clamp(5px, calc(var(--video-h) * 0.015), 10px) clamp(10px, calc(var(--video-h) * 0.03), 20px);
   font-family: var(--font-ui);
-  font-size: clamp(0.95rem, 2.2vw, 1.25rem);
+  font-size: clamp(0.82rem, calc(var(--video-h) * 0.04), 1.25rem);
   font-weight: 500;
   letter-spacing: 0.02em;
 }
@@ -2270,8 +2345,9 @@ button {
 
 .immersive-shell[data-sub-pos="center"] .subtitle-overlay,
 .immersive-shell[data-sub-pos="center"].controls-hidden .subtitle-overlay {
+  /* 76% down the video: directly above the Chinese printed in the picture (78% to 82%) */
   top: auto;
-  bottom: 36%;
+  bottom: calc(50% - var(--video-h) * 0.26);
 }
 
 .immersive-shell[data-sub-pos="top"] .subtitle-overlay {
@@ -2328,6 +2404,11 @@ button {
   color: #A39C91;
 }
 
+/* Nothing is playing behind the error message, so do not print a subtitle over it */
+.immersive-video-stage:has(.yt-player-fallback:not([hidden])) ~ :is(.subtitle-overlay, .skip-intro-btn) {
+  display: none;
+}
+
 .immersive-shell.controls-hidden .skip-intro-btn {
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
 }
@@ -2346,6 +2427,7 @@ button {
   line-height: 1.4;
   letter-spacing: 0.04em;
   text-align: center;
+  text-wrap: balance;
 }
 
 /* Slide-over Stops Drawer */
@@ -2419,19 +2501,21 @@ button {
 /* ---------- Pause Quiz & Teach Card ---------- */
 
 .pause-quiz-backdrop {
-  align-items: flex-end;
   padding-bottom: max(24px, env(safe-area-inset-bottom, 24px));
 }
 
-@media (min-height: 680px) {
-  .pause-quiz-backdrop {
-    align-items: center;
+@media (max-height: 679px) {
+  .pause-quiz-backdrop > .paper-sheet {
+    margin-bottom: 0;
   }
+}
+
+.pause-quiz-backdrop.is-replaying > .paper-sheet {
+  margin-top: 0;
 }
 
 .pause-quiz-backdrop.is-replaying {
   background: transparent;
-  align-items: flex-start;
   padding-top: max(18px, env(safe-area-inset-top, 18px));
   padding-bottom: 0;
   pointer-events: none;
@@ -2764,6 +2848,40 @@ button {
   color: var(--ink-secondary);
 }
 
+/* iPad landscape, laptops and phones: trim the air so Continue stays on screen without scrolling */
+@media (max-height: 900px) {
+  .teach-card {
+    padding-block: 16px;
+  }
+
+  .teach-card .quiz-header {
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+
+  .teach-verdict {
+    padding-block: 8px;
+    margin-bottom: 8px;
+  }
+
+  .teach-entry {
+    padding-block: 8px 10px;
+  }
+
+  .teach-context {
+    padding-block: 10px;
+  }
+
+  .teach-actions {
+    margin-top: 12px;
+    gap: 8px;
+  }
+
+  .teach-card .listen-replay-note {
+    display: none;
+  }
+}
+
 /* ---------- Shared Navigation Tabs ---------- */
 
 .header-left-group {
@@ -2824,6 +2942,7 @@ button {
   gap: 7px;
   min-height: 44px;
   padding: 0 16px;
+  white-space: nowrap;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -2853,6 +2972,21 @@ button {
   color: var(--ink);
   font-weight: 600;
   border-bottom-color: var(--accent);
+}
+
+@media (min-width: 781px) and (max-width: 900px) {
+  .header-left-group {
+    gap: 18px;
+  }
+
+  .nav-add-btn {
+    margin-right: 6px;
+    padding: 0 12px;
+  }
+
+  .nav-tab {
+    padding: 0 9px;
+  }
 }
 
 .nav-due-count {
@@ -2988,6 +3122,7 @@ button {
 }
 
 .backup-actions {
+  margin-top: 16px;
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
@@ -3061,7 +3196,7 @@ button {
   aspect-ratio: 16 / 9;
   width: 100%;
   height: auto;
-  align-self: center;
+  align-self: stretch;
   overflow: hidden;
 }
 
@@ -3213,7 +3348,7 @@ button {
   text-decoration: underline;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 780px), (max-width: 900px) and (orientation: portrait) {
   .starter-card {
     grid-template-columns: 1fr;
   }
@@ -3310,10 +3445,6 @@ button {
     flex-wrap: wrap;
   }
 
-  .cc-menu-wrap {
-    position: static;
-  }
-
   .cc-popover {
     top: calc(100% + 6px);
     left: max(16px, env(safe-area-inset-left, 16px));
@@ -3336,6 +3467,15 @@ button {
   .player-header-controls {
     width: 100%;
     justify-content: flex-end;
+  }
+
+  .player-header .player-header-left {
+    flex-basis: 200px;
+  }
+
+  .player-header .player-header-controls {
+    width: auto;
+    margin-left: auto;
   }
 
   .video-stage {
@@ -3415,17 +3555,37 @@ button {
     gap: 4px 12px;
   }
 
+  .main-nav {
+    gap: 2px;
+    justify-content: space-between;
+  }
+
+  .nav-add-long {
+    display: none;
+  }
+
   .nav-tab {
-    padding: 0 10px;
+    gap: 5px;
+    padding: 0 5px;
     font-size: 0.84rem;
   }
 
   .nav-add-btn {
-    padding: 0 10px;
+    padding: 0 9px;
     font-size: 0.82rem;
   }
 
-  .paper-sheet {
+  .starter-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .quiz-char-controls .btn {
+    gap: 6px;
+    padding: 0 6px;
+    font-size: 0.84rem;
+  }
+
+  .paper-sheet:not(.cc-popover, .replay-bar) {
     padding: 20px 18px;
   }
 
@@ -3458,6 +3618,7 @@ button {
   }
 
   .immersive-bottombar {
+    flex-wrap: wrap;
     gap: 6px;
     padding: 8px max(10px, env(safe-area-inset-right, 10px))
       calc(8px + env(safe-area-inset-bottom, 0px))
@@ -3473,13 +3634,50 @@ button {
     font-size: 0.78rem;
   }
 
-  .immersive-bottombar .status-hint {
+  .immersive-bottombar .status-left {
+    width: 100%;
+    justify-content: space-between;
+    gap: 5px;
+  }
+
+  .immersive-bottombar .status-right {
+    width: 100%;
+  }
+
+  .immersive-bottombar .status-right .btn {
+    flex: 1;
+  }
+
+  /* The bar is two rows tall on phones, so keep these clear of it */
+  .skip-intro-btn,
+  .immersive-shell[data-sub-pos="low"] .subtitle-overlay {
+    bottom: calc(122px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Labels fit on one line without the icons, and nothing is pushed off the left edge */
+  .immersive-topbar .quiz-toggle,
+  .immersive-topbar #open-drawer-btn {
+    padding: 0 9px;
+    font-size: 0.84rem;
+  }
+
+  .immersive-topbar .quiz-toggle .lucide-icon,
+  .immersive-topbar #open-drawer-btn .lucide-icon {
     display: none;
   }
 
-  .immersive-bottombar #quick-manual-clip-btn {
-    padding: 0 10px;
-    font-size: 0.8rem;
+  .quiz-header-left {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    min-width: 0;
+  }
+
+  .quiz-header-right {
+    flex-shrink: 0;
+  }
+
+  .quiz-header .btn {
+    white-space: nowrap;
   }
 
   .preview-row-actions {
@@ -3679,6 +3877,7 @@ body.drawer-open {
 }
 
 .slider-controls-group {
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 12px;
@@ -3697,6 +3896,11 @@ body.drawer-open {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+#shelf-range-label {
+  min-width: 88px;
+  text-align: right;
 }
 
 .slider-arrow-btn {
@@ -3956,7 +4160,26 @@ body.drawer-open {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.episode-drawer :is(.episode-drawer-head, .drawer-mode-bar, .starter-ep-row, .starter-ep-footer) {
+  padding-left: 20px;
+  padding-right: max(20px, env(safe-area-inset-right, 20px));
+}
+
+.episode-drawer .starter-ep-footer {
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-height: 500px) {
+  .episode-drawer {
+    overflow-y: auto;
+  }
+
+  .episode-drawer-list {
+    flex: none;
+    overflow: visible;
+  }
 }
 
 /* Custom flat editorial range sliders (Stats & Settings) */
@@ -4095,6 +4318,20 @@ body.drawer-open {
 }
 
 @media (max-width: 520px) {
+  .colophon-left .colophon-sep,
+  .colophon-right > :nth-child(4) {
+    display: none;
+  }
+
+  #shelf-range-label {
+    min-width: 0;
+  }
+
+  .library-controls .filter-tabs,
+  .library-controls .layout-switch {
+    order: 1;
+  }
+
   .filter-tab {
     min-height: 40px;
     padding: 0 10px;
@@ -4475,10 +4712,12 @@ body.drawer-open {
   }
 
   .coverage-pin {
-    width: 20px;
+    width: 8px;
     height: 20px;
-    font-size: 0.65rem;
-    letter-spacing: -0.02em;
+  }
+
+  .coverage-pin span {
+    display: none;
   }
 }
 
@@ -4517,6 +4756,7 @@ body.drawer-open {
 }
 
 .cc-pos-btn {
+  min-width: 44px;
   min-height: 44px;
   padding: 0 10px;
   border: 0;
@@ -4669,6 +4909,7 @@ body.drawer-open {
 }
 
 .hero-mode-sub {
+  text-wrap: balance;
   font-size: 0.76rem;
   line-height: 1.3;
   color: var(--ink-secondary);
@@ -4715,7 +4956,7 @@ body.drawer-open {
 }
 
 .mode-chooser-ep-title {
-  font-family: var(--font-editorial);
+  font-family: var(--font-display);
   font-size: 1.15rem;
   font-weight: 500;
   color: var(--ink);
@@ -4850,6 +5091,11 @@ body.drawer-open {
   gap: 2px;
   min-width: 0;
   flex: 1 1 220px;
+}
+
+.study-mode-strip-left p,
+.analyze-panel-head p {
+  margin: 0;
 }
 
 .study-mode-strip-actions {
@@ -5117,6 +5363,13 @@ body.drawer-open {
 }
 
 @media (pointer: coarse) {
+  .slider-arrow-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .speed-cycle-btn,
   .home-mode-toggle > button,
   .study-mode-group .cc-pos-btn,
@@ -5129,11 +5382,17 @@ body.drawer-open {
     min-width: 44px;
   }
 
+  .slider-arrow-btn,
   .layout-switch-btn {
     width: 44px;
     height: 44px;
     min-width: 44px;
     min-height: 44px;
+  }
+
+  .hero-progress-seg {
+    height: 44px;
+    margin-block: -13px;
   }
 }
 
@@ -5255,4 +5514,20 @@ body.drawer-open {
 
 .stop-mode-btn.is-active:hover {
   opacity: 0.92;
+}
+
+/* The replay bar has its own Pause and Back buttons, so the player chip steps aside */
+body.modal-open .immersive-shell .tap-reveal-corner {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

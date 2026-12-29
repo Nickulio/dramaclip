@@ -1,4 +1,5 @@
 import { saveVideo } from '../db.js';
+import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
 import { extractYouTubeId, fetchYouTubeTitle } from '../utils.js';
 
@@ -94,6 +95,7 @@ export function openAddVideoModal({ onAdded, onClose } = {}) {
     document.removeEventListener('keydown', onKeyDown);
     document.body.classList.remove('modal-open');
     overlay.remove();
+    releaseFocus();
     onClose?.();
   }
 
@@ -150,6 +152,7 @@ export function openAddVideoModal({ onAdded, onClose } = {}) {
   });
 
   document.body.appendChild(overlay);
+  const releaseFocus = holdFocus(overlay);
   if (window.matchMedia('(pointer: fine)').matches) {
     input.focus();
   }

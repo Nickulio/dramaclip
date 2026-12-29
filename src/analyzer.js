@@ -5,6 +5,7 @@ import {
   CONVERSATIONAL_PHRASE_KEYS,
   NOISE_MEANING_RE,
 } from './conversationalPhrases.js';
+import { stopTiming } from './retimeStops.js';
 
 const HANZI_WORD_RE = /^[\u3400-\u4DBF\u4E00-\u9FFF]+$/;
 const MIN_SPACING_SECONDS = 90;
@@ -229,15 +230,6 @@ function lineHanziLength(text) {
   return m ? m.length : 0;
 }
 
-function computeStopTiming(line) {
-  const lineStart = Math.max(0, Number(line.start) || 0);
-  const dur = Math.min(8, Math.max(1.2, Number(line.dur) || 2.5));
-  const lineEnd = Number((lineStart + dur).toFixed(2));
-  // Pause right AFTER the subtitle line finishes (+0.2s natural breath)
-  const stopTimestamp = Number((lineEnd + 0.2).toFixed(2));
-  return { lineStart, lineEnd, stopTimestamp };
-}
-
 function isSpacedEnough(selectedStops, stopTime, spacing) {
   return selectedStops.every(
     (existing) => Math.abs(existing.timestamp - stopTime) >= spacing
@@ -245,7 +237,7 @@ function isSpacedEnough(selectedStops, stopTime, spacing) {
 }
 
 function buildStopFromOccurrence(cand, occ, extra = {}) {
-  const { lineStart, lineEnd, stopTimestamp } = computeStopTiming(occ.line);
+  const { lineStart, lineEnd, stopTimestamp } = stopTiming(occ.line, occ.line.nextStart);
   return {
     id: `auto-${cand.word}-${Math.round(stopTimestamp * 10)}`,
     hanzi: cand.word,
@@ -299,9 +291,9 @@ export function analyzeTranscript({
   minSpacingSeconds = MIN_SPACING_SECONDS,
 }) {
   const segmenter = createWordSegmenter();
-  const cleanLines = (Array.isArray(lines) ? lines : []).filter(
-    (l) => l && l.text && Number.isFinite(l.start)
-  );
+  const cleanLines = (Array.isArray(lines) ? lines : [])
+    .filter((l) => l && l.text && Number.isFinite(l.start))
+    .map((l, i, all) => ({ ...l, nextStart: all[i + 1]?.start }));
 
   const wordOccurrences = new Map();
   const allRecognizedWords = new Set();
@@ -465,7 +457,7 @@ export function analyzeTranscript({
       let chosenOcc = null;
       for (const occ of cand.occurrences) {
         if (usedLineIndices.has(occ.index)) continue;
-        const { stopTimestamp } = computeStopTiming(occ.line);
+        const { stopTimestamp } = stopTiming(occ.line, occ.line.nextStart);
         if (stopTimestamp < winStart || stopTimestamp > winEnd) continue;
         if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
           chosenOcc = occ;
@@ -492,7 +484,7 @@ export function analyzeTranscript({
     let chosenOcc = null;
     for (const occ of cand.occurrences) {
       if (usedLineIndices.has(occ.index)) continue;
-      const { stopTimestamp } = computeStopTiming(occ.line);
+      const { stopTimestamp } = stopTiming(occ.line, occ.line.nextStart);
       if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
         chosenOcc = occ;
         break;
@@ -595,7 +587,7 @@ function findDirectOccurrence(word, parsedLines, usedLineIndices, selectedStops,
     return q(b) - q(a);
   });
   for (const item of hits) {
-    const { stopTimestamp } = computeStopTiming(item.line);
+    const { stopTimestamp } = stopTiming(item.line, item.line.nextStart);
     if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
       return {
         index: item.index,
@@ -638,7 +630,7 @@ export function buildStopsFromCuratedPicks({
       let chosenOcc = null;
       for (const occ of cand.occurrences) {
         if (usedLineIndices.has(occ.index)) continue;
-        const { stopTimestamp } = computeStopTiming(occ.line);
+        const { stopTimestamp } = stopTiming(occ.line, occ.line.nextStart);
         if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
           chosenOcc = occ;
           break;
@@ -668,7 +660,7 @@ export function buildStopsFromCuratedPicks({
       );
       if (!hit) continue;
       usedLineIndices.add(hit.index);
-      const { lineStart, lineEnd, stopTimestamp } = computeStopTiming(hit.line);
+      const { lineStart, lineEnd, stopTimestamp } = stopTiming(hit.line, hit.line.nextStart);
       const info = lexicon ? lookupEnhancedWord(word, lexicon) : null;
       selectedStops.push({
         id: `auto-${word}-${Math.round(stopTimestamp * 10)}`,

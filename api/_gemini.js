@@ -43,7 +43,8 @@ async function discoverFlashModels(apiKey) {
     const resp = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(
         apiKey
-      )}`
+      )}`,
+      { signal: AbortSignal.timeout(4000) }
     );
     if (resp.ok) {
       const data = await resp.json();
@@ -81,6 +82,16 @@ export function getConfiguredModelList() {
   return [...new Set(list)];
 }
 
+/** Google names the limit that was hit. A per-day one will not come back by waiting a few seconds. */
+function readQuotaError(errJson) {
+  const details = Array.isArray(errJson?.error?.details) ? errJson.error.details : [];
+  const quotaIds = details.flatMap((d) => d?.violations || []).map((v) => String(v?.quotaId || ''));
+  return {
+    daily: quotaIds.some((id) => /PerDay/i.test(id)),
+    retryAfterSeconds: Math.ceil(parseFloat(details.find((d) => d?.retryDelay)?.retryDelay)) || 0,
+  };
+}
+
 /**
  * Call Gemini generateContent using GEMINI_MODEL (or DEFAULT_GEMINI_MODEL) with fallback
  * to the next-newest Flash model and live /v1beta/models discovery on 404.
@@ -90,6 +101,7 @@ export async function callGeminiGenerate({
   contents,
   generationConfig = {},
   disableThinking = false,
+  busyRetries = 0, // extra tries of the preferred model when Google says it is overloaded
   perAttemptTimeoutMs = 24000,
   maxTotalMs = 48000,
 }) {
@@ -97,8 +109,8 @@ export async function callGeminiGenerate({
   const modelsToTry = getConfiguredModelList();
   let discoveredAppended = false;
   const errors = [];
-  let sawRateLimit = false;
-  let lastStatus = 502;
+  const quotaErrors = [];
+  let firstStatus = 0; // Why the preferred model failed
 
   for (let i = 0; i < modelsToTry.length; i++) {
     const remainingTotal = maxTotalMs - (Date.now() - startedAt);
@@ -117,6 +129,8 @@ export async function callGeminiGenerate({
       ? isGemini3
         ? [
             { ...generationConfig, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
+            // Gemini 3.8 Flash refuses MINIMAL, and its default would spend the whole answer on thinking
+            { ...generationConfig, thinkingConfig: { thinkingLevel: 'LOW' } },
             { ...generationConfig },
           ]
         : [
@@ -151,11 +165,11 @@ export async function callGeminiGenerate({
         );
 
         if (!resp.ok) {
-          lastStatus = resp.status;
           const errText = await resp.text().catch(() => '');
           let brief = errText.slice(0, 260);
+          let errJson = null;
           try {
-            const errJson = JSON.parse(errText);
+            errJson = JSON.parse(errText);
             if (errJson?.error?.message) brief = errJson.error.message;
           } catch {
             // Keep raw slice
@@ -169,8 +183,16 @@ export async function callGeminiGenerate({
             continue;
           }
 
-          if (resp.status === 429) sawRateLimit = true;
+          if (resp.status === 503 && i === 0 && busyRetries > 0) {
+            busyRetries -= 1;
+            cfgIdx -= 1;
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            continue;
+          }
+
+          if (resp.status === 429) quotaErrors.push(readQuotaError(errJson));
           errors.push(`${model} (HTTP ${resp.status}): ${brief}`);
+          firstStatus = firstStatus || resp.status;
 
           // If a static model returns 404, query /v1beta/models once to append any newer active Flash models
           if (resp.status === 404 && !discoveredAppended) {
@@ -181,7 +203,8 @@ export async function callGeminiGenerate({
             }
           }
 
-          if (resp.status === 404 || resp.status === 429 || resp.status >= 500) {
+          // A backup model that dislikes the request says nothing about why we needed a backup
+          if (resp.status === 404 || resp.status === 429 || resp.status >= 500 || i > 0) {
             break;
           }
 
@@ -206,7 +229,7 @@ export async function callGeminiGenerate({
         return { rawText, model };
       } catch (err) {
         if (err?.name === 'AbortError') {
-          errors.push(`${model}: timed out after ${Math.round(perAttemptTimeoutMs / 1000)}s`);
+          errors.push(`${model}: timed out after ${Math.round(attemptTimeout / 1000)}s`);
           break;
         }
         if (
@@ -223,9 +246,16 @@ export async function callGeminiGenerate({
         clearTimeout(timer);
       }
     }
+    firstStatus = firstStatus || 502; // Timed out or answered nothing
   }
 
   const finalErr = new Error(errors.join(' | ') || 'Gemini API call failed');
-  finalErr.httpStatus = sawRateLimit ? 429 : lastStatus;
+  finalErr.httpStatus = quotaErrors.length > 0 ? 429 : firstStatus;
+  // Only "come back tomorrow" when every model that exists is out for the day
+  finalErr.dailyQuota =
+    quotaErrors.length > 0 &&
+    quotaErrors.every((q) => q.daily) &&
+    errors.every((e) => /HTTP 4(04|29)\)/.test(e));
+  finalErr.retryAfterSeconds = quotaErrors[0]?.retryAfterSeconds || 0;
   throw finalErr;
 }

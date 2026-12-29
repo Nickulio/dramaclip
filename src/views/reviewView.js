@@ -22,6 +22,7 @@ function highlightWord(sentence, word) {
 }
 
 export function renderReviewView(container, { onNavigate, onWatchMoment }) {
+  const PRACTICE_SIZE = 15;
   let cards = [];
   let stats = { knownCount: 0, deckCount: 0, dueCount: 0, streak: 0 };
   let activeModal = null;
@@ -123,7 +124,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
       reviewCtaSub.textContent =
         'Due phrases come first. Missed ones return soon; familiar ones wait a little longer.';
     } else {
-      startReviewLabel.textContent = `Practice deck (${cards.length})`;
+      startReviewLabel.textContent = `Practice deck (${Math.min(PRACTICE_SIZE, cards.length)})`;
       reviewCtaSub.textContent =
         "You're all caught up for now. Take a breather, or practice any phrase early below.";
     }
@@ -266,9 +267,9 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
         onMarkedKnown: async () => {
           // Word already marked known and removed from reviewDeck inside modal
         },
-        onContinue: async (shouldAdvance) => {
+        onContinue: async (shouldAdvance, { dismissed = false } = {}) => {
           activeModal = null;
-          if (!shouldAdvance || destroyed) {
+          if (!shouldAdvance || dismissed || destroyed) {
             await refresh();
             return;
           }
@@ -284,7 +285,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
   startReviewBtn.addEventListener('click', () => {
     const now = Date.now();
     const dueCards = cards.filter((c) => (c.dueAt || 0) <= now);
-    const queue = dueCards.length > 0 ? dueCards : cards.slice(0, 15);
+    const queue = dueCards.length > 0 ? dueCards : cards.slice(0, PRACTICE_SIZE);
     runReviewQueue(queue);
   });
 

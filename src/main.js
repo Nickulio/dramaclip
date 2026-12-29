@@ -12,8 +12,13 @@ const CURRENT_CLIENT_EPOCH = 'fresh_start_2026_12_28_v1';
 
 const appRoot = document.getElementById('app');
 let activeView = null;
+let newVersionReady = false;
 
 function mountRoute() {
+  if (newVersionReady) {
+    window.location.reload();
+    return;
+  }
   if (activeView) {
     activeView.destroy?.();
     activeView = null;
@@ -94,12 +99,25 @@ async function boot() {
     }
   }
 
-  // Mount immediately so a slow or blocked IndexedDB connection can never leave a blank page
-  mountRoute();
+  // Theme first: views read it while they render, and its cached value applies synchronously.
+  // Neither call waits, so a slow or blocked IndexedDB connection can never leave a blank page.
   initTheme();
+  mountRoute();
 }
 
 boot();
+
+// A Home Screen app can stay in memory for days. When it comes back to the front, look for a newer
+// build and load it at the next screen change, never in the middle of an episode or a quiz.
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !import.meta.env.PROD) return;
+  try {
+    const resp = await fetch('/index.html', { cache: 'no-store' });
+    if (resp.ok) newVersionReady = !(await resp.text()).includes(new URL(import.meta.url).pathname);
+  } catch {
+    // Offline: keep using the version that is open
+  }
+});
 
 // Register Service Worker only in production builds; in local dev, unregister stale SWs so Vite HMR is never shadowed
 if ('serviceWorker' in navigator) {

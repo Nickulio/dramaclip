@@ -6,8 +6,13 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
 
 - **Automatic Episode Analysis**
   - Paste any YouTube URL or 11-character video ID.
-  - `/api/transcript` fetches Chinese captions directly from YouTube (preferring manual `zh-Hans`/`zh-CN`/`zh`, then other manual `zh*`, then auto-generated Chinese) and caches the transcript in IndexedDB so each episode is fetched once per device.
-  - If a video only has burned-in subtitles (no YouTube caption track), click **Read burned-in subtitles (Gemini)** to have Gemini 2.5 Flash read the on-screen Chinese subtitles directly from the video frames in 5-minute chunks and cache them in IndexedDB—or upload an `.srt`/`.vtt` file.
+  - Reading starts by itself. `/api/transcript` fetches the video's own caption tracks: a human-made track in *any* language says to the millisecond when each burned-in subtitle is up ([`src/captionClock.js`](src/captionClock.js)).
+  - Gemini then takes a quick look at ten one-second snapshots to see what is printed on screen ([`src/episodeReader.js`](src/episodeReader.js)), which decides the rest:
+    - Burned-in Chinese is read caption by caption, so pinyin appears and leaves with the text on screen.
+    - A Chinese caption track is used as is, but only if it says the same as the picture. Some are machine translated back from English.
+    - Nothing Chinese to read anywhere: the dialogue is written down by ear.
+    - No captions at all: the picture is read second by second, which is good to about half a second.
+  - Every part is saved to IndexedDB as it comes in, so an interrupted episode carries on where it stopped. Uploading an `.srt`/`.vtt` file works too, and one in another language gives the exact times.
   - Preview and prune the chosen stops, adjust stop count, or tap **I know this** on words you already know before watching.
 - **App-Level Immersive Watch Mode**
   - Fills the viewport edge-to-edge without YouTube's native fullscreen (`playsinline=1`, `fs=0`), so interactive flashcards and subtitles work cleanly on iPadOS.
@@ -52,7 +57,7 @@ When Dramaclip analyzes an episode transcript ([`src/analyzer.js`](src/analyzer.
 4. **Best Example Line & Spacing**
    - For each candidate word, all subtitle lines containing it are ranked by clarity—preferring natural sentence length (`5–22` Hanzi) and the **fewest other unknown words**.
    - Candidates are selected greedily in score order while enforcing a minimum gap between stops (**90 seconds** by default, configurable in **Stats & Settings**).
-   - Each stop's pause timestamp is placed **right after the chosen subtitle line finishes** (`lineEnd + 0.2s`), sorted chronologically across the episode.
+   - Each stop's pause timestamp is placed **right after the chosen subtitle line finishes** (`lineEnd + 0.2s`, or just before the next line if that comes sooner), sorted chronologically across the episode.
 
 ---
 
@@ -60,9 +65,9 @@ When Dramaclip analyzes an episode transcript ([`src/analyzer.js`](src/analyzer.
 
 - **Frontend:** Vite + Vanilla JS (ES modules), `idb`, `hanzi-writer`, `pinyin-pro`, `lucide`
 - **Backend (Vercel Serverless Functions):**
-  - `api/transcript.js` — YouTube Chinese caption track fetcher
-  - `api/ocr-subs.js` — Gemini 2.5 Flash chunked burned-in Chinese subtitle reader
-  - `api/grade.js` — Gemini API answer grader & contextual sentence translator
+  - `api/transcript.js`: a video's own captions, as subtitle times plus its Chinese track
+  - `api/ocr-subs.js`: Gemini reading Chinese off the screen (or by ear)
+  - `api/grade.js`: Gemini API answer grader & contextual sentence translator
 - **Offline / PWA:** `public/manifest.json`, `public/sw.js`, IndexedDB caching for videos, transcripts, bundled dictionaries, stroke data, review deck, and known words
 
 ---
@@ -72,6 +77,7 @@ When Dramaclip analyzes an episode transcript ([`src/analyzer.js`](src/analyzer.
 ```bash
 npm install
 npm run dev
+npm test
 ```
 
 To test on your iPad on the same Wi-Fi network, Vite binds with `host: true`—open the printed **Network** URL (`http://<your-mac-ip>:5173`) in Safari.

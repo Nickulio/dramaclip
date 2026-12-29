@@ -1,4 +1,5 @@
 import { callGeminiGenerate } from './_gemini.js';
+import { withoutEmDashes } from './_text.js';
 
 function parseBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
@@ -128,8 +129,7 @@ export default async function handler(req, res) {
       apiKey,
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
-        temperature: 0.3,
-        maxOutputTokens: 2000,
+        maxOutputTokens: 4000,
         responseMimeType: 'application/json',
       },
       disableThinking: true,
@@ -155,9 +155,9 @@ export default async function handler(req, res) {
       seen.add(word);
       picks.push({
         word,
-        meaning: String(item?.meaning || '').trim().slice(0, 180),
-        note: String(item?.note || '').trim().slice(0, 200),
-        label: String(item?.label || '').trim().slice(0, 24),
+        meaning: withoutEmDashes(item?.meaning).slice(0, 180),
+        note: withoutEmDashes(item?.note).slice(0, 200),
+        label: withoutEmDashes(item?.label).slice(0, 24),
       });
       if (picks.length >= targetCount * 2) break;
     }

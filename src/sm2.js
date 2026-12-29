@@ -25,10 +25,30 @@ export function verdictToRating(verdictOrGrade) {
   }
 }
 
+/** Words come due at 4 am local time, so an evening's words are ready any time the next day. */
+function dueInDays(days, now) {
+  const due = new Date(now);
+  due.setDate(due.getDate() + days);
+  return due.setHours(4, 0, 0, 0);
+}
+
 export function computeNextSM2(prevCard, rating, now = Date.now()) {
   const prevReps = Number(prevCard?.repetitions) || 0;
   const prevInterval = Number(prevCard?.intervalDays) || 0;
   const prevEase = Number(prevCard?.easeFactor) || 2.5;
+
+  // Getting a word right before it is due is extra practice: it must not push the word months away
+  if (rating !== 'again' && Number(prevCard?.dueAt) > now) {
+    return {
+      repetitions: prevReps,
+      intervalDays: prevInterval,
+      easeFactor: prevEase,
+      dueAt: prevCard.dueAt,
+      lastRating: rating,
+      lastReviewedAt: now,
+      reviewCount: (Number(prevCard?.reviewCount) || 0) + 1,
+    };
+  }
 
   const quality = rating === 'good' ? 4 : rating === 'hard' ? 3 : 1;
 
@@ -48,9 +68,9 @@ export function computeNextSM2(prevCard, rating, now = Date.now()) {
     intervalDays =
       prevReps === 0
         ? 1
-        : Math.max(1, Math.round(Math.max(1, prevInterval) * 1.2));
+        : Math.max(prevInterval + 1, Math.round(prevInterval * 1.2));
     easeFactor = Math.max(1.3, Number((prevEase - 0.14).toFixed(2)));
-    dueAt = now + intervalDays * DAY_MS;
+    dueAt = dueInDays(intervalDays, now);
   } else {
     // 'good'
     if (prevReps === 0) {
@@ -64,7 +84,7 @@ export function computeNextSM2(prevCard, rating, now = Date.now()) {
     // Standard SM-2 ease update for quality = 4: EF' = EF + (0.1 - (5-q)*(0.08 + (5-q)*0.02)) = EF + 0.0
     const delta = 0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02);
     easeFactor = Math.max(1.3, Number((prevEase + delta).toFixed(2)));
-    dueAt = now + intervalDays * DAY_MS;
+    dueAt = dueInDays(intervalDays, now);
   }
 
   return {
@@ -80,9 +100,10 @@ export function computeNextSM2(prevCard, rating, now = Date.now()) {
 
 export function formatDueLabel(dueAt, now = Date.now()) {
   if (!dueAt || dueAt <= now + TEN_MIN_MS) return 'Due now';
-  const diffMs = dueAt - now;
-  const days = Math.round(diffMs / DAY_MS);
-  if (days <= 1) return 'Tomorrow';
+  const midnight = (t) => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(dueAt) - midnight(now)) / DAY_MS);
+  if (days <= 0) return 'Later today';
+  if (days === 1) return 'Tomorrow';
   if (days < 30) return `In ${days} days`;
   const months = Math.round(days / 30);
   return months === 1 ? 'In 1 month' : `In ${months} months`;
@@ -91,11 +112,11 @@ export function formatDueLabel(dueAt, now = Date.now()) {
 export function ratingLabel(rating) {
   switch (rating) {
     case 'good':
-      return 'Good';
+      return 'Got it';
     case 'hard':
-      return 'Hard';
+      return 'Almost';
     case 'again':
-      return 'Again';
+      return 'Missed';
     default:
       return '';
   }

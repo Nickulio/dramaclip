@@ -11,6 +11,10 @@ const STOPWORDS = new Set([
   'really', 'or', 'and', 'about', 'into', 'out', 'up', 'down', 'make', 'do',
 ]);
 
+// Apostrophes are already stripped when this runs (don't becomes dont)
+const NEGATION =
+  /\b(not|no|never|cannot|without|(ca|wo|do|does|did|is|are|was|were|have|has|had|could|should|would)nt)\b/;
+
 function normalizeText(str) {
   return String(str || '')
     .toLowerCase()
@@ -61,11 +65,11 @@ function levenshtein(a, b) {
 
 function tokenMatches(uTok, gTok) {
   if (uTok === gTok) return true;
-  if (uTok.length >= 4 && gTok.length >= 4) {
+  // Typos rarely change the first letter, but mother/brother, right/night and want/wait do not mean the same
+  if (uTok.length >= 4 && gTok.length >= 4 && uTok[0] === gTok[0]) {
     if (uTok.startsWith(gTok) || gTok.startsWith(uTok)) return true;
-    const dist = levenshtein(uTok, gTok);
-    if (dist <= 1) return true;
-    if (uTok.length >= 6 && gTok.length >= 6 && dist <= 2) return true;
+    const shorter = Math.min(uTok.length, gTok.length);
+    return shorter >= 6 && levenshtein(uTok, gTok) <= (shorter >= 9 ? 2 : 1);
   }
   return false;
 }
@@ -113,6 +117,8 @@ export function gradeAnswerFuzzy({ userAnswer, meaning }) {
 
     const glossTokens = contentTokens(gloss);
     if (glossTokens.length === 0 || userTokens.length === 0) continue;
+    // "don't like" shares every word with "like"
+    if (NEGATION.test(userNorm) !== NEGATION.test(glossNorm)) continue;
 
     // Check overlap of content tokens
     let matchedUser = 0;
@@ -207,9 +213,8 @@ export async function gradeAnswer({
     }
 
     const data = await resp.json();
-    let verdict = 'incorrect';
-    if (data?.correct === true) verdict = 'correct';
-    else if (data?.correct === 'close') verdict = 'close';
+    const verdict = { true: 'correct', close: 'close', false: 'incorrect' }[String(data?.correct).toLowerCase()];
+    if (!verdict) throw new Error('No verdict');
 
     return {
       verdict,
@@ -219,9 +224,21 @@ export async function gradeAnswer({
     };
   } catch {
     const combinedMeaning = [meaning, sentenceTranslation].filter(Boolean).join('; ');
+    const local = gradeAnswerFuzzy({ userAnswer, meaning: combinedMeaning || meaning });
+    if (quizMode !== 'listening' && local.verdict === 'correct') {
+      return { ...local, sentenceTranslation: '' };
+    }
+    // Matching words can confirm an answer, but it can't prove a paraphrase wrong or judge a
+    // whole scene, so the learner compares instead of being told "Not quite"
     return {
-      ...gradeAnswerFuzzy({ userAnswer, meaning: combinedMeaning || meaning }),
+      verdict: 'unsure',
+      feedback: `The AI checker is unavailable right now. ${
+        quizMode === 'listening'
+          ? 'Replay the scene with CC to compare.'
+          : 'Compare with the meaning below.'
+      }`,
       sentenceTranslation: '',
+      source: 'self',
     };
   } finally {
     clearTimeout(timeoutId);

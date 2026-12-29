@@ -29,6 +29,7 @@ export function loadYouTubeAPI() {
       tag.onerror = () => {
         clearTimeout(timeout);
         ytApiPromise = null;
+        tag.remove(); // a dead tag would block every later attempt until the app is restarted
         reject(new Error('Failed to load YouTube IFrame API script'));
       };
       document.head.appendChild(tag);
@@ -47,11 +48,53 @@ export const YT_STATE = {
   CUED: 5,
 };
 
+const MAX_CLOCK_GLIDE = 0.5; // seconds
+
 function clampPlaybackRate(rate, fallback = 1) {
   if (rate == null || rate === '' || typeof rate === 'boolean') return fallback;
   const n = Number(rate);
   if (!Number.isFinite(n) || n <= 0) return fallback;
   return Math.max(0.5, Math.min(2.0, n));
+}
+
+// Removed or private, not allowed on other sites, or blocked in this country
+const UNPLAYABLE_ERRORS = [100, 101, 150];
+
+/** Ask YouTube, without playing anything, how long a video is and whether it plays here at all. */
+export async function probeVideo(videoId) {
+  const result = { durationSeconds: 0, isUnplayable: false };
+  const host = document.createElement('div');
+  host.className = 'sr-only';
+  host.setAttribute('aria-hidden', 'true');
+  host.append(document.createElement('div'));
+  document.body.append(host);
+  try {
+    await new Promise((resolve, reject) => {
+      setTimeout(resolve, 6000);
+      const mount = (YT) => {
+        const player = new YT.Player(host.firstElementChild, {
+          videoId,
+          playerVars: { origin: window.location.origin },
+          events: {
+            onReady: () => {
+              result.durationSeconds = player.getDuration?.() || 0;
+              // An error is only reported a moment after the player says it is ready
+              if (result.durationSeconds > 0) resolve();
+            },
+            onError: ({ data }) => {
+              result.isUnplayable = UNPLAYABLE_ERRORS.includes(data);
+              resolve();
+            },
+          },
+        });
+      };
+      loadYouTubeAPI().then(mount).catch(reject);
+    });
+  } catch {
+    // No player, no answer: the episode can still be read
+  }
+  host.remove();
+  return result;
 }
 
 /**
@@ -67,6 +110,8 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
   let desiredMuted = Boolean(callbacks.initialMuted);
   let desiredPlaybackRate = clampPlaybackRate(callbacks.initialPlaybackRate, 1);
   let preferredLang = 'en';
+  // Last clock value YouTube reported, when it changed, and the last value we handed out
+  const clock = { raw: 0, at: 0, out: 0, playing: false };
 
   function applyPlaybackRatePreference(target = player) {
     if (!target || typeof target.setPlaybackRate !== 'function') return;
@@ -176,11 +221,25 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
 
   return {
     isReady: () => ready,
+    // YouTube may refresh its clock only a few times a second, so glide between its updates
     getCurrentTime() {
       if (!ready || !player?.getCurrentTime) return 0;
       try {
-        const t = player.getCurrentTime();
-        return Number.isFinite(t) ? t : 0;
+        const raw = player.getCurrentTime();
+        if (!Number.isFinite(raw)) return 0;
+        const now = performance.now();
+        const playing = player.getPlayerState?.() === YT_STATE.PLAYING;
+        if (raw !== clock.raw || !playing || !clock.playing) {
+          clock.raw = raw;
+          clock.at = now;
+        }
+        clock.playing = playing;
+        const glide = playing ? Math.min((now - clock.at) / 1000, MAX_CLOCK_GLIDE) : 0;
+        const t = raw + glide * this.getPlaybackRate();
+        // A tiny step back is YouTube correcting itself, not a seek: hold still instead of flickering
+        const isCorrection = playing && t < clock.out && clock.out - t < MAX_CLOCK_GLIDE;
+        if (!isCorrection) clock.out = t;
+        return clock.out;
       } catch {
         return 0;
       }

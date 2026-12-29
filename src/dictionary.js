@@ -3,6 +3,15 @@ import { getDictionaryCache, setDictionaryCache } from './db.js';
 
 const DATA_VERSION = 'v1';
 
+// The table also "converts" characters that are already right: 么 to 幺 (什么 became 什幺) and 宁 to 㝉
+const ALREADY_SIMPLIFIED = new Set(['么', '宁']);
+
+// Traditional text writes 看着 as 看著, so 著 becomes 着 unless it is the zhù of 著名, 著作 or 显著
+function isZhu(prev, next, afterNext) {
+  if (next === '名') return !'单單字片牌'.includes(afterNext || ' ');
+  return '作称稱述者'.includes(next || ' ') || '显名原巨土专论编'.includes(prev || ' ');
+}
+
 const FILES = [
   { name: 'hsk', url: '/data/hsk.json' },
   { name: 'freq', url: '/data/freq-top10k.json' },
@@ -70,10 +79,12 @@ export async function loadLexicalData(onProgress) {
 
     function toSimplified(text) {
       if (!text) return '';
+      const chars = [...text];
       let out = '';
-      for (const ch of text) {
-        out += t2s[ch] || ch;
-      }
+      chars.forEach((ch, i) => {
+        const isWritten = ch === '著' && isZhu(out.at(-1), chars[i + 1], chars[i + 2]);
+        out += isWritten || ALREADY_SIMPLIFIED.has(ch) ? ch : t2s[ch] || ch;
+      });
       return out;
     }
 

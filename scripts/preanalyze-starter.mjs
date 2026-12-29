@@ -4,7 +4,7 @@ import { STARTER_SERIES } from '../src/starter.js';
 
 const BASE_URL = 'https://dramaclip-sable.vercel.app';
 const OUT_PATH = new URL('../public/data/starter-1970s.json', import.meta.url);
-const CHUNK_SEC = 180; // 3-minute chunks
+const CHUNK_SEC = 90; // What /api/ocr-subs reads in one go
 const EPISODE_DURATION = 2740; // ~45:40
 const CONCURRENCY = 3;
 
@@ -68,7 +68,7 @@ async function fetchChunk(videoId, startSeconds, endSeconds) {
       const resp = await fetch(`${BASE_URL}/api/ocr-subs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ videoId, startSeconds, endSeconds, fps: 0.5 }),
+        body: JSON.stringify({ videoId, startSeconds, endSeconds }),
       });
       if (resp.status === 429) {
         console.warn(`  [429] ${videoId} ${startSeconds}-${endSeconds}s (attempt ${attempt})`);
@@ -157,6 +157,10 @@ if (fs.existsSync(OUT_PATH)) {
 }
 
 for (const ep of episodesToRun) {
+  if (existing.episodes[ep.id]?.timingVersion) {
+    console.log(`EP${ep.num} was measured frame by frame. Reading it again would only make it worse, so it stays.`);
+    continue;
+  }
   console.log(`\n=== EP${String(ep.num).padStart(2, '0')} (${ep.id}) ===`);
   const lines = await ocrFullEpisode(ep);
   if (lines.length < 10) {
@@ -170,7 +174,7 @@ for (const ep of episodesToRun) {
   existing.episodes[ep.id] = {
     num: ep.num,
     id: ep.id,
-    title: `${ep.title} — ${ep.subtitle}`,
+    title: `${ep.title} · ${ep.subtitle}`,
     lines,
     stops: stops.map(({ lineIndex, _raw, ...clean }) => clean),
     analyzedAt: Date.now(),

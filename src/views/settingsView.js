@@ -80,7 +80,7 @@ export function renderSettingsView(container, { onNavigate }) {
             <span id="settings-saved-note" class="muted-count" role="status" aria-live="polite" hidden>Saved</span>
           </div>
           <p id="pacing-summary-line" class="muted-small editorial-intro">
-            About 1 quiz every ~3 min on a 45-min episode. Changing these automatically updates your episodes with cached subtitles (keeps reviewed words &amp; manual clips).
+            About one quiz every 3 min in a 45-min episode. Moving a slider picks new phrases for episodes that have subtitles; ones you already answered or added stay.
           </p>
 
           <div class="settings-rows">
@@ -107,8 +107,10 @@ export function renderSettingsView(container, { onNavigate }) {
                 />
                 <div class="editorial-range-ticks" aria-hidden="true">
                   <span>5</span>
+                  <span>10</span>
                   <span>15</span>
-                  <span>22</span>
+                  <span>20</span>
+                  <span>25</span>
                   <span>30</span>
                 </div>
               </div>
@@ -168,7 +170,7 @@ export function renderSettingsView(container, { onNavigate }) {
             <div class="settings-row">
               <div>
                 <span class="settings-label">iPad &amp; Apple Pencil Mode</span>
-                <p class="muted-small">Adds character writing practice right inside episode analysis and lets you mix writing with recognize &amp; translate pauses.</p>
+                <p class="muted-small">Lets you set any phrase to Write, so its quiz asks you to draw the characters instead of translating them.</p>
               </div>
               <button
                 type="button"
@@ -183,8 +185,8 @@ export function renderSettingsView(container, { onNavigate }) {
 
             <div class="settings-row">
               <div>
-                <span class="settings-label">Chinese subtitle overlay position</span>
-                <p class="muted-small">Defaults to Center so synced Chinese text stays clear above YouTube&rsquo;s bottom captions.</p>
+                <span class="settings-label">Overlay position</span>
+                <p class="muted-small">Where the pinyin and Chinese overlays sit on the video. Center keeps them clear of YouTube&rsquo;s captions.</p>
               </div>
               <div class="cc-pos-group settings-pos-group" role="group" aria-label="Default subtitle overlay position">
                 <button type="button" class="cc-pos-btn" data-setting-sub-pos="top" aria-pressed="false">Top</button>
@@ -299,7 +301,7 @@ export function renderSettingsView(container, { onNavigate }) {
     if (!pacingSummaryEl) return;
     const count = Math.max(5, Math.min(30, Number(stopCountInput.value) || 15));
     const avgMin = Math.max(1, Math.round((45 / count) * 10) / 10);
-    pacingSummaryEl.textContent = `About 1 quiz every ~${avgMin} min on a 45-min episode. Changing these automatically updates episodes with cached subtitles.`;
+    pacingSummaryEl.textContent = `About one quiz every ${avgMin} min in a 45-min episode. Moving a slider picks new phrases for episodes that have subtitles; ones you already answered or added stay.`;
   }
 
   let repickSeq = 0;
@@ -566,7 +568,7 @@ export function renderSettingsView(container, { onNavigate }) {
   });
   stopCountInput.addEventListener('change', async () => {
     const val = Number(stopCountInput.value) || 15;
-    const idx = Math.max(0, Math.min(GAP_OPTIONS.length - 1, Number(spacingInput.value) || 2));
+    const idx = Math.max(0, Math.min(GAP_OPTIONS.length - 1, Number(spacingInput.value) || 0));
     syncStopSliderUI(val);
     await setSetting('autoStopCount', val);
     await repickCachedEpisodesForNewPacing(val, GAP_OPTIONS[idx].seconds);
@@ -577,7 +579,7 @@ export function renderSettingsView(container, { onNavigate }) {
   });
   spacingInput.addEventListener('change', async () => {
     const val = Number(stopCountInput.value) || 15;
-    const idx = Math.max(0, Math.min(GAP_OPTIONS.length - 1, Number(spacingInput.value) || 2));
+    const idx = Math.max(0, Math.min(GAP_OPTIONS.length - 1, Number(spacingInput.value) || 0));
     syncGapSliderUI(idx);
     await setSetting('minSpacingSeconds', GAP_OPTIONS[idx].seconds);
     await repickCachedEpisodesForNewPacing(val, GAP_OPTIONS[idx].seconds);
@@ -629,7 +631,7 @@ export function renderSettingsView(container, { onNavigate }) {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000); // Safari still reads the file after click() returns
 
       backupStatusEl.textContent = `Backup saved: ${pluralize(data.data.videos.length, 'episode')}, ${pluralize(data.data.reviewDeck.length, 'review card')}, and ${pluralize(data.data.knownWords.length, 'known word')}.`;
       backupStatusEl.hidden = false;
@@ -649,9 +651,8 @@ export function renderSettingsView(container, { onNavigate }) {
       backupStatusEl.textContent = `Restored ${pluralize(counts.videos || 0, 'episode')}, ${pluralize(counts.reviewDeck || 0, 'review card')}, and ${pluralize(counts.knownWords || 0, 'known word')}.`;
       backupStatusEl.hidden = false;
       await refresh();
-    } catch (err) {
-      backupStatusEl.textContent =
-        err?.message || "Couldn't read that backup file. Make sure it's a valid Dramaclip JSON export.";
+    } catch {
+      backupStatusEl.textContent = "That file isn't a Dramaclip backup. Choose one you exported here.";
       backupStatusEl.hidden = false;
     } finally {
       importInput.value = '';
@@ -681,7 +682,7 @@ export function renderSettingsView(container, { onNavigate }) {
       [
         JSON.stringify(
           {
-            app: 'DramaClip',
+            app: 'Dramaclip',
             exportedAt: new Date().toISOString(),
             total: feedbackRows.length,
             useful: feedbackRows.filter((r) => r.rating === 'useful').length,
@@ -701,7 +702,7 @@ export function renderSettingsView(container, { onNavigate }) {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     flashFeedbackStatus(`Exported ${pluralize(feedbackRows.length, 'rated phrase')}.`);
   });
 

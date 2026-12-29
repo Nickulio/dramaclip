@@ -6,6 +6,7 @@ import {
   saveVideo,
   setSetting,
 } from '../db.js';
+import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
 import { STARTER_SERIES } from '../starter.js';
 import {
@@ -423,10 +424,10 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
         </div>
 
         <div class="starter-ep-footer">
-          <span class="muted-small">Episodes 16–${STARTER_SERIES.totalEpisodes} aren't listed in YouTube's public feed. Use <strong>Add new series</strong> in the header to paste any link from the playlist.</span>
+          <span class="muted-small">Want to keep going after episode ${STARTER_SERIES.episodes.length}? Copy any link from the playlist and paste it with <strong>Add new series</strong> in the header.</span>
           <a
             class="starter-playlist-link"
-            href="${escapeHtml(STARTER_SERIES.playlistUrl)}"
+            href="${escapeHtml(STARTER_SERIES.morePlaylistUrl)}"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -614,7 +615,9 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     btn.addEventListener('click', () => updateHeroUI(Number(btn.dataset.heroGoto)));
   });
 
+  let releaseDrawerFocus = null;
   function setDrawerOpen(open) {
+    if (drawerOpen === Boolean(open)) return;
     drawerOpen = Boolean(open);
     drawerEl.hidden = !drawerOpen;
     drawerBackdrop.hidden = !drawerOpen;
@@ -627,8 +630,10 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       window.requestAnimationFrame(() => {
         drawerEl.classList.add('is-open');
       });
+      releaseDrawerFocus = holdFocus(drawerEl);
     } else {
       drawerEl.classList.remove('is-open');
+      releaseDrawerFocus?.();
     }
   }
 
@@ -724,8 +729,10 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       if (!btn) return;
       if (savedIds.has(id)) {
         btn.innerHTML = `${icon('play', 14)}<span>Open</span>`;
+        btn.setAttribute('aria-label', `Open episode ${ep?.num}`);
       } else {
         btn.innerHTML = `${icon('plus', 14)}<span>Add</span>`;
+        btn.setAttribute('aria-label', `Add episode ${ep?.num}`);
       }
     });
   }
@@ -840,6 +847,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
           <p class="empty-desc">${emptyMsg}</p>
         </div>
       `;
+      updateStarterStates();
       updateShelfArrows();
       return;
     }
@@ -898,8 +906,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                   <span class="video-clip-count">${escapeHtml(primaryStatus)}</span>
                   ${
                     secondaryStatus
-                      ? `<span aria-hidden="true">·</span>
-                         <span class="video-status-line ${isReady ? 'video-status-ready' : ''}">${escapeHtml(secondaryStatus)}</span>`
+                      ? `<span class="video-status-line ${isReady ? 'video-status-ready' : ''}">${escapeHtml(secondaryStatus)}</span>`
                       : ''
                   }
                 </div>
@@ -1122,8 +1129,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     closeModeChooser();
     const ep = starterIndexMap.get(videoId);
     const saved = videos.find((v) => v.id === videoId);
-    const epTag = ep ? `EP ${String(ep.num).padStart(2, '0')}` : 'Episode';
-    const titleText = ep ? `${ep.title} · ${epTag}` : saved?.title || videoId;
+    const titleText = ep?.title || saved?.title || videoId;
     const subText = ep?.subtitle || '';
 
     const backdrop = document.createElement('div');
@@ -1174,6 +1180,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     const onKey = (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation(); // one Escape closes one layer, not the drawer underneath too
         closeModeChooser();
       }
     };
@@ -1183,6 +1190,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       document.removeEventListener('keydown', onKey);
       document.body.classList.remove('modal-open');
       backdrop.remove();
+      releaseFocus();
     };
 
     backdrop.addEventListener('click', async (e) => {
@@ -1211,6 +1219,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     document.addEventListener('keydown', onKey);
     document.body.classList.add('modal-open');
     document.body.appendChild(backdrop);
+    const releaseFocus = holdFocus(backdrop);
     activeChooserModal = { cleanup };
   }
 

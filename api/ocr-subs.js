@@ -1,4 +1,7 @@
+import { cardsFromReading } from '../src/captionClock.js';
+import { cardsFromSeconds, normalizeChunkLines, parseTimestampValue, repairAndParseJson } from '../src/ocrLines.js';
 import { callGeminiGenerate } from './_gemini.js';
+import { fetchVideoInfo } from './_youtube.js';
 
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const HANZI_RE = /[\u3400-\u4DBF\u4E00-\u9FFF]/;
@@ -11,202 +14,214 @@ function parseBody(req) {
   return {};
 }
 
-async function fetchVideoDuration(videoId) {
-  try {
-    const resp = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
-      },
-      body: JSON.stringify({
-        context: {
-          client: {
-            clientName: 'ANDROID',
-            clientVersion: '20.10.38',
-            hl: 'zh-CN',
-            gl: 'US',
-          },
-        },
-        videoId,
-      }),
-    });
-    if (resp.ok) {
-      const data = await resp.json();
-      const dur = Number(data?.videoDetails?.lengthSeconds || 0) || 0;
-      if (dur > 0) {
-        return {
-          durationSeconds: dur,
-          title: data?.videoDetails?.title || null,
-        };
-      }
-    }
-  } catch {
-    // Fall through to watch page HTML fallback
-  }
+const stamp = (sec) => {
+  const tenths = Math.round(sec * 10);
+  const minutes = Math.floor(tenths / 600);
+  return `${String(minutes).padStart(2, '0')}:${((tenths - minutes * 600) / 10).toFixed(1).padStart(4, '0')}`;
+};
 
-  // Fallback: extract lengthSeconds from YouTube watch page HTML (works even when Innertube skips it)
-  try {
-    const htmlResp = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=en`, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        Cookie: 'CONSENT=YES+1',
-      },
-    });
-    if (htmlResp.ok) {
-      const html = await htmlResp.text();
-      const lenMatch = html.match(/"lengthSeconds"\s*:\s*"(\d+)"/);
-      const dur = lenMatch ? Number(lenMatch[1]) : 0;
-      const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
-      const title = titleMatch ? titleMatch[1].replace(/\s*-\s*YouTube\s*$/i, '').trim() : null;
-      return { durationSeconds: dur, title };
-    }
-  } catch {
-    // Ignore
-  }
+// Where the Chinese comes from: nearly always the picture, and only without any subtitles the sound
+const READING = {
+  intro:
+    'This clip is from a Chinese drama. Its dialogue has Chinese subtitles burned into the picture: one short row of text near the bottom of the frame.',
+  task: 'copy the Chinese subtitle that is visible in the picture during that time',
+  rules: [
+    '- Copy the characters exactly as they look in the picture. If they are traditional characters, write them in simplified. Never write down what you hear.',
+    '- Add no punctuation. Keep a space where the subtitle itself has a gap.',
+    '- Ignore signs, letters, name captions, credits, watermarks, logos and other languages.',
+  ],
+};
+const LISTENING = {
+  intro: 'This clip is from a Chinese drama. It has no Chinese subtitles, so listen to the dialogue.',
+  task: 'write down the Chinese that is spoken during that time',
+  rules: [
+    '- Write exactly what is said, in simplified characters. Put a space where the speaker pauses, and add no punctuation.',
+    '- Ignore songs and background chatter.',
+  ],
+};
 
-  return { durationSeconds: 0, title: null };
-}
+const STRING = { type: 'STRING' };
+const listOf = (properties) => ({
+  type: 'ARRAY',
+  items: {
+    type: 'OBJECT',
+    properties,
+    required: Object.keys(properties),
+    propertyOrdering: Object.keys(properties),
+  },
+});
 
-function buildOcrPrompt(chunkStartSeconds, chunkEndSeconds) {
-  const fmt = (sec) => {
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.0`;
+const answerWith = (name, properties) => ({
+  type: 'OBJECT',
+  properties: { [name]: listOf(properties) },
+  required: [name],
+});
+
+/**
+ * Which subtitles are printed in the picture at a few moments? Each moment is a snippet of one
+ * second, too short to write a line down by ear. Given a whole scene without Chinese subtitles,
+ * Gemini types out what it hears and swears it was on screen.
+ */
+function buildLookRequest(moments) {
+  return {
+    clips: moments.map((at) => ({ from: at, to: at + 1, fps: 1 })),
+    schema: answerWith('answers', { n: { type: 'INTEGER' }, t: STRING }),
+    prompt: [
+      `These are ${moments.length} pictures from one TV drama. Look at them like photos and ignore any sound.`,
+      'For each picture, copy the subtitle that is printed near the bottom of the picture into "t", exactly as it is printed and in the language it is printed in. If there are two rows in two languages, copy both with " / " between them.',
+      'Do not translate, and do not add anything that is not printed there. Leave out logos and signs. Many pictures have no subtitle at all: write an empty string for those.',
+      'Answer with one entry for every picture, in order.',
+    ],
   };
-  return [
-    'You are extracting FRAME-ACCURATE burned-in Chinese subtitle cards from a Chinese drama video clip so a synced Pinyin overlay can appear and disappear at the EXACT SAME MOMENT as the burned-in Chinese characters.',
-    '',
-    'CRITICAL TIMING RULES:',
-    '1. Read the on-screen burned-in Chinese dialogue subtitles verbatim in Simplified Chinese (简体中文). Prioritize the exact characters shown visually on screen.',
-    `2. For EVERY distinct visual subtitle card, record:`,
-    `   - "s": EXACT tenth-of-a-second when the subtitle card FIRST APPEARS on screen ("MM:SS.d", e.g. "${fmt(chunkStartSeconds + 12).replace('.0', '.4')}"). NEVER round to whole seconds.`,
-    `   - "e": EXACT tenth-of-a-second when that subtitle card DISAPPEARS or is replaced by the next card ("MM:SS.d", e.g. "${fmt(chunkStartSeconds + 14).replace('.0', '.1')}").`,
-    `   - "t": Exact Simplified Chinese text visible on that card.`,
-    `   This clip covers ${fmt(chunkStartSeconds)} to ${fmt(chunkEndSeconds)}.`,
-    '3. Keep each visual subtitle card as its own entry. Do NOT merge two different cards, and do NOT invent durations longer than the text stays visible on screen.',
-    '4. If a subtitle card vanishes during a pause in speech, "e" MUST match when it vanishes visually.',
-    '5. Ignore opening/ending credits, watermarks, channel logos, episode title banners, and English-only text.',
-    '',
-    'Return ONLY a valid JSON object matching the schema:',
-    '{"lines":[{"s":"05:13.2","e":"05:15.4","t":"等了两个月才来一个大包款"}]}',
-    'If there are no burned-in Chinese dialogue subtitles in this segment, return {"lines":[]}.',
-  ].join('\n');
 }
 
-function parseTimestampValue(v) {
-  if (typeof v === 'number' && Number.isFinite(v)) return v;
-  const str = String(v || '').trim();
-  if (!str) return NaN;
-  if (/^\d+(\.\d+)?$/.test(str)) return parseFloat(str);
-  const parts = str.split(':').map((p) => parseFloat(p));
-  if (parts.some((n) => !Number.isFinite(n))) return NaN;
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return NaN;
+/**
+ * The video's own captions say when every subtitle is up, so Gemini only has to fill in the Chinese.
+ * Making it copy each row's time and translation first keeps every answer on its own row: with
+ * bare numbers, one skipped shout would shift every subtitle after it.
+ */
+function buildCueRequest(cues, { intro, task, rules }) {
+  const hasHints = cues.some(([, , hint]) => hint);
+  const rows = cues.map(
+    ([start, end, hint], i) => `${i + 1} | ${stamp(start)} - ${stamp(end)}${hasHints ? ` | ${hint}` : ''}`
+  );
+  return {
+    clips: [{ from: Math.max(0, cues[0][0] - 0.5), to: cues[cues.length - 1][1] + 0.5, fps: framesPerSecond(cues) }],
+    schema: answerWith('answers', {
+      n: { type: 'INTEGER' },
+      s: STRING,
+      ...(hasHints ? { en: STRING } : {}),
+      t: STRING,
+    }),
+    prompt: [
+      intro,
+      '',
+      `Below is a numbered list of the moments with dialogue: number | start - end${hasHints ? ' | translation of what is said' : ''}. Times are positions in the full video.`,
+      `For every number, ${task}.`,
+      '',
+      'Rules:',
+      ...rules,
+      '- Each number gets only the Chinese from its own time, even when the sentence carries on in the next number.',
+      '- If one subtitle disappears and a different one replaces it during one number, write both with " / " between them. That is rare: a gap inside a single subtitle is just a space.',
+      ...(hasHints
+        ? [
+            '- The translation is only there to help you find the right Chinese. Never translate it back.',
+            '- A translation in brackets, like (Office), usually describes a sign, a letter or a caption in the scene. Return an empty string for it, unless there is dialogue at that time too.',
+          ]
+        : []),
+      '- If there is no Chinese dialogue during that time, return an empty string for that number.',
+      `- Answer with one entry for every number, in order, none skipped and none added. In each entry first copy that number's own start time into "s"${hasHints ? ' and translation into "en"' : ''}, then write the Chinese that belongs to it into "t".`,
+      '',
+      ...rows,
+    ],
+  };
 }
 
-function repairAndParseJson(rawText) {
-  const cleaned = String(rawText || '')
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/```$/i, '')
-    .trim();
+const clock = (sec) => stamp(Math.floor(sec)).slice(0, 5);
 
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const items = [];
-    const objRe = /\{\s*"s"\s*:\s*([^,}]+)\s*,\s*"([ed])"\s*:\s*([^,}]+)\s*,\s*"t"\s*:\s*"((?:\\.|[^"\\])*)"\s*\}/g;
-    let m;
-    while ((m = objRe.exec(cleaned)) !== null) {
-      try {
-        const entry = {
-          s: parseTimestampValue(m[1].replace(/"/g, '')),
-          t: JSON.parse(`"${m[4]}"`),
-        };
-        entry[m[2]] = parseTimestampValue(m[3].replace(/"/g, ''));
-        items.push(entry);
-      } catch {
-        // Skip malformed entry
-      }
-    }
-    if (items.length > 0) return { lines: items };
-    throw new Error('Could not parse Gemini subtitle JSON response');
+/**
+ * Nothing else says when subtitles appear, so Gemini reports what is up in every single second.
+ * Asked for start and end times instead, it glues neighbouring subtitles together and drifts.
+ */
+function buildSecondsRequest(from, to) {
+  return {
+    clips: [{ from, to, fps: 1 }],
+    schema: answerWith('answers', { at: STRING, t: STRING }),
+    prompt: [
+      READING.intro,
+      `The clip runs from ${clock(from)} to ${clock(to)} and has one frame for every second.`,
+      '',
+      'Go through the clip frame by frame and write one entry for every frame, none skipped:',
+      '"at" is the time of the frame, as MM:SS. "t" is the Chinese subtitle visible in that frame, or an empty string if there is none.',
+      '',
+      'Rules:',
+      ...READING.rules,
+      '- A subtitle usually stays up for one to three seconds and then changes, so look at each frame on its own.',
+      '',
+      `Start with {"at":"${clock(from)}"} and end with {"at":"${clock(to - 1)}"}.`,
+    ],
+  };
+}
+
+/** No captions and nothing printed: write the dialogue down by ear, with times as good as they get. */
+function buildDictationRequest(from, to) {
+  return {
+    clips: [{ from, to, fps: 1 }],
+    schema: answerWith('answers', { s: STRING, e: STRING, t: STRING }),
+    prompt: [
+      LISTENING.intro,
+      `The clip runs from ${clock(from)} to ${clock(to)}.`,
+      '',
+      'List everything that is said in order, in short phrases of up to 16 characters. A long sentence becomes several entries.',
+      '"s" is when the phrase starts and "e" is when it ends, as MM:SS.d. "t" is the phrase.',
+      '',
+      'Rules:',
+      ...LISTENING.rules,
+    ],
+  };
+}
+
+/**
+ * One frame a second is plenty for normal talk and costs half as much. Two are only needed for
+ * rapid exchanges, where whole subtitles would come and go between frames.
+ */
+function framesPerSecond(cues) {
+  const likelyMissed = cues.reduce((sum, [start, end]) => sum + Math.max(0, 1 - (end - start)), 0);
+  return likelyMissed > 3 ? 2 : 1;
+}
+
+/** Tidy the caption cues the app sends, and keep the request a sensible size. */
+function cleanCues(cues) {
+  const clean = (Array.isArray(cues) ? cues : [])
+    .slice(0, 60)
+    .map((cue) => [
+      Number(cue?.[0]),
+      Number(cue?.[1]),
+      String(cue?.[2] ?? '').replace(/[\s|]+/g, ' ').trim().slice(0, 160),
+    ])
+    .filter(([start, end]) => start >= 0 && end > start);
+  return clean.every((cue, i) => i === 0 || cue[0] >= clean[i - 1][0]) ? clean : [];
+}
+
+function extractAnswers(rawText) {
+  const parsed = repairAndParseJson(rawText);
+  return [parsed, parsed?.answers, parsed?.lines].find(Array.isArray) || [];
+}
+
+/** Up to 10 whole seconds, which is also the most clips Gemini takes at once. */
+function cleanMoments(moments) {
+  return (Array.isArray(moments) ? moments : [])
+    .map((at) => Math.floor(Number(at)))
+    .filter((at) => at >= 0)
+    .slice(0, 10);
+}
+
+const lettersOf = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** Put each answer on its own cue, trusting the copied time and translation over the running number. */
+function readingFor(cues, answers) {
+  const texts = cues.map(() => '');
+  let answered = 0;
+  for (const { n, s, en, t } of answers) {
+    const time = parseTimestampValue(s);
+    const hint = lettersOf(en);
+    const score = (i) => {
+      const cue = cues[i];
+      if (!cue) return -Infinity;
+      return (
+        (Math.abs(cue[0] - time) < 0.11 ? 2 : 0) +
+        (hint && lettersOf(cue[2]) === hint ? 2 : 0) +
+        (i === n - 1 ? 1 : 0)
+      );
+    };
+    const at = cues.reduce((best, _, i) => (score(i) > score(best) ? i : best), n - 1);
+    if (!cues[at] || score(at) < 1) continue;
+    answered += 1;
+    // Very rarely a stray token such as "mnie" lands between the characters
+    const text = String(t || '').replace(/(?<![A-Za-z])[a-z]{2,}(?![A-Za-z])/g, '').replace(/\s+/g, ' ').trim();
+    if (HANZI_RE.test(text)) texts[at] = text;
   }
-}
-
-function normalizeChunkLines(rawLines, chunkStart, chunkEnd) {
-  const raw = (Array.isArray(rawLines) ? rawLines : [])
-    .map((item) => {
-      const s = parseTimestampValue(item?.s ?? item?.start);
-      const e = parseTimestampValue(item?.e ?? item?.end);
-      const d = parseTimestampValue(item?.d ?? item?.dur ?? item?.duration);
-      const t = String(item?.t ?? item?.text ?? '')
-        .replace(/\r?\n+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-      const computedDur =
-        Number.isFinite(e) && Number.isFinite(s) && e > s
-          ? e - s
-          : Number.isFinite(d) && d > 0
-            ? d
-            : NaN;
-      return { s, d: computedDur, t };
-    })
-    .filter((x) => Number.isFinite(x.s) && x.s >= 0 && x.t && HANZI_RE.test(x.t));
-
-  if (raw.length === 0) return [];
-
-  const chunkDur = Math.max(10, chunkEnd - chunkStart);
-  let treatAsAbsolute = false;
-  if (chunkStart >= 30) {
-    const startsInAbsoluteWindow = raw.filter(
-      (x) => x.s >= chunkStart - 3 && x.s <= chunkEnd + 10
-    ).length;
-    const startsInRelativeWindow = raw.filter((x) => x.s <= chunkDur + 5).length;
-    if (startsInAbsoluteWindow > startsInRelativeWindow) {
-      treatAsAbsolute = true;
-    }
-  }
-
-  const shifted = raw
-    .map((x) => {
-      const absStart = treatAsAbsolute ? x.s : chunkStart + x.s;
-      const dur = Number.isFinite(x.d) && x.d > 0 ? Math.min(12, Math.max(0.25, x.d)) : 2.0;
-      return {
-        start: Number(Math.max(0, absStart).toFixed(2)),
-        dur: Number(dur.toFixed(2)),
-        text: x.t,
-      };
-    })
-    .filter((x) => x.start <= chunkEnd + 6)
-    .sort((a, b) => a.start - b.start);
-
-  const deduped = [];
-  for (const line of shifted) {
-    const prev = deduped[deduped.length - 1];
-    if (prev && prev.text === line.text && Math.abs(line.start - (prev.start + prev.dur)) <= 0.6) {
-      const combinedEnd = Math.max(prev.start + prev.dur, line.start + line.dur);
-      prev.dur = Number(Math.min(12, combinedEnd - prev.start).toFixed(2));
-      continue;
-    }
-    if (prev && prev.start + prev.dur > line.start) {
-      prev.dur = Number(Math.max(0.2, line.start - prev.start).toFixed(2));
-    }
-    deduped.push(line);
-  }
-
-  return deduped;
-}
-
-function extractLinesArray(parsed) {
-  if (Array.isArray(parsed)) return parsed;
-  if (Array.isArray(parsed?.lines)) return parsed.lines;
-  if (Array.isArray(parsed?.subtitles)) return parsed.subtitles;
-  if (Array.isArray(parsed?.captions)) return parsed.captions;
-  return [];
+  return { texts, answered };
 }
 
 export default async function handler(req, res) {
@@ -227,12 +242,8 @@ export default async function handler(req, res) {
   }
 
   if (body.mode === 'meta') {
-    const meta = await fetchVideoDuration(videoId);
-    return res.status(200).json({
-      videoId,
-      durationSeconds: meta.durationSeconds,
-      title: meta.title,
-    });
+    const { durationSeconds, title } = await fetchVideoInfo(videoId);
+    return res.status(200).json({ videoId, durationSeconds, title });
   }
 
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
@@ -244,14 +255,22 @@ export default async function handler(req, res) {
     });
   }
 
+  const moments = body.mode === 'look' ? cleanMoments(body.moments) : [];
+  const cues = cleanCues(body.cues);
   const startSeconds = Math.max(0, Number(body.startSeconds) || 0);
-  const requestedEnd = Number(body.endSeconds);
-  const endSeconds =
-    Number.isFinite(requestedEnd) && requestedEnd > startSeconds
-      ? Math.min(startSeconds + 360, requestedEnd)
-      : startSeconds + 300;
-  const fps = Math.min(3, Math.max(0.5, Number(body.fps) || 2));
-  const chunkDuration = Math.max(10, endSeconds - startSeconds);
+  const endSeconds = Math.min(startSeconds + 120, Number(body.endSeconds) || startSeconds + 90);
+  const isListening = body.mode === 'listen';
+  const { clips, schema, prompt } =
+    moments.length > 0
+      ? buildLookRequest(moments)
+      : cues.length > 0
+        ? buildCueRequest(cues, isListening ? LISTENING : READING)
+        : isListening
+          ? buildDictationRequest(startSeconds, endSeconds)
+          : buildSecondsRequest(startSeconds, endSeconds);
+  if (clips.some(({ from, to }) => to <= from || to - from > 180)) {
+    return res.status(400).json({ error: 'That part of the video is too long or empty.', code: 'BAD_RANGE' });
+  }
 
   try {
     const { rawText, model } = await callGeminiGenerate({
@@ -259,62 +278,59 @@ export default async function handler(req, res) {
       contents: [
         {
           parts: [
-            {
-              fileData: {
-                fileUri: `https://www.youtube.com/watch?v=${videoId}`,
-                mimeType: 'video/mp4',
+            ...clips.flatMap(({ from, to, fps }, i) => [
+              ...(clips.length > 1 ? [{ text: `Picture ${i + 1}:` }] : []),
+              {
+                fileData: {
+                  fileUri: `https://www.youtube.com/watch?v=${videoId}`,
+                  mimeType: 'video/mp4',
+                },
+                videoMetadata: {
+                  startOffset: `${Math.floor(from)}s`,
+                  endOffset: `${Math.ceil(to)}s`,
+                  fps,
+                },
               },
-              videoMetadata: {
-                startOffset: `${Math.floor(startSeconds)}s`,
-                endOffset: `${Math.ceil(endSeconds)}s`,
-                fps,
-              },
-            },
-            {
-              text: buildOcrPrompt(startSeconds, endSeconds),
-            },
+            ]),
+            { text: prompt.join('\n') },
           ],
         },
       ],
       generationConfig: {
-        temperature: 0.05,
         maxOutputTokens: 8192,
+        // Four times the detail per frame. Google advises it for reading text, and without it names get misread
+        mediaResolution: 'MEDIA_RESOLUTION_HIGH',
         responseMimeType: 'application/json',
-        responseSchema: {
-          type: 'OBJECT',
-          properties: {
-            lines: {
-              type: 'ARRAY',
-              items: {
-                type: 'OBJECT',
-                properties: {
-                  s: { type: 'STRING' },
-                  e: { type: 'STRING' },
-                  t: { type: 'STRING' },
-                },
-                required: ['s', 'e', 't'],
-              },
-            },
-          },
-          required: ['lines'],
-        },
+        responseSchema: schema,
       },
       disableThinking: true,
+      busyRetries: 1,
       perAttemptTimeoutMs: 28000,
       maxTotalMs: 48000,
     });
 
-    console.log(`[ocr-subs] ${videoId} ${startSeconds}-${endSeconds}s model=${model} rawLen=${rawText.length} sample=${rawText.slice(0, 220)}`);
-    const parsed = repairAndParseJson(rawText);
-    const lines = normalizeChunkLines(extractLinesArray(parsed), startSeconds, endSeconds);
+    const answers = extractAnswers(rawText);
+    if (moments.length > 0) {
+      const texts = moments.map((_, i) => String(answers.find(({ n }) => n === i + 1)?.t || '').trim());
+      return res.status(200).json({ videoId, model, texts });
+    }
 
-    return res.status(200).json({
-      videoId,
-      startSeconds,
-      endSeconds,
-      model,
-      lines,
-    });
+    let lines;
+    if (cues.length > 0) {
+      const { texts, answered } = readingFor(cues, answers);
+      // Better to ask again than to leave a silent hole in the episode
+      if (answered < cues.length * 0.8) throw new Error('Gemini skipped some of these subtitles');
+      lines = cardsFromReading(cues, texts);
+    } else {
+      if (!isListening && answers.length < (endSeconds - startSeconds) * 0.6) {
+        throw new Error('Gemini skipped part of this scene');
+      }
+      lines = normalizeChunkLines(isListening ? answers : cardsFromSeconds(answers), startSeconds, endSeconds);
+      if (lines.length === 0 && answers.some((l) => HANZI_RE.test(l?.t))) {
+        throw new Error('Gemini answered with times outside this part of the video');
+      }
+    }
+    return res.status(200).json({ videoId, model, lines });
   } catch (err) {
     const status =
       err?.httpStatus === 429
@@ -328,7 +344,8 @@ export default async function handler(req, res) {
         status === 429
           ? `Gemini rate limit: ${detail}`
           : detail || 'Gemini subtitle extraction failed.',
-      code: status === 429 ? 'RATE_LIMITED' : 'OCR_FAILED',
+      code: status !== 429 ? 'OCR_FAILED' : err.dailyQuota ? 'DAILY_QUOTA' : 'RATE_LIMITED',
+      retryAfterSeconds: err?.retryAfterSeconds || 0,
       detail,
     });
   }

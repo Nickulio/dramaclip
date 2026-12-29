@@ -1,5 +1,6 @@
 import HanziWriter from 'hanzi-writer';
 import { loadStrokeData, recordClipQuizResult, recordDeckReview } from '../db.js';
+import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
 import { getTheme } from '../theme.js';
 import {
@@ -14,7 +15,7 @@ import {
  * Open the Quiz Flashcard on paper over a flat 40% black overlay.
  * Calling Continue closes the card and invokes onContinue() to resume playback.
  */
-export function openQuizModal({ clip, onGraded, onContinue }) {
+export function openQuizModal({ clip, practiceOnly = false, onGraded, onContinue }) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-backdrop quiz-backdrop';
   overlay.setAttribute('role', 'dialog');
@@ -41,6 +42,7 @@ export function openQuizModal({ clip, onGraded, onContinue }) {
     document.body.classList.remove('modal-open');
     overlay.remove();
     onContinue?.(shouldResume);
+    releaseFocus();
   }
 
   let backdropPointerDown = false;
@@ -65,20 +67,22 @@ export function openQuizModal({ clip, onGraded, onContinue }) {
   document.addEventListener('keydown', onKeyDown);
 
   if (clip.type === 'character') {
-    mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanupFns });
+    mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndContinue, cleanupFns });
   } else {
     mountPhraseQuiz(overlay, clip, { onGraded, closeAndContinue });
   }
 
   document.body.appendChild(overlay);
+  const releaseFocus = holdFocus(overlay);
 
   return {
     close: () => closeAndContinue(false),
   };
 }
 
-function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanupFns }) {
+function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndContinue, cleanupFns }) {
   const chars = extractHanziChars(clip.hanzi);
+  const continueText = practiceOnly ? 'Back to card' : 'Continue Watching';
   let currentIndex = 0;
   let writer = null;
   let isAnimating = false;
@@ -198,7 +202,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
               ${icon('arrow-right', 17)}
             </button>
             <button type="button" id="btn-continue" class="btn btn-ghost btn-lg btn-block">
-              <span>Continue Watching</span>
+              <span>${continueText}</span>
             </button>
           </div>
         </div>
@@ -317,7 +321,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
     nextCharBtn.hidden = true;
     continueBtn.hidden = false;
     continueBtn.className = 'btn btn-ghost btn-lg btn-block';
-    continueBtn.innerHTML = '<span>Continue Watching</span>';
+    continueBtn.innerHTML = `<span>${continueText}</span>`;
     updateStrokeCounter();
     setFeedback('Start with stroke 1 whenever you are ready.', 'neutral');
 
@@ -414,14 +418,16 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
             }${hintNote}`
           );
           setFeedback(
-            `All done with "${clip.hanzi}". Tap Continue whenever you are ready to keep watching.`,
+            `All done with "${clip.hanzi}".${practiceOnly ? '' : ' Tap Continue whenever you are ready to keep watching.'}`,
             'good'
           );
           nextCharBtn.hidden = true;
           continueBtn.hidden = false;
           continueBtn.className = 'btn btn-primary btn-lg btn-block';
-          continueBtn.innerHTML = `<span>Continue Watching</span>${icon('arrow-right', 17)}`;
+          continueBtn.innerHTML = `<span>${continueText}</span>${icon('arrow-right', 17)}`;
 
+          // Opened from the study card, the meaning was already graded; writing is extra practice
+          if (practiceOnly) return;
           const updated = clip.id ? await recordClipQuizResult(clip.id, finalGrade) : null;
           await recordDeckReview(clip, finalGrade);
           if (!isDisposed && updated) onGraded?.(updated);
@@ -448,7 +454,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
     nextCharBtn.innerHTML = `<span>Next Character</span>${icon('arrow-right', 17)}`;
     continueBtn.hidden = false;
     continueBtn.className = 'btn btn-ghost btn-lg btn-block';
-    continueBtn.innerHTML = '<span>Continue Watching</span>';
+    continueBtn.innerHTML = `<span>${continueText}</span>`;
 
     if (writer) {
       try {
@@ -560,7 +566,7 @@ function mountCharacterQuiz(overlay, clip, { onGraded, closeAndContinue, cleanup
           updateStrokeCounter();
           setFeedback('Your turn. Give it a try in the grid.', 'neutral');
         } else {
-          setFeedback('Watch again anytime, tap Practice again, or continue watching.', 'good');
+          setFeedback('Watch again anytime, or tap Practice again.', 'good');
         }
       },
     });

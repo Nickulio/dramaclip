@@ -31,7 +31,7 @@ export function renderAppHeader(activeTab, { onNavigate }) {
             title="Add a YouTube episode to your notebook"
           >
             ${icon('plus', 15)}
-            <span>Add new series</span>
+            <span>Add<span class="nav-add-long"> new series</span></span>
           </button>
           <button
             type="button"

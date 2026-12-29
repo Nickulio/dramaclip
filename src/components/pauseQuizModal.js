@@ -7,9 +7,10 @@ import {
   saveClipTranslation,
 } from '../db.js';
 import { clearPhraseFeedback, submitPhraseFeedback } from '../feedback.js';
+import { holdFocus } from '../focus.js';
 import { fetchSentenceTranslation, gradeAnswer } from '../grader.js';
 import { icon } from '../icons.js';
-import { formatDueLabel, ratingLabel } from '../sm2.js';
+import { formatDueLabel } from '../sm2.js';
 import { escapeHtml, extractHanziChars, formatTime } from '../utils.js';
 import { openQuizModal } from './quizModal.js';
 
@@ -161,9 +162,10 @@ export function openPauseQuizModal({
       recognition = null;
     }
     isListening = false;
+    if (voiceStatusText.startsWith('Listening')) voiceStatusText = '';
   }
 
-  function cleanupAndClose(shouldResume = true) {
+  function cleanupAndClose(shouldResume = true, { dismissed = false } = {}) {
     if (closed) return;
     closed = true;
     document.removeEventListener('keydown', onKeyDown);
@@ -178,7 +180,8 @@ export function openPauseQuizModal({
     }
     document.body.classList.remove('modal-open');
     overlay.remove();
-    onContinue?.(shouldResume);
+    releaseFocus();
+    onContinue?.(shouldResume, { dismissed });
   }
 
   let backdropPointerDown = false;
@@ -186,8 +189,10 @@ export function openPauseQuizModal({
     backdropPointerDown = e.target === overlay;
   });
   overlay.addEventListener('click', (e) => {
-    if (backdropPointerDown && e.target === overlay && !closed && !activeHandwritingModal) {
-      cleanupAndClose(true);
+    // Tapping outside also puts the iPad keyboard away, so it must never throw out a typed answer
+    const hasTypedAnswer = Boolean(overlay.querySelector('#pause-answer-input')?.value.trim());
+    if (backdropPointerDown && e.target === overlay && !closed && !activeHandwritingModal && !hasTypedAnswer) {
+      cleanupAndClose(true, { dismissed: true });
     }
     backdropPointerDown = false;
   });
@@ -197,11 +202,12 @@ export function openPauseQuizModal({
   }
 
   function onKeyDown(e) {
-    if (closed || activeHandwritingModal || e.isComposing) return;
+    // Safari reports the key that closes a Pinyin candidate list as 229 without isComposing
+    if (closed || activeHandwritingModal || e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      cleanupAndClose(true);
+      cleanupAndClose(true, { dismissed: true });
       return;
     }
 
@@ -238,7 +244,7 @@ export function openPauseQuizModal({
       return;
     }
 
-    if (e.key === 'Enter' && stage === 'teach' && !isReplaying) {
+    if (e.key === 'Enter' && stage === 'teach' && !isReplaying && !needsSelfCheck()) {
       if (tag === 'BUTTON' || tag === 'A') return;
       e.preventDefault();
       cleanupAndClose(true);
@@ -384,6 +390,21 @@ export function openPauseQuizModal({
     cleanupAndClose(true);
   }
 
+  function needsSelfCheck() {
+    return lastResult?.verdict === 'unsure' && !isCheckpoint;
+  }
+
+  async function saveResult(verdict) {
+    const grade = verdict === 'correct' ? 'perfect' : verdict === 'close' ? 'okay' : 'missed';
+    // A storage hiccup must never strand the learner on "Checking…"
+    const [updated, deckUpdated] = await Promise.all([
+      clip.id ? recordClipQuizResult(clip.id, grade).catch(() => null) : null,
+      recordDeckReview(clip, verdict).catch(() => null),
+    ]);
+    if (updated || deckUpdated) onGraded?.(updated || deckUpdated, deckUpdated);
+    return deckUpdated;
+  }
+
   async function enterTeachCard({
     userAnswer = '',
     verdict = 'unknown',
@@ -391,32 +412,25 @@ export function openPauseQuizModal({
     translation = '',
     source = 'fuzzy',
   }) {
-    if (closed || isReplaying) return;
+    if (closed || isReplaying || stage === 'teach') return;
     stopVoiceRecognition();
     lastUserAnswer = userAnswer;
     const effectiveTranslation = translation || clip.sentenceTranslation || '';
     lastResult = { verdict, feedback, translation: effectiveTranslation, source };
     stage = 'teach';
 
-    if (translation && translation !== clip.sentenceTranslation) {
+    // In Listening mode it sums up the whole scene, so show it but never save it for this one line
+    if (translation && !isListeningMode && translation !== clip.sentenceTranslation) {
       clip.sentenceTranslation = translation;
       if (!isCheckpoint && clip.id) {
         saveClipTranslation(clip.id, translation).catch(() => {});
       }
     }
 
-    const mappedGrade =
-      verdict === 'correct'
-        ? 'perfect'
-        : verdict === 'close'
-          ? 'okay'
-          : 'missed';
-
-    const [updated, deckUpdated, existingFeedback] = isCheckpoint
-      ? [null, null, null]
+    const [deckUpdated, existingFeedback] = isCheckpoint
+      ? [null, null]
       : await Promise.all([
-          clip.id ? recordClipQuizResult(clip.id, mappedGrade) : Promise.resolve(null),
-          recordDeckReview(clip, verdict),
+          verdict === 'unsure' ? null : saveResult(verdict),
           getPhraseFeedback(clip.hanzi).catch(() => null),
         ]);
     feedbackRating = existingFeedback?.rating || null;
@@ -425,14 +439,12 @@ export function openPauseQuizModal({
       lastResult.rating = deckUpdated.lastRating;
       lastResult.nextDueLabel = formatDueLabel(deckUpdated.dueAt);
     }
-    if (updated) onGraded?.(updated, deckUpdated);
-    else if (deckUpdated) onGraded?.(deckUpdated, deckUpdated);
 
     if (closed) return;
     if (!isReplaying && !activeHandwritingModal) render();
 
     // If user clicked "I don't know" and we don't yet have a sentence translation, fetch one in the background
-    if (!effectiveTranslation && clip.sentence) {
+    if (!effectiveTranslation && clip.sentence && verdict !== 'unsure') {
       fetchSentenceTranslation({
         word: clip.hanzi,
         pinyin: clip.pinyin,
@@ -458,9 +470,7 @@ export function openPauseQuizModal({
 
     activeHandwritingModal = openQuizModal({
       clip: { ...clip, type: 'character' },
-      onGraded(updated) {
-        if (!closed) onGraded?.(updated);
-      },
+      practiceOnly: true,
       onContinue() {
         activeHandwritingModal = null;
         if (!closed) {
@@ -502,7 +512,7 @@ export function openPauseQuizModal({
                   </button>`
                 : ''
             }
-            <button type="button" id="quiz-skip-btn" class="icon-btn" aria-label="Skip and keep watching" title="Skip for now">
+            <button type="button" id="quiz-skip-btn" class="icon-btn" aria-label="${progressLabel ? 'Close review' : 'Skip and keep watching'}" title="${progressLabel ? 'Close review' : 'Skip for now'}">
               ${icon('x', 17)}
             </button>
           </div>
@@ -666,6 +676,7 @@ export function openPauseQuizModal({
 
     peekTextBtn?.addEventListener('click', () => {
       if (closed || isReplaying || isGrading || activeHandwritingModal) return;
+      stopVoiceRecognition();
       lastUserAnswer = answerInput.value;
       textRevealed = true;
       render();
@@ -860,11 +871,12 @@ export function openPauseQuizModal({
     knownBtn?.addEventListener('click', () => handleMarkKnown(knownBtn));
     skipBtn.addEventListener('click', () => {
       if (closed || activeHandwritingModal) return;
-      cleanupAndClose(true);
+      cleanupAndClose(true, { dismissed: true });
     });
 
     if (!closed && !isReplaying && !activeHandwritingModal && window.matchMedia('(pointer: fine)').matches) {
       answerInput.focus();
+      answerInput.setSelectionRange(answerInput.value.length, answerInput.value.length);
     }
   }
 
@@ -877,9 +889,11 @@ export function openPauseQuizModal({
           ? 'Almost there'
           : verdict === 'incorrect'
             ? 'Not quite'
-            : isListeningMode
-              ? "Here's what they said"
-              : "Here's the meaning";
+            : verdict === 'unsure'
+              ? 'Check it yourself'
+              : isListeningMode
+                ? "Here's what they said"
+                : "Here's the meaning";
 
     const bannerClass =
       verdict === 'incorrect' || verdict === 'unknown'
@@ -934,7 +948,7 @@ export function openPauseQuizModal({
           }
           ${
             lastResult?.rating
-              ? `<div class="teach-sm2-meta">Scheduled: ${escapeHtml(ratingLabel(lastResult.rating))} · Next up: ${escapeHtml(lastResult.nextDueLabel || 'Now')}</div>`
+              ? `<div class="teach-sm2-meta">Next review: ${escapeHtml((lastResult.nextDueLabel || 'Due now').toLowerCase())}</div>`
               : ''
           }
         </div>
@@ -1036,10 +1050,17 @@ export function openPauseQuizModal({
               : ''
           }
 
-          <button type="button" id="btn-teach-continue" class="btn btn-primary btn-lg btn-block">
-            <span>${escapeHtml(continueLabel)}</span>
-            ${icon('arrow-right', 17)}
-          </button>
+          ${
+            needsSelfCheck()
+              ? `<div class="pause-quiz-actions">
+                  <button type="button" class="btn btn-secondary btn-lg" data-self-check="incorrect"><span>I missed it</span></button>
+                  <button type="button" class="btn btn-primary btn-lg" data-self-check="correct"><span>I had it</span></button>
+                </div>`
+              : `<button type="button" id="btn-teach-continue" class="btn btn-primary btn-lg btn-block">
+                  <span>${escapeHtml(continueLabel)}</span>
+                  ${icon('arrow-right', 17)}
+                </button>`
+          }
 
           ${
             !isCheckpoint
@@ -1105,6 +1126,15 @@ export function openPauseQuizModal({
       cleanupAndClose(true);
     });
 
+    overlay.querySelectorAll('[data-self-check]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (closed || isReplaying || isGrading || activeHandwritingModal) return;
+        isGrading = true;
+        await saveResult(btn.dataset.selfCheck);
+        cleanupAndClose(true);
+      });
+    });
+
     const feedbackBtnsWrap = overlay.querySelector('.teach-feedback-btns');
     const feedbackStatusEl = overlay.querySelector('#teach-feedback-status');
     feedbackBtnsWrap?.addEventListener('click', async (e) => {
@@ -1158,10 +1188,15 @@ export function openPauseQuizModal({
     } else {
       renderQuizStage();
     }
+    overlay.scrollTop = 0; // the question may have been scrolled down to its buttons
+    // Re-rendering removes the button that was just pressed, so keep focus on the card itself
+    if (!overlay.contains(document.activeElement)) overlay.focus({ preventScroll: true });
   }
 
-  render();
+  // Attach first: an input that is not on the page yet cannot take focus
   document.body.appendChild(overlay);
+  const releaseFocus = holdFocus(overlay);
+  render();
 
   return {
     close: () => cleanupAndClose(false),
