@@ -60,6 +60,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let chineseSubsEnabled = true;
   let subtitlePosition = 'center'; // 'top' | 'center' | 'low'
   let ipadMode = false;
+  let playerMuted = false;
+  let playerVolume = 100;
+  let lastNonZeroVolume = 100;
   let ccMenuOpen = false;
   let controlsVisible = true;
   let isPlayingState = false;
@@ -239,6 +242,33 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
               <span>10s</span>
               ${icon('rotate-cw', 15)}
             </button>
+          </div>
+          <div class="volume-control" role="group" aria-label="Volume controls">
+            <button
+              type="button"
+              id="mute-toggle-btn"
+              class="btn btn-ghost btn-sm mute-toggle-btn"
+              aria-label="Mute video"
+              aria-pressed="false"
+              title="Mute / Unmute (M)"
+            >
+              ${icon('volume', 16)}
+            </button>
+            <div class="volume-slider-wrap">
+              <div class="volume-slider-track" aria-hidden="true">
+                <div id="volume-slider-fill" class="volume-slider-fill" style="width: 100%"></div>
+              </div>
+              <input
+                id="volume-slider"
+                class="volume-slider"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value="100"
+                aria-label="Volume"
+              />
+            </div>
           </div>
           <span class="time-readout" id="current-time-readout">0:00</span>
           <span class="status-hint" id="next-stop-readout">Getting episode ready…</span>
@@ -954,6 +984,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       seekByDelta(10);
+    } else if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      toggleMute();
     }
   };
   window.addEventListener('keydown', handleKeydown);
@@ -1116,6 +1149,64 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   // --- Initialize ---
 
+  const muteToggleBtn = container.querySelector('#mute-toggle-btn');
+  const volumeSlider = container.querySelector('#volume-slider');
+  const volumeSliderFill = container.querySelector('#volume-slider-fill');
+
+  function syncVolumeUI() {
+    const effective = playerMuted ? 0 : playerVolume;
+    if (muteToggleBtn) {
+      muteToggleBtn.innerHTML = icon(effective === 0 ? 'volume-x' : 'volume', 16);
+      muteToggleBtn.setAttribute('aria-pressed', String(effective === 0));
+      muteToggleBtn.setAttribute('aria-label', effective === 0 ? 'Unmute video' : 'Mute video');
+      muteToggleBtn.title = effective === 0 ? 'Unmute (M)' : 'Mute (M)';
+    }
+    if (volumeSlider) volumeSlider.value = String(effective);
+    if (volumeSliderFill) volumeSliderFill.style.width = `${effective}%`;
+  }
+
+  async function toggleMute() {
+    resetControlsTimer();
+    if (playerMuted || playerVolume === 0) {
+      playerMuted = false;
+      playerVolume = lastNonZeroVolume > 0 ? lastNonZeroVolume : 100;
+      ytController?.setVolume?.(playerVolume);
+      ytController?.setMuted?.(false);
+    } else {
+      lastNonZeroVolume = playerVolume > 0 ? playerVolume : 100;
+      playerMuted = true;
+      ytController?.setMuted?.(true);
+    }
+    syncVolumeUI();
+    await Promise.all([
+      setSetting('playerMuted', playerMuted),
+      setSetting('playerVolume', playerVolume),
+    ]);
+  }
+
+  muteToggleBtn?.addEventListener('click', toggleMute);
+  volumeSlider?.addEventListener('input', () => {
+    resetControlsTimer();
+    const val = Math.max(0, Math.min(100, Number(volumeSlider.value) || 0));
+    playerVolume = val;
+    if (val > 0) {
+      lastNonZeroVolume = val;
+      playerMuted = false;
+      ytController?.setMuted?.(false);
+    } else {
+      playerMuted = true;
+      ytController?.setMuted?.(true);
+    }
+    ytController?.setVolume?.(val);
+    syncVolumeUI();
+  });
+  volumeSlider?.addEventListener('change', async () => {
+    await Promise.all([
+      setSetting('playerMuted', playerMuted),
+      setSetting('playerVolume', playerVolume),
+    ]);
+  });
+
   const ccPosBtns = [...container.querySelectorAll('[data-sub-pos-btn]')];
 
   function applySubtitlePositionUI() {
@@ -1147,6 +1238,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       savedBurnedZh,
       savedSubPos,
       savedIpadMode,
+      savedMuted,
+      savedVolume,
       cachedTr,
     ] = await Promise.all([
       getVideo(videoId),
@@ -1156,6 +1249,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       getSetting('zhOverlayBurnedIn', false),
       getSetting('subtitlePosition', 'center'),
       getSetting('ipadMode', false),
+      getSetting('playerMuted', false),
+      getSetting('playerVolume', 100),
       getTranscript(videoId),
     ]);
     if (destroyed) return;
@@ -1175,7 +1270,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         ? savedSubPos
         : 'center';
     ipadMode = savedIpadMode === true;
+    playerMuted = savedMuted === true;
+    playerVolume =
+      savedVolume != null && Number.isFinite(Number(savedVolume))
+        ? Math.max(0, Math.min(100, Number(savedVolume)))
+        : 100;
+    if (playerVolume > 0) lastNonZeroVolume = playerVolume;
     applySubtitlePositionUI();
+    syncVolumeUI();
     transcriptLines = cachedTr?.lines || [];
     transcriptSource = cachedTr?.source || null;
     introWindows = detectIntroWindows(transcriptLines);
@@ -1205,6 +1307,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     try {
       ytController = await createYouTubeController('yt-player-mount', videoId, {
         initialEnglishCC: englishCCEnabled,
+        initialMuted: playerMuted,
+        initialVolume: playerVolume,
         onStateChange: (state) => {
           if (destroyed) return;
           const t = ytController?.getCurrentTime?.() ?? currentTimeDisplay;

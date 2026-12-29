@@ -35,6 +35,7 @@ import {
   Trash2,
   Upload,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide';
 
@@ -75,6 +76,7 @@ const ICONS = {
   trash: Trash2,
   upload: Upload,
   volume: Volume2,
+  'volume-x': VolumeX,
   x: X,
 };
 

@@ -56,6 +56,8 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
   let player = null;
   let ready = false;
   let desiredCaptions = callbacks.initialEnglishCC !== false;
+  let desiredVolume = Math.max(0, Math.min(100, Number(callbacks.initialVolume ?? 100)));
+  let desiredMuted = Boolean(callbacks.initialMuted);
   let preferredLang = 'en';
 
   function applyCaptionsPreference(target = player) {
@@ -120,6 +122,13 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
               iframe.setAttribute('playsinline', '1');
             }
             applyCaptionsPreference(event.target);
+            try {
+              event.target.setVolume?.(desiredVolume);
+              if (desiredMuted) event.target.mute?.();
+              else event.target.unMute?.();
+            } catch {
+              // Non-fatal if browser blocks initial volume control
+            }
             callbacks.onReady?.(event);
             resolve();
           },
@@ -206,6 +215,42 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
         } catch {
           // Captions module may not be ready yet; retried on onApiChange / PLAYING
         }
+      }
+    },
+    setVolume(level) {
+      desiredVolume = Math.max(0, Math.min(100, Math.round(Number(level) || 0)));
+      if (ready && player) {
+        try {
+          player.setVolume?.(desiredVolume);
+        } catch {
+          // Ignore transient player error
+        }
+      }
+    },
+    setMuted(muted) {
+      desiredMuted = Boolean(muted);
+      if (ready && player) {
+        try {
+          if (desiredMuted) player.mute?.();
+          else player.unMute?.();
+        } catch {
+          // Ignore transient player error
+        }
+      }
+    },
+    isMuted() {
+      try {
+        return Boolean(player?.isMuted?.());
+      } catch {
+        return desiredMuted;
+      }
+    },
+    getVolume() {
+      try {
+        const v = player?.getVolume?.();
+        return Number.isFinite(v) ? v : desiredVolume;
+      } catch {
+        return desiredVolume;
       }
     },
     getAvailableCaptionLanguages() {
