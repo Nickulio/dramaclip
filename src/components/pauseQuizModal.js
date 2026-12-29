@@ -60,7 +60,23 @@ function renderLineWithPinyin(sentence, highlightTerm = '') {
   return html;
 }
 
-function buildContextLinesHtml(clip, showPinyin) {
+function buildContextLinesHtml(clip, showPinyin, { fullScene = false } = {}) {
+  const highlightTerm = clip.isListeningCheckpoint ? '' : clip.hanzi;
+  if (fullScene && Array.isArray(clip.sceneLines) && clip.sceneLines.length >= 2) {
+    return clip.sceneLines
+      .map((line, idx) => {
+        const isLast = idx === clip.sceneLines.length - 1;
+        const term = isLast ? highlightTerm : '';
+        const cls = isLast ? 'context-target-line' : 'context-prev-line';
+        const inner = showPinyin
+          ? renderLineWithPinyin(line, term)
+          : term
+            ? highlightWord(line, term)
+            : escapeHtml(line);
+        return `<div class="${cls}${showPinyin ? ' has-pinyin' : ''}">${inner}</div>`;
+      })
+      .join('');
+  }
   const prevHtml = clip.contextPrevLine
     ? `<div class="context-prev-line${showPinyin ? ' has-pinyin' : ''}">${
         showPinyin
@@ -68,7 +84,6 @@ function buildContextLinesHtml(clip, showPinyin) {
           : escapeHtml(clip.contextPrevLine)
       }</div>`
     : '';
-  const highlightTerm = clip.isListeningCheckpoint ? '' : clip.hanzi;
   const mainHtml = `<div class="context-target-line${showPinyin ? ' has-pinyin' : ''}">${
     showPinyin
       ? renderLineWithPinyin(clip.sentence, highlightTerm)
@@ -239,6 +254,13 @@ export function openPauseQuizModal({
     // or fall back to 5 full seconds before the target line starts.
     let replayStart = Math.max(0, rawLineStart - 5);
     if (
+      isListeningMode &&
+      clip.sceneStart != null &&
+      Number.isFinite(clip.sceneStart) &&
+      rawLineEnd - clip.sceneStart <= 26
+    ) {
+      replayStart = Math.max(0, clip.sceneStart - 0.8);
+    } else if (
       clip.contextPrevLineStart != null &&
       Number.isFinite(clip.contextPrevLineStart) &&
       rawLineStart - clip.contextPrevLineStart <= 14
@@ -530,7 +552,7 @@ export function openPauseQuizModal({
                 ${
                   clip.sentence
                     ? `<div id="pause-line-slot" class="teach-sentence pause-context-line${pinyinVisible ? ' has-pinyin' : ''}" lang="zh-CN" ${lineVisible ? '' : 'hidden'}>
-                        ${buildContextLinesHtml(clip, pinyinVisible)}
+                        ${buildContextLinesHtml(clip, pinyinVisible, { fullScene: isListeningMode })}
                       </div>`
                     : ''
                 }
@@ -743,7 +765,7 @@ export function openPauseQuizModal({
       if (pinyinSlot) pinyinSlot.hidden = !pinyinVisible;
       if (lineSlot && clip.sentence) {
         lineSlot.classList.toggle('has-pinyin', pinyinVisible);
-        lineSlot.innerHTML = buildContextLinesHtml(clip, pinyinVisible);
+        lineSlot.innerHTML = buildContextLinesHtml(clip, pinyinVisible, { fullScene: isListeningMode });
       }
       showPinyinBtn.querySelector('span').textContent = pinyinVisible
         ? 'Hide pinyin'
@@ -810,6 +832,7 @@ export function openPauseQuizModal({
           meaning: clip.meaning,
           sentence: clip.sentence,
           contextPrevLine: clip.contextPrevLine || '',
+          sceneLines: isListeningMode && Array.isArray(clip.sceneLines) ? clip.sceneLines : [],
           sentenceTranslation: clip.sentenceTranslation || '',
           quizMode: studyMode,
           userAnswer: typed,
@@ -940,7 +963,7 @@ export function openPauseQuizModal({
               <div class="teach-context">
                 <div class="teach-context-label">In this scene</div>
                 <div class="teach-sentence has-pinyin" lang="zh-CN">
-                  ${buildContextLinesHtml(clip, true)}
+                  ${buildContextLinesHtml(clip, true, { fullScene: isListeningMode })}
                 </div>
                 <div id="teach-sentence-en" class="teach-sentence-en" aria-live="polite" ${contextTranslation ? '' : 'hidden'}>
                   ${escapeHtml(contextTranslation)}
@@ -1009,7 +1032,7 @@ export function openPauseQuizModal({
           </div>
           ${
             canReplayWithCC
-              ? '<p class="listen-replay-note">Replays the setup and target line with subtitles on.</p>'
+              ? '<p class="listen-replay-note">Replays the full mini-scene with subtitles on.</p>'
               : ''
           }
 

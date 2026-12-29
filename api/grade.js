@@ -8,7 +8,7 @@ function parseBody(req) {
   return {};
 }
 
-function buildGradePrompt({ word, pinyin, meanings, sentence, contextPrevLine, userAnswer, mode, quizMode }) {
+function buildGradePrompt({ word, pinyin, meanings, sentence, contextPrevLine, sceneLines, userAnswer, mode, quizMode }) {
   if (mode === 'translate') {
     return [
       'You are a concise Mandarin Chinese tutor helping a student watching a drama.',
@@ -23,24 +23,41 @@ function buildGradePrompt({ word, pinyin, meanings, sentence, contextPrevLine, u
   }
 
   if (quizMode === 'listening') {
+    const cleanScene = Array.isArray(sceneLines)
+      ? sceneLines.map((l) => String(l || '').trim()).filter(Boolean).slice(-6)
+      : [];
+    const sceneBlock =
+      cleanScene.length >= 2
+        ? [
+            'Full mini-scene dialogue leading up to this pause:',
+            ...cleanScene.map((l, idx) => `${idx + 1}. ${l}`),
+          ].join('\n')
+        : [
+            contextPrevLine ? `Previous line in the scene: ${contextPrevLine}` : '',
+            `Spoken line: ${sentence || word}`,
+          ]
+            .filter(Boolean)
+            .join('\n');
+
     return [
       'You are a fair, encouraging Mandarin Chinese tutor grading a LISTENING COMPREHENSION check from a TV drama.',
-      'The learner heard this short scene WITHOUT subtitles and guessed what was happening or what the speaker meant.',
-      contextPrevLine ? `Previous line in the scene: ${contextPrevLine}` : '',
-      `Target spoken line: ${sentence || word}`,
-      `Key phrase inside the line: ${word}${pinyin ? ` (${pinyin})` : ''}${meanings ? `: ${meanings}` : ''}`,
+      'The learner heard this short scene WITHOUT subtitles and guessed what was happening or what the characters were talking about.',
+      sceneBlock,
+      word && word !== sentence
+        ? `Key phrase inside the exchange: ${word}${pinyin ? ` (${pinyin})` : ''}${meanings ? `: ${meanings}` : ''}`
+        : '',
       `Learner's English guess: "${userAnswer}"`,
       '',
-      'Grade whether the learner caught the gist or context of what was said.',
-      '- Accept paraphrases of the scene meaning, the emotional intent, OR the meaning of the key phrase as true.',
-      '- Use "close" if they caught part of the context, tone, or roughly what was going on.',
-      '- Use false if their guess missed the meaning of the scene.',
+      'Grade whether the learner understood the OVERALL SCENE or conversation exchange (not just the final phrase).',
+      '- Accept accurate summaries of the scene, what either speaker meant, the emotional tone/situation, OR the key point of the exchange as true.',
+      '- Use "close" if they caught part of the conversation or general idea.',
+      '- Use false if their guess missed what happened in the scene.',
       '',
       'Return ONLY a JSON object with this exact shape:',
       '{',
       '  "correct": true | false | "close",',
-      '  "feedback": "<one short, grounded sentence noting what they caught or missed>",',
-      '  "sentenceTranslation": "<natural English translation of the target spoken line>"',
+      '  "feedback": "<one short, grounded sentence noting what they caught or missed across the scene>",',
+      '  "sentenceTranslation": "<concise 1 to 2 sentence natural English summary/translation of the mini-scene exchange>"',
       '}',
     ]
       .filter(Boolean)
@@ -93,6 +110,9 @@ export default async function handler(req, res) {
   const meanings = String(body.meanings || body.meaning || '').trim();
   const sentence = String(body.sentence || '').trim();
   const contextPrevLine = String(body.contextPrevLine || '').trim();
+  const sceneLines = Array.isArray(body.sceneLines)
+    ? body.sceneLines.map((l) => String(l || '').trim()).filter(Boolean).slice(-6)
+    : [];
   const userAnswer = String(body.userAnswer || '').trim();
   const mode = body.mode === 'translate' ? 'translate' : 'grade';
   const quizMode = body.quizMode === 'listening' ? 'listening' : 'reading';
@@ -112,6 +132,7 @@ export default async function handler(req, res) {
       meanings,
       sentence,
       contextPrevLine,
+      sceneLines,
       userAnswer,
       mode,
       quizMode,

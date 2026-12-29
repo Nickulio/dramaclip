@@ -1046,11 +1046,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       return;
     }
 
-    // Attach 1-line scene context right before the target line when available
+    // Attach mini-scene context (up to 5 lines within ~22s) so Listening quizzes test the whole exchange
     let contextPrevLine = '';
     let contextPrevLineStart = null;
+    let sceneLines = [];
+    let sceneStart = null;
     if (transcriptLines.length > 0 && (clip.lineStart != null || clip.timestamp > 0)) {
       const targetStart = clip.lineStart != null ? clip.lineStart : clip.timestamp - 3;
+      const targetEnd = clip.lineEnd != null ? clip.lineEnd : clip.timestamp;
       let matchIdx = -1;
       for (let i = 0; i < transcriptLines.length; i++) {
         const l = transcriptLines[i];
@@ -1064,6 +1067,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           break;
         }
       }
+      const endIdx = matchIdx >= 0 ? matchIdx : -1;
       const prevIdx =
         matchIdx >= 0 && Math.abs((transcriptLines[matchIdx].start || 0) - targetStart) <= 2.5
           ? matchIdx - 1
@@ -1073,13 +1077,32 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         contextPrevLine = prev.text.trim();
         contextPrevLineStart = Number(prev.start) || 0;
       }
+
+      if (endIdx >= 0) {
+        const collected = [];
+        for (let i = endIdx; i >= 0 && collected.length < 5; i--) {
+          const l = transcriptLines[i];
+          const text = String(l?.text || '').trim();
+          const st = Number(l?.start) || 0;
+          if (!text) continue;
+          if (targetEnd - st > 24 && collected.length >= 2) break;
+          collected.unshift({ start: st, text });
+        }
+        if (collected.length > 0) {
+          sceneLines = collected.map((c) => c.text);
+          sceneStart = collected[0].start;
+        }
+      }
     }
 
+    const enrichedClip = {
+      ...clip,
+      ...(contextPrevLine ? { contextPrevLine, contextPrevLineStart } : {}),
+      ...(sceneLines.length >= 2 ? { sceneLines, sceneStart } : {}),
+    };
+
     activeModal = openPauseQuizModal({
-      clip:
-        contextPrevLine
-          ? { ...clip, contextPrevLine, contextPrevLineStart }
-          : clip,
+      clip: enrichedClip,
       studyMode,
       onReplayLine: (opts) => handleReplayLine({ ...opts, forceCC: false }),
       onReplayWithCC: (opts) => handleReplayLine({ ...opts, forceCC: true }),
