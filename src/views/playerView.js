@@ -800,8 +800,35 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       return;
     }
 
+    // Attach 1-line scene context right before the target line when available
+    let contextPrevLine = '';
+    if (transcriptLines.length > 0 && (clip.lineStart != null || clip.timestamp > 0)) {
+      const targetStart = clip.lineStart != null ? clip.lineStart : clip.timestamp - 3;
+      let matchIdx = -1;
+      for (let i = 0; i < transcriptLines.length; i++) {
+        const l = transcriptLines[i];
+        if (Math.abs((l.start || 0) - targetStart) <= 2.5) {
+          matchIdx = i;
+          break;
+        }
+        if ((l.start || 0) < targetStart - 0.5) {
+          matchIdx = i;
+        } else {
+          break;
+        }
+      }
+      const prevIdx =
+        matchIdx >= 0 && Math.abs((transcriptLines[matchIdx].start || 0) - targetStart) <= 2.5
+          ? matchIdx - 1
+          : matchIdx;
+      const prev = prevIdx >= 0 ? transcriptLines[prevIdx] : null;
+      if (prev?.text && prev.text.trim() !== clip.sentence && targetStart - (prev.start || 0) <= 25) {
+        contextPrevLine = prev.text.trim();
+      }
+    }
+
     activeModal = openPauseQuizModal({
-      clip,
+      clip: contextPrevLine ? { ...clip, contextPrevLine } : clip,
       onReplayLine: handleReplayLine,
       onGraded(updatedClip) {
         const idx = clips.findIndex((c) => c.id === updatedClip.id);

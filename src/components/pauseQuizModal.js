@@ -302,7 +302,12 @@ export function openPauseQuizModal({
           ${
             clip.sentence
               ? `<div id="pause-line-slot" class="teach-sentence pause-context-line" lang="zh-CN" ${lineVisible ? '' : 'hidden'}>
-                  ${highlightWord(clip.sentence, clip.hanzi)}
+                  ${
+                    clip.contextPrevLine
+                      ? `<div class="context-prev-line">${escapeHtml(clip.contextPrevLine)}</div>`
+                      : ''
+                  }
+                  <div>${highlightWord(clip.sentence, clip.hanzi)}</div>
                 </div>`
               : ''
           }
@@ -653,7 +658,12 @@ export function openPauseQuizModal({
           clip.sentence
             ? `
               <div class="teach-context">
-                <div class="teach-context-label">In this line</div>
+                <div class="teach-context-label">In this scene</div>
+                ${
+                  clip.contextPrevLine
+                    ? `<div class="context-prev-line" lang="zh-CN">${escapeHtml(clip.contextPrevLine)}</div>`
+                    : ''
+                }
                 <div class="teach-sentence" lang="zh-CN">
                   ${highlightWord(clip.sentence, clip.hanzi)}
                 </div>

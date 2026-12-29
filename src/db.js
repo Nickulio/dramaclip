@@ -187,6 +187,11 @@ export async function deleteTranscript(videoId) {
   await db.delete('transcripts', videoId);
 }
 
+export async function listTranscripts() {
+  const db = await getDB();
+  return db.getAll('transcripts');
+}
+
 // --- Clips / Stops ---
 
 export async function listClipsForVideo(videoId) {
