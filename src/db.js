@@ -691,6 +691,22 @@ export async function preloadStrokeDataForChars(chars) {
   await Promise.allSettled(unique.map((ch) => loadStrokeData(ch)));
 }
 
+// --- One-time Fresh Start Reset ---
+
+/**
+ * Clear all user-specific progress stores while keeping offline dictionary & stroke caches.
+ * Used when bumping CLIENT_EPOCH so every visitor starts fresh with clean defaults.
+ */
+export async function resetUserProgressForFreshStart() {
+  const db = await getDB();
+  const stores = ['videos', 'clips', 'transcripts', 'reviewDeck', 'knownWords', 'settings'];
+  const tx = db.transaction(stores, 'readwrite');
+  for (const name of stores) {
+    await tx.objectStore(name).clear();
+  }
+  await tx.done;
+}
+
 // --- Settings ---
 
 export async function getSetting(key, defaultValue = null) {

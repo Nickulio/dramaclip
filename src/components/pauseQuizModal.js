@@ -53,7 +53,7 @@ export function openPauseQuizModal({
 
   let stage = 'quiz'; // 'quiz' | 'teach'
   let pinyinVisible = false;
-  let lineVisible = false;
+  let lineVisible = true;
   let lastUserAnswer = '';
   let lastResult = null; // { verdict, feedback, translation, source, nextDueLabel, rating }
   let isReplaying = false;

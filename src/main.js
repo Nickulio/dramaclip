@@ -1,10 +1,14 @@
 import './styles.css';
+import { resetUserProgressForFreshStart } from './db.js';
 import { initTheme } from './theme.js';
 import { renderAnalyzeView } from './views/analyzeView.js';
 import { renderHomeView } from './views/homeView.js';
 import { renderPlayerView } from './views/playerView.js';
 import { renderReviewView } from './views/reviewView.js';
 import { renderSettingsView } from './views/settingsView.js';
+
+const CLIENT_EPOCH_KEY = 'dramaclip-client-epoch';
+const CURRENT_CLIENT_EPOCH = 'fresh_start_2026_12_28_v1';
 
 const appRoot = document.getElementById('app');
 let activeView = null;
@@ -70,9 +74,32 @@ function navigate(hash) {
 
 window.addEventListener('hashchange', mountRoute);
 
-// Mount immediately so a slow or blocked IndexedDB connection can never leave a blank page
-mountRoute();
-initTheme();
+async function boot() {
+  let needsFreshReset = false;
+  try {
+    needsFreshReset = localStorage.getItem(CLIENT_EPOCH_KEY) !== CURRENT_CLIENT_EPOCH;
+  } catch {
+    needsFreshReset = false;
+  }
+
+  if (needsFreshReset) {
+    try {
+      await Promise.race([
+        resetUserProgressForFreshStart(),
+        new Promise((resolve) => window.setTimeout(resolve, 2500)),
+      ]);
+      localStorage.setItem(CLIENT_EPOCH_KEY, CURRENT_CLIENT_EPOCH);
+    } catch {
+      // Non-fatal; continue mounting
+    }
+  }
+
+  // Mount immediately so a slow or blocked IndexedDB connection can never leave a blank page
+  mountRoute();
+  initTheme();
+}
+
+boot();
 
 // Register Service Worker only in production builds; in local dev, unregister stale SWs so Vite HMR is never shadowed
 if ('serviceWorker' in navigator) {
