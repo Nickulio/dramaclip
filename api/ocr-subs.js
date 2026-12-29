@@ -1,6 +1,12 @@
 import { cardsFromReading } from '../src/captionClock.js';
-import { cardsFromSeconds, normalizeChunkLines, parseTimestampValue, repairAndParseJson } from '../src/ocrLines.js';
-import { callGeminiGenerate } from './_gemini.js';
+import {
+  cardsFromSeconds,
+  closeUp,
+  normalizeChunkLines,
+  parseTimestampValue,
+  repairAndParseJson,
+} from '../src/ocrLines.js';
+import { callGeminiGenerate, getReadingModels } from './_gemini.js';
 import { fetchVideoInfo } from './_youtube.js';
 
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
@@ -65,6 +71,7 @@ const answerWith = (name, properties) => ({
  */
 function buildLookRequest(moments) {
   return {
+    label: 'Picture',
     clips: moments.map((at) => ({ from: at, to: at + 1, fps: 1 })),
     schema: answerWith('answers', { n: { type: 'INTEGER' }, t: STRING }),
     prompt: [
@@ -72,6 +79,36 @@ function buildLookRequest(moments) {
       'For each picture, copy the subtitle that is printed near the bottom of the picture into "t", exactly as it is printed and in the language it is printed in. If there are two rows in two languages, copy both with " / " between them.',
       'Do not translate, and do not add anything that is not printed there. Leave out logos and signs. Many pictures have no subtitle at all: write an empty string for those.',
       'Answer with one entry for every picture, in order.',
+    ],
+  };
+}
+
+// Longer clips, or four or ten pictures a second, and Gemini loses count of where the change was
+const LOOK_SECONDS = 2;
+const PICTURES_PER_SECOND = 8;
+const PICTURES = Array.from({ length: LOOK_SECONDS * PICTURES_PER_SECOND }, (_, i) => `p${i + 1}`);
+
+/**
+ * One look a second leaves half a second of doubt about when a subtitle appears. This goes through
+ * the two seconds around that moment picture by picture. It only has to tell known subtitles apart,
+ * so small pictures will do.
+ */
+function buildCloseLookRequest(moments) {
+  return {
+    label: 'Clip',
+    clips: moments.map((at) => ({ from: at, to: at + LOOK_SECONDS, fps: PICTURES_PER_SECOND })),
+    resolution: 'MEDIA_RESOLUTION_LOW',
+    schema: answerWith('answers', {
+      n: { type: 'INTEGER' },
+      ...Object.fromEntries(PICTURES.map((name) => [name, STRING])),
+    }),
+    prompt: [
+      `These are ${moments.length} very short clips from one Chinese drama. Each clip has ${PICTURES.length} pictures, ${PICTURES_PER_SECOND} for every second. Look at every picture like a photo and ignore any sound.`,
+      'The drama has Chinese subtitles burned into the picture: one short row of text near the bottom of the frame. In many clips the subtitle changes, appears or disappears between two pictures.',
+      `Write one entry for every clip, in order. "n" is the number of the clip. "p1" to "p${PICTURES.length}" are the subtitles printed in its ${PICTURES.length} pictures, in order: copy the characters exactly, or write an empty string when a picture has no subtitle.`,
+      '',
+      'Rules:',
+      ...READING.rules,
     ],
   };
 }
@@ -208,8 +245,10 @@ const lettersOf = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{
 /** Put each answer on its own cue, trusting the copied time and translation over the running number. */
 function readingFor(cues, answers) {
   const texts = cues.map(() => '');
+  // Very rarely a stray token such as "mnie" lands between the characters
+  const read = closeUp(answers.map(({ t }) => String(t || '').replace(/(?<![A-Za-z])[a-z]{2,}(?![A-Za-z])/g, '')));
   let answered = 0;
-  for (const { n, s, en, t } of answers) {
+  for (const [k, { n, s, en }] of answers.entries()) {
     const time = parseTimestampValue(s);
     const hint = lettersOf(en);
     const score = (i) => {
@@ -224,18 +263,17 @@ function readingFor(cues, answers) {
     const at = cues.reduce((best, _, i) => (score(i) > score(best) ? i : best), n - 1);
     if (!cues[at] || score(at) < 1) continue;
     answered += 1;
-    // Very rarely a stray token such as "mnie" lands between the characters
-    const text = String(t || '').replace(/(?<![A-Za-z])[a-z]{2,}(?![A-Za-z])/g, '').replace(/\s+/g, ' ').trim();
-    if (HANZI_RE.test(text)) texts[at] = text;
+    if (HANZI_RE.test(read[k])) texts[at] = read[k];
   }
   return { texts, answered };
 }
 
 /**
  * { videoId, mode: 'look', moments }                             what is printed on screen at a few moments
+ * { videoId, mode: 'time', moments }                             the same picture by picture, for two seconds each
  * { videoId, mode: 'read' | 'listen', startSeconds, endSeconds } a part of the video, second by second
  * { videoId, mode: 'read' | 'listen', cues }                     the same with exact times, see buildCueRequest
- * By POST, or by GET for the first two. A part always reads the same, so GET answers are kept for
+ * By POST, or by GET for all but the last. A part always reads the same, so GET answers are kept for
  * everyone and the next device gets the episode for free.
  */
 export default async function handler(req, res) {
@@ -269,25 +307,32 @@ export default async function handler(req, res) {
     });
   }
 
-  const moments = body.mode === 'look' ? cleanMoments(body.moments) : [];
+  const isCloseLook = body.mode === 'time';
+  const moments = isCloseLook || body.mode === 'look' ? cleanMoments(body.moments) : [];
   const cues = cleanCues(body.cues);
   const startSeconds = Math.max(0, Math.floor(Number(body.startSeconds) || 0));
   // Without a mode it is an app that was opened before the last update, and that wants three minutes
   const longest = body.mode ? 120 : 180;
   const endSeconds = Math.min(startSeconds + longest, Number(body.endSeconds) || startSeconds + 90);
   const isListening = body.mode === 'listen';
-  const { clips, schema, prompt } =
+  const { clips, label, resolution, schema, prompt } =
     moments.length > 0
-      ? buildLookRequest(moments)
+      ? isCloseLook
+        ? buildCloseLookRequest(moments)
+        : buildLookRequest(moments)
       : cues.length > 0
         ? buildCueRequest(cues, isListening ? LISTENING : READING)
         : isListening
           ? buildDictationRequest(startSeconds, endSeconds)
           : buildSecondsRequest(startSeconds, endSeconds);
-  if (clips.some(({ from, to }) => to <= from || to - from > 180)) {
+  const isLookingAtNothing = ['look', 'time'].includes(body.mode) && moments.length === 0;
+  if (isLookingAtNothing || clips.some(({ from, to }) => to <= from || to - from > 180)) {
     return res.status(400).json({ error: 'That part of the video is too long or empty.', code: 'BAD_RANGE' });
   }
 
+  // Reading and looking closely each start with the other model, so they do not use up one limit together
+  const models = getReadingModels();
+  if (isCloseLook) models.reverse();
   try {
     const { rawText, model } = await callGeminiGenerate({
       apiKey,
@@ -295,7 +340,7 @@ export default async function handler(req, res) {
         {
           parts: [
             ...clips.flatMap(({ from, to, fps }, i) => [
-              ...(clips.length > 1 ? [{ text: `Picture ${i + 1}:` }] : []),
+              ...(label && clips.length > 1 ? [{ text: `${label} ${i + 1}:` }] : []),
               {
                 fileData: {
                   fileUri: `https://www.youtube.com/watch?v=${videoId}`,
@@ -315,15 +360,14 @@ export default async function handler(req, res) {
       generationConfig: {
         maxOutputTokens: 8192,
         // Four times the detail per frame. Google advises it for reading text, and without it names get misread
-        mediaResolution: 'MEDIA_RESOLUTION_HIGH',
+        mediaResolution: resolution || 'MEDIA_RESOLUTION_HIGH',
         responseMimeType: 'application/json',
         responseSchema: schema,
       },
       disableThinking: true,
-      // The backups allow about 20 free calls a day, not even enough for one episode
+      models,
       busyRetries: 5,
-      useBackups: false,
-      perAttemptTimeoutMs: 28000,
+      perAttemptTimeoutMs: isCloseLook ? 18000 : 28000,
       maxTotalMs: 48000,
     });
 
@@ -333,8 +377,12 @@ export default async function handler(req, res) {
       return res.status(200).json({ videoId, model, ...result });
     };
     if (moments.length > 0) {
-      const texts = moments.map((_, i) => String(answers.find(({ n }) => n === i + 1)?.t || '').trim());
-      return answer({ texts });
+      const entries = moments.map((_, i) => answers.find(({ n }) => n === i + 1));
+      if (isCloseLook) {
+        if (entries.filter(Boolean).length < moments.length * 0.8) throw new Error('Gemini skipped some of these clips');
+        return answer({ texts: entries.map((entry) => entry && closeUp(PICTURES.map((name) => entry[name]))) });
+      }
+      return answer({ texts: entries.map((entry) => String(entry?.t || '').trim()) });
     }
 
     if (cues.length > 0) {

@@ -16,7 +16,7 @@ import { STARTER_SERIES } from './starter.js';
 
 const SEEDED_LIBRARY_KEY = 'starterSeeded_1970s_v1';
 // Matches `timingVersion` in public/data/starter-1970s.json
-const STARTER_TIMING_VERSION = 2;
+const STARTER_TIMING_VERSION = 3;
 
 let preAnalyzedCache = null;
 let preAnalyzedInFlight = null;

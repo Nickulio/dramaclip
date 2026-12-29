@@ -1,7 +1,13 @@
 // Run with: node --test
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mergeOcrLines, normalizeChunkLines, parseTimestampValue, repairAndParseJson } from '../src/ocrLines.js';
+import {
+  cardsFromSeconds,
+  mergeOcrLines,
+  normalizeChunkLines,
+  parseTimestampValue,
+  repairAndParseJson,
+} from '../src/ocrLines.js';
 
 const line = (s, e, t) => ({ s, e, t });
 const texts = (lines) => lines.map((l) => l.text);
@@ -50,6 +56,22 @@ test('separates cards that were joined into one entry', () => {
   const parts = normalizeChunkLines([line('02:10', '02:20', long)], 90, 180);
   assert.equal(texts(parts).join(''), long);
   assert.ok(parts.length >= 2 && parts.every((l) => l.text.length <= 16));
+});
+
+test('closes up answers with a space between all characters', () => {
+  // Real answers for a whole scene of Meet Yourself
+  const scene = ['我 妈 妈 去 吃 饭 了', '果 然', '你 这 话 在 这 说 合 适 吗', '1 6 0 3 不 能 卖', '妈', '您 好  您 的 房 卡'];
+  const closed = ['我妈妈去吃饭了', '果然', '你这话在这说合适吗', '1603不能卖', '妈', '您好 您的房卡'];
+  const seconds = scene.map((t, i) => ({ at: `18:${10 + 2 * i}`, t }));
+  assert.deepEqual(cardsFromSeconds(seconds).map(({ t }) => t), closed);
+  assert.deepEqual(texts(normalizeChunkLines(scene.map((t, i) => line(1090 + 2 * i, 1092 + 2 * i, t)), 1080, 1170)), closed);
+  // Saved before this was noticed
+  const saved = scene.slice(0, 3).map((text, i) => ({ start: 1090 + 2 * i, dur: 2, text }));
+  assert.deepEqual(texts(mergeOcrLines(saved)), closed.slice(0, 3));
+
+  // Ordinary answers keep the gaps they have
+  const plain = ['没事 您穿着短裙不方便', '妈 爸', '好 谢谢', '701房 明白', '来 来 来'];
+  assert.deepEqual(texts(normalizeChunkLines(plain.map((t, i) => line(100 + 3 * i, 102 + 3 * i, t)), 90, 180)), plain);
 });
 
 test('gives cards that share a whole second their own turn', () => {

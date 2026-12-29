@@ -114,7 +114,7 @@ export function joinParts(lines, isExact) {
  */
 export async function improveSavedTiming(videoId) {
   const saved = await getTranscript(videoId);
-  if (saved?.source !== 'gemini-ocr' || saved.timingVersion > 0 || !saved.lines?.length) return false;
+  if (saved?.source !== 'gemini-ocr' || saved.timingVersion >= CAPTION_TIMING_VERSION || !saved.lines?.length) return false;
   const nextCheckKey = `timingCheck:${videoId}`;
   if (Date.now() < (await getSetting(nextCheckKey, 0))) return false;
 

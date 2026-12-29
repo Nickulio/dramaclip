@@ -49,6 +49,9 @@ export const YT_STATE = {
 };
 
 const MAX_CLOCK_GLIDE = 0.5; // seconds
+// What we draw reaches the screen a moment after we ask for the time, and the video has moved on by
+// then. Measured in Chrome against burned-in subtitles.
+const DRAWING_DELAY = 0.04; // seconds
 
 function clampPlaybackRate(rate, fallback = 1) {
   if (rate == null || rate === '' || typeof rate === 'boolean') return fallback;
@@ -62,7 +65,7 @@ const UNPLAYABLE_ERRORS = [100, 101, 150];
 
 /** Ask YouTube, without playing anything, how long a video is and whether it plays here at all. */
 export async function probeVideo(videoId) {
-  const result = { durationSeconds: 0, isUnplayable: false };
+  const result = { durationSeconds: 0, title: null, isUnplayable: false };
   const host = document.createElement('div');
   host.className = 'sr-only';
   host.setAttribute('aria-hidden', 'true');
@@ -78,6 +81,7 @@ export async function probeVideo(videoId) {
           events: {
             onReady: () => {
               result.durationSeconds = player.getDuration?.() || 0;
+              result.title = player.getVideoData?.()?.title || null;
               // An error is only reported a moment after the player says it is ready
               if (result.durationSeconds > 0) resolve();
             },
@@ -234,7 +238,7 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
           clock.at = now;
         }
         clock.playing = playing;
-        const glide = playing ? Math.min((now - clock.at) / 1000, MAX_CLOCK_GLIDE) : 0;
+        const glide = playing ? Math.min((now - clock.at) / 1000, MAX_CLOCK_GLIDE) + DRAWING_DELAY : 0;
         const t = raw + glide * this.getPlaybackRate();
         // A tiny step back is YouTube correcting itself, not a seek: hold still instead of flickering
         const isCorrection = playing && t < clock.out && clock.out - t < MAX_CLOCK_GLIDE;

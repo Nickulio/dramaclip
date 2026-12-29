@@ -31,7 +31,7 @@ import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { escapeHtml, formatTime } from '../utils.js';
 import { probeVideo } from '../youtube.js';
 
-const READERS = 2; // parts of an episode Gemini reads at the same time
+const READERS = 3; // parts of an episode Gemini reads at the same time
 
 function highlightWordInSentence(sentence, word) {
   if (!sentence) return '';
@@ -79,7 +79,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
   // Reading control. Finished parts are kept on the device so Retry never reads (or pays for) them twice.
   const ocrProgressKey = `ocrProgress:${videoId}`;
-  let ocrResume = null; // { captions, total, parts, inUse } while an episode is only partly read
+  let ocrResume = null; // { captions, verdict, total, parts, inUse } while an episode is only partly read
   let captions = null; // What the video's own captions told us, see fetchCaptions
   let ocrAbortController = null;
   let ocrStopEarly = false;
@@ -506,19 +506,15 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     ocrProgressTrack.setAttribute('aria-valuenow', String(clamped));
     if (chunkMsg) ocrChunkLabel.textContent = chunkMsg;
     if (statusMsg) ocrStatusText.textContent = statusMsg;
-    ocrLinesCount.textContent =
-      ocrCollectedLines.length === 1
-        ? '1 line read so far'
-        : `${ocrCollectedLines.length} lines read so far`;
+    const count = ocrCollectedLines.length;
+    ocrLinesCount.textContent = count > 0 ? `${count} ${count === 1 ? 'line' : 'lines'} read so far` : '';
 
-    if (ocrCollectedLines.length > 0) {
+    if (count > 0) {
       ocrUseSoFarBtn.hidden = false;
       ocrLiveSample.hidden = false;
-      const recent = [...ocrCollectedLines]
-        .sort((a, b) => a.start - b.start)
+      ocrSampleList.innerHTML = ocrCollectedLines
         .slice(-5)
-        .reverse();
-      ocrSampleList.innerHTML = recent
+        .reverse()
         .map(
           (l) => `
           <li class="ocr-sample-item">
@@ -560,7 +556,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   }
 
   /** Ask Gemini. Waits out the short breaks it needs, and gives up with a reason we can show. */
-  async function askGemini(request, signal, onWait) {
+  async function askGemini(request, signal, { onWait = () => {}, tries = 6 } = {}) {
     for (let attempt = 1; ; attempt++) {
       let status = 0;
       let data = {};
@@ -585,7 +581,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
       const failure = describeOcrFailure(status, data);
       const isShortBreak = status === 429 && data?.code !== 'DAILY_QUOTA';
-      if ((failure.isFinal && !isShortBreak) || attempt >= 6) throw failure;
+      if ((failure.isFinal && !isShortBreak) || attempt >= tries) throw failure;
 
       const waitSeconds = Math.min(60, Math.max(attempt * 5, Number(data?.retryAfterSeconds) || 0));
       onWait(waitSeconds);
@@ -636,7 +632,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         );
         return;
       }
-      await rememberTitle(captions.title);
+      await rememberTitle(captions.title || probe.title);
 
       const isExact = captions.cues.length > 0;
       const plan = {
@@ -672,7 +668,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           status
         );
       };
-      const showWait = (seconds) => showProgress(`Gemini needs a short break. Carrying on in ${seconds}s…`);
+      const onWait = (seconds) => showProgress(`Gemini needs a short break. Carrying on in ${seconds}s…`);
       const keepProgress = async () => {
         ocrResume = { ...ocrResume, captions, verdict, total: parts.length, parts: finished };
         await setSetting(ocrProgressKey, ocrResume).catch(() => {});
@@ -680,36 +676,42 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
       const readPart = async (part, mode) => {
         const range = isExact ? { cues: part.cues } : { startSeconds: part.start, endSeconds: part.end };
-        const { lines } = await askGemini({ mode, ...range }, signal, showWait);
+        const { lines } = await askGemini({ mode, ...range }, signal, { onWait });
         return lines;
       };
 
       let failure = null;
       if (!verdict) {
         // A quick look first: it shows whether there is Chinese to read, and whether it needs reading
-        showProgress('Taking a quick look at a few scenes to see which subtitles this video has…');
+        const status = 'Taking a quick look at a few scenes to see which subtitles this video has…';
+        showProgress(status);
         try {
           // Without captions, some scenes have to be read before we know when a line is up at all
-          const sampled = [];
-          for (const at of isExact ? [] : [0.5, 0.35, 0.65, 0.2]) {
-            const part = parts[Math.floor(parts.length * at)];
-            if (sampled.some(([read]) => read === part)) continue;
-            sampled.push([part, await readPart(part, 'read')]);
+          const scenes = isExact ? [] : [0.5, 0.35, 0.65, 0.2].map((at) => parts[Math.floor(parts.length * at)]);
+          const toSample = [...new Set(scenes)];
+          const sampledCards = () => parts.flatMap((part) => part.sample || []);
+          // Two at a time, until there are enough long lines to go by
+          while (toSample.length > 0 && pickLongLines(sampledCards()).length < 5) {
+            const pair = toSample.splice(0, 2);
+            pair.forEach((part) => (part.state = 'active'));
+            showProgress(status);
+            await Promise.all(pair.map(async (part) => (part.sample = await readPart(part, 'read'))));
             if (isStopped()) return;
-            if (pickLongLines(sampled.flatMap(([, cards]) => cards)).length >= 5) break; // Not a quiet scene
+            pair.forEach((part) => (part.state = 'pending'));
           }
-          const cards = isExact ? null : sampled.flatMap(([, read]) => read);
+          showProgress(status);
+          const cards = isExact ? null : sampledCards();
           const moments = isExact ? pickMoments(captions.cues) : pickLongLines(cards);
           const { texts } =
-            moments.length > 0 ? await askGemini({ mode: 'look', moments }, signal, showWait) : { texts: [] };
+            moments.length > 0 ? await askGemini({ mode: 'look', moments }, signal, { onWait }) : { texts: [] };
           // Lines, but hardly a long one to go by? Nearly every drama has its Chinese burned in
           const isUnclear = cards?.length > 0 && moments.length < 3;
           verdict = isUnclear ? 'read' : judgePictures({ moments, texts, chinese: captions.chinese, cards });
-          if (verdict === 'read') sampled.forEach(([part, cards]) => markRead(part, cards));
           await keepProgress();
         } catch (err) {
           if (isStopped() || err?.name === 'AbortError') return;
           failure = err;
+          for (const part of parts) if (part.state === 'active') part.state = 'pending';
         }
       }
       if (isStopped()) return;
@@ -726,7 +728,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             part.state = 'active';
             showProgress(status);
             try {
-              const lines = await readPart(part, verdict);
+              const lines = (verdict === 'read' && part.sample) || (await readPart(part, verdict));
               if (isStopped()) return;
               failuresInARow = 0;
               markRead(part, lines);
@@ -868,7 +870,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     }
 
     previewMetaEl.textContent = parts.join(' · ');
-    previewOcrBtn.querySelector('span').textContent = isPartial ? 'Finish reading' : 'Read burned-in subs';
+    previewOcrBtn.querySelector('span').textContent = isPartial
+      ? 'Finish reading'
+      : transcript?.source === 'gemini-ocr'
+        ? 'Read again'
+        : 'Read burned-in subs';
     // Nothing to gain from reading it again when the times are exact already
     previewOcrBtn.hidden = transcript?.source === 'gemini-ocr' && transcript.timingVersion > 0;
 

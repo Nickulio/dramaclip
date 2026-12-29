@@ -32,6 +32,23 @@ export function parseTimestampValue(value) {
   return parts.length > 3 ? NaN : parts.reduce((total, n) => total * 60 + n, 0);
 }
 
+/**
+ * Now and then a whole answer comes back with a space between all characters, and no word could be
+ * found in it. Close those up, but keep a gap that is wider than the rest: that one is real.
+ */
+export function closeUp(texts) {
+  const clean = texts.map((text) => String(text ?? '').trim());
+  const isSpacedOut = (text, least) =>
+    hanziCount(text) >= least && text.split(/\s+/).every((piece) => hanziCount(piece) <= 1);
+  // Two or three characters, as in "妈 爸", only tell in the company of a longer line
+  const least = clean.some((text) => isSpacedOut(text, 4)) ? 2 : Infinity;
+  return clean.map((text) =>
+    isSpacedOut(text, least)
+      ? text.split(/\s{2,}/).map((part) => part.replace(/\s/g, '')).join(' ')
+      : text.replace(/\s+/g, ' ')
+  );
+}
+
 /** Parse the model's JSON. If it was cut off or malformed, keep every entry that is complete. */
 export function repairAndParseJson(rawText) {
   const cleaned = String(rawText || '')
@@ -100,9 +117,13 @@ function splitMergedCard(card) {
  * parts meet, no overlaps, no blinking between back-to-back cards, no impossible durations.
  */
 export function mergeOcrLines(allLines, endsAt = Infinity) {
-  const sorted = allLines
-    .filter((l) => l?.text && Number.isFinite(l.start))
-    .map((l) => ({ ...l, dur: l.dur > 0 ? Math.min(l.dur, longestFor(l.text)) : typicalFor(l.text) }))
+  const usable = allLines.filter((l) => l?.text && Number.isFinite(l.start));
+  const texts = closeUp(usable.map((l) => l.text));
+  const sorted = usable
+    .map((l, i) => {
+      const text = texts[i];
+      return { ...l, text, dur: l.dur > 0 ? Math.min(l.dur, longestFor(text)) : typicalFor(text) };
+    })
     .sort((a, b) => a.start - b.start);
 
   const unique = [];
@@ -147,10 +168,10 @@ export function mergeOcrLines(allLines, endsAt = Infinity) {
 /** Turn "what is on screen in this second" entries into cards that run from first to last sighting. */
 export function cardsFromSeconds(entries) {
   const cards = [];
+  const texts = closeUp(entries.map((entry) => entry?.t));
   let isUp = false;
-  for (const { at, t } of entries) {
-    const s = parseTimestampValue(at);
-    const text = String(t ?? '').replace(/\s+/g, ' ').trim();
+  for (const [i, text] of texts.entries()) {
+    const s = parseTimestampValue(entries[i]?.at);
     if (!(s >= 0)) continue;
     const last = cards[cards.length - 1];
     // The same card can be read a character differently from one second to the next
@@ -163,13 +184,14 @@ export function cardsFromSeconds(entries) {
 
 /** Convert one part's answer to clean cards in episode time. */
 export function normalizeChunkLines(rawLines, chunkStart, chunkEnd) {
-  const raw = (Array.isArray(rawLines) ? rawLines : [])
-    .map((item) => {
+  const items = Array.isArray(rawLines) ? rawLines : [];
+  const texts = closeUp(items.map((item) => item?.t ?? item?.text));
+  const raw = items
+    .map((item, i) => {
       const s = parseTimestampValue(item?.s ?? item?.start);
       const e = parseTimestampValue(item?.e ?? item?.end);
       const d = parseTimestampValue(item?.d ?? item?.dur ?? item?.duration);
-      const text = String(item?.t ?? item?.text ?? '').replace(/\s+/g, ' ').trim();
-      return { s, dur: e > s ? e - s : d > 0 ? d : 0, text };
+      return { s, dur: e > s ? e - s : d > 0 ? d : 0, text: texts[i] };
     })
     .filter((x) => x.s >= 0 && HANZI_RE.test(x.text));
 

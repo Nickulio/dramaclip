@@ -68,23 +68,56 @@ test('falls back to the next model and stops on a refused request', async () => 
   assert.equal(calls.length, 1);
 });
 
-test('waits out an overloaded model, and leaves the backups alone if asked to', async (t) => {
+/** Let the waits in a call pass at once. */
+async function passTime(t, promise) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const calls = mockModels(busy, busy, busy, () => answer('ok'));
-  const done = callGeminiGenerate({ apiKey: 'k', contents: [], busyRetries: 3 });
-  for (let i = 0; i < 40; i++) {
+  let isDone = false;
+  const done = promise().finally(() => (isDone = true));
+  done.catch(() => {});
+  while (!isDone) {
     await new Promise((resolve) => setImmediate(resolve));
     t.mock.timers.tick(500);
   }
-  assert.equal((await done).rawText, 'ok');
-  assert.equal(new Set(calls).size, 1);
+  t.mock.timers.reset();
+  return done;
+}
 
-  const only = mockModels(busy, () => answer('from a backup'));
-  await assert.rejects(callGeminiGenerate({ apiKey: 'k', contents: [], useBackups: false }), { httpStatus: 503 });
-  assert.equal(only.length, 1);
-  mockModels(() => reply(404, {}), () => answer('from its successor'));
-  const { rawText } = await callGeminiGenerate({ apiKey: 'k', contents: [], useBackups: false });
-  assert.equal(rawText, 'from its successor');
+test('waits out an overloaded model', async (t) => {
+  const calls = mockModels(busy, busy, busy, () => answer('ok'));
+  const { rawText } = await passTime(t, () => callGeminiGenerate({ apiKey: 'k', contents: [], busyRetries: 3 }));
+  assert.equal(rawText, 'ok');
+  assert.equal(new Set(calls).size, 1);
+});
+
+test('models that are equally good take over from each other', async (t) => {
+  const ask = (models, more) => callGeminiGenerate({ apiKey: 'k', contents: [], models, ...more });
+  let calls = mockModels(busy, () => answer('from b'));
+  assert.deepEqual(await ask(['a', 'b']), { rawText: 'from b', model: 'b' });
+  assert.deepEqual(calls, ['a', 'b']);
+
+  // The one that was overloaded a moment ago waits its turn
+  calls = mockModels(() => answer('ok'));
+  await ask(['a', 'b']);
+  assert.deepEqual(calls, ['b']);
+
+  calls = mockModels(busy, busy, busy, () => answer('ok'));
+  await passTime(t, () => ask(['c', 'd'], { busyRetries: 5 }));
+  assert.deepEqual(calls, ['c', 'd', 'c', 'd']);
+
+  // With one used up for today the other can still help, now or in a few minutes
+  mockModels(perDay, () => answer('ok'));
+  assert.equal((await ask(['e', 'f'])).model, 'f');
+  mockModels(perDay, busy);
+  await assert.rejects(ask(['g', 'h']), { httpStatus: 503, dailyQuota: false });
+  mockModels(perDay, perDay);
+  await assert.rejects(ask(['i', 'j']), { httpStatus: 429, dailyQuota: true });
+
+  // The tiny free quota of the big models is only for the day the small ones are gone
+  calls = mockModels(busy, busy);
+  await assert.rejects(ask(['k', 'l']), { httpStatus: 503 });
+  assert.equal(calls.length, 2);
+  mockModels(() => reply(404, {}), () => reply(404, {}), () => answer('from a successor'));
+  assert.equal((await ask(['m', 'n'])).rawText, 'from a successor');
 });
 
 test('a backup model that refuses the request never hides the real problem', async () => {
@@ -161,6 +194,17 @@ test('with captions, every subtitle gets their exact times', async () => {
   ]);
 });
 
+test('spaces between all characters are closed up with captions too', async () => {
+  const { payload } = await askCues([
+    { n: 1, s: '01:30.2', en: 'Hurry!', t: '快 点' },
+    { n: 2, s: '01:31.4', en: 'Careful!', t: '小 心' },
+    { n: 3, s: '01:33.0', en: 'Hurry!', t: '快 点 / 走 啊' },
+    { n: 4, s: '01:35.0', en: "Let's go.", t: '我 们 走 吧' },
+    { n: 5, s: '01:37.0', en: '(Office)', t: '' },
+  ]);
+  assert.deepEqual(payload.lines.map(({ text }) => text), ['快点', '小心', '快点', '走啊', '我们走吧']);
+});
+
 test('a skipped subtitle never shifts the ones after it', async () => {
   const { payload } = await askCues([
     { n: 1, s: '01:30.2', en: 'Hurry!', t: '快点' },
@@ -179,7 +223,20 @@ test('a quick look returns one text per picture', async () => {
   assert.deepEqual(payload.texts, ['Hello / 你好', '再见', '']);
 });
 
-test('refuses parts that are too long', async () => {
+test('a close look returns every picture of every clip', async () => {
+  const pictures = (n, texts) => ({ n, ...Object.fromEntries(texts.map((t, i) => [`p${i + 1}`, t])) });
+  const change = [...Array(6).fill('你好'), ...Array(10).fill('我 们 走 吧')];
+  mockModels(() => answer(JSON.stringify({ answers: [pictures(2, Array(16).fill('')), pictures(1, change)] })));
+  const { payload } = await ask({ mode: 'time', moments: '100,200' });
+  assert.deepEqual(payload.texts, [[...Array(6).fill('你好'), ...Array(10).fill('我们走吧')], Array(16).fill('')]);
+
+  mockModels(() => answer(JSON.stringify({ answers: [pictures(1, change)] })));
+  assert.equal((await ask({ mode: 'time', moments: [100, 200] })).code, 502);
+});
+
+test('refuses parts that are too long, and looks at nothing', async () => {
   mockModels(() => answer('{"answers":[]}'));
   assert.equal((await ask({ cues: [[0, 2, 'a'], [5000, 5002, 'b']] })).code, 400);
+  assert.equal((await ask({ mode: 'time', moments: '' })).code, 400);
+  assert.equal((await ask({ mode: 'look' })).code, 400);
 });
