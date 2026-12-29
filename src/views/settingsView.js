@@ -132,6 +132,34 @@ export function renderSettingsView(container, { onNavigate }) {
                 </div>
               </div>
             </div>
+
+            <div class="settings-row">
+              <div>
+                <span class="settings-label">iPad &amp; Apple Pencil Mode</span>
+                <p class="muted-small">Adds character writing practice right inside episode analysis and lets you mix writing with recognize &amp; translate pauses.</p>
+              </div>
+              <button
+                type="button"
+                id="setting-ipad-mode"
+                class="settings-switch"
+                role="switch"
+                aria-checked="false"
+              >
+                <span id="setting-ipad-mode-label">OFF</span>
+              </button>
+            </div>
+
+            <div class="settings-row">
+              <div>
+                <span class="settings-label">Chinese subtitle overlay position</span>
+                <p class="muted-small">Defaults to Center so synced Chinese text stays clear above YouTube&rsquo;s bottom captions.</p>
+              </div>
+              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Default subtitle overlay position">
+                <button type="button" class="cc-pos-btn" data-setting-sub-pos="top" aria-pressed="false">Top</button>
+                <button type="button" class="cc-pos-btn is-active" data-setting-sub-pos="center" aria-pressed="true">Center</button>
+                <button type="button" class="cc-pos-btn" data-setting-sub-pos="low" aria-pressed="false">Low</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -208,7 +236,12 @@ export function renderSettingsView(container, { onNavigate }) {
   const spacingInput = container.querySelector('#setting-spacing');
   const spacingValueEl = container.querySelector('#setting-spacing-value');
   const spacingFillEl = container.querySelector('#setting-spacing-fill');
+  const ipadModeBtn = container.querySelector('#setting-ipad-mode');
+  const ipadModeLabel = container.querySelector('#setting-ipad-mode-label');
+  const subPosBtns = [...container.querySelectorAll('[data-setting-sub-pos]')];
   const savedNoteEl = container.querySelector('#settings-saved-note');
+  let ipadMode = false;
+  let subtitlePosition = 'center';
   const exportBtn = container.querySelector('#export-data-btn');
   const importInput = container.querySelector('#import-data-input');
   const backupStatusEl = container.querySelector('#backup-status');
@@ -333,14 +366,33 @@ export function renderSettingsView(container, { onNavigate }) {
       .join('');
   }
 
+  function syncIpadUI(on) {
+    ipadMode = Boolean(on);
+    ipadModeBtn.classList.toggle('is-on', ipadMode);
+    ipadModeBtn.setAttribute('aria-checked', String(ipadMode));
+    ipadModeLabel.textContent = ipadMode ? 'ON' : 'OFF';
+  }
+
+  function syncSubPosUI(pos) {
+    subtitlePosition = pos === 'top' || pos === 'low' || pos === 'center' ? pos : 'center';
+    subPosBtns.forEach((btn) => {
+      const active = btn.dataset.settingSubPos === subtitlePosition;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
   async function refresh() {
-    const [stats, countSetting, spacingSetting, known, feedback] = await Promise.all([
-      getStudyStats(),
-      getSetting('autoStopCount', 10),
-      getSetting('minSpacingSeconds', 90),
-      listKnownWords(),
-      listPhraseFeedback(),
-    ]);
+    const [stats, countSetting, spacingSetting, savedIpadMode, savedSubPos, known, feedback] =
+      await Promise.all([
+        getStudyStats(),
+        getSetting('autoStopCount', 10),
+        getSetting('minSpacingSeconds', 90),
+        getSetting('ipadMode', false),
+        getSetting('subtitlePosition', 'center'),
+        listKnownWords(),
+        listPhraseFeedback(),
+      ]);
     if (destroyed) return;
 
     statKnownEl.textContent = String(stats.knownCount);
@@ -350,6 +402,8 @@ export function renderSettingsView(container, { onNavigate }) {
 
     syncStopSliderUI(countSetting || 10);
     syncGapSliderUI(gapSecondsToIndex(spacingSetting || 90));
+    syncIpadUI(savedIpadMode);
+    syncSubPosUI(savedSubPos);
 
     knownWords = known;
     feedbackRows = feedback;
@@ -376,6 +430,20 @@ export function renderSettingsView(container, { onNavigate }) {
     syncGapSliderUI(idx);
     await setSetting('minSpacingSeconds', GAP_OPTIONS[idx].seconds);
     flashSaved('Saved on this device');
+  });
+
+  ipadModeBtn.addEventListener('click', async () => {
+    syncIpadUI(!ipadMode);
+    await setSetting('ipadMode', ipadMode);
+    flashSaved(ipadMode ? 'iPad Mode ON' : 'iPad Mode OFF');
+  });
+
+  subPosBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      syncSubPosUI(btn.dataset.settingSubPos);
+      await setSetting('subtitlePosition', subtitlePosition);
+      flashSaved('Saved on this device');
+    });
   });
 
   exportBtn.addEventListener('click', async () => {

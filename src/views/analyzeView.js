@@ -1,4 +1,5 @@
 import { analyzeTranscript, buildStopsFromCuratedPicks } from '../analyzer.js';
+import { openQuizModal } from '../components/quizModal.js';
 import {
   getAlreadySeenWordsSet,
   getKnownWordsSet,
@@ -54,10 +55,12 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let lexicon = null;
   let targetCount = 10;
   let minSpacingSeconds = 90;
+  let ipadMode = false;
   let previewStops = [];
   let episodeStats = null;
   let transcriptError = null;
   let sessionExcludedWords = new Set();
+  let activePracticeModal = null;
 
   // OCR run control
   let ocrAbortController = null;
@@ -242,6 +245,16 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                   <option value="20">20</option>
                 </select>
               </div>
+              <button
+                type="button"
+                id="preview-ipad-toggle"
+                class="btn btn-ghost btn-sm ipad-mode-toggle"
+                aria-pressed="false"
+                title="Toggle iPad Apple Pencil character writing practice"
+              >
+                ${icon('pen-tool', 15)}
+                <span id="preview-ipad-label">iPad Mode: OFF</span>
+              </button>
               <button type="button" id="repick-btn" class="btn btn-secondary btn-sm" title="Pick a fresh set of phrases from this episode">
                 ${icon('refresh-cw', 15)}
                 <span>Re-pick fresh</span>
@@ -324,6 +337,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   const previewMetaEl = container.querySelector('#preview-meta');
   const stopCountSelect = container.querySelector('#stop-count-select');
   const repickBtn = container.querySelector('#repick-btn');
+  const ipadToggleBtn = container.querySelector('#preview-ipad-toggle');
+  const ipadToggleLabel = container.querySelector('#preview-ipad-label');
   const previewOcrBtn = container.querySelector('#preview-ocr-btn');
   const replaceSubsBtn = container.querySelector('#replace-subs-btn');
   const previewListEl = container.querySelector('#preview-list');
@@ -707,8 +722,19 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       parts.push(`${episodeStats.knownPercent}% words known`);
     }
     parts.push(`at least ${minSpacingSeconds}s apart`);
+    if (ipadMode && count > 0) {
+      const writeCount = previewStops.filter((s) => s.type === 'character').length;
+      const translateCount = count - writeCount;
+      parts.push(`iPad Mode: ${writeCount} write · ${translateCount} translate`);
+    }
 
     previewMetaEl.textContent = parts.join(' · ');
+
+    if (ipadToggleBtn && ipadToggleLabel) {
+      ipadToggleBtn.classList.toggle('is-active', ipadMode);
+      ipadToggleBtn.setAttribute('aria-pressed', String(ipadMode));
+      ipadToggleLabel.textContent = ipadMode ? 'iPad Mode: ON' : 'iPad Mode: OFF';
+    }
 
     footerStartLabel.textContent =
       count > 0 ? `Start Watching (${count} ${count === 1 ? 'stop' : 'stops'})` : 'Start Watching';
@@ -804,6 +830,40 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             </div>
 
             <div class="preview-row-actions">
+              ${
+                ipadMode
+                  ? `<div class="stop-mode-switch" role="group" aria-label="Study mode for ${escapeHtml(stop.hanzi)}">
+                      <button
+                        type="button"
+                        class="stop-mode-btn ${stop.type !== 'character' ? 'is-active' : ''}"
+                        data-action="set-mode"
+                        data-mode="phrase"
+                        data-index="${idx}"
+                        aria-pressed="${stop.type !== 'character' ? 'true' : 'false'}"
+                        title="Recognize & translate when paused"
+                      >Translate</button>
+                      <button
+                        type="button"
+                        class="stop-mode-btn ${stop.type === 'character' ? 'is-active' : ''}"
+                        data-action="set-mode"
+                        data-mode="character"
+                        data-index="${idx}"
+                        aria-pressed="${stop.type === 'character' ? 'true' : 'false'}"
+                        title="Practice writing with Apple Pencil when paused"
+                      >Write</button>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      data-action="practice-write"
+                      data-index="${idx}"
+                      title="Practice writing ${escapeHtml(stop.hanzi)} right now with Apple Pencil"
+                    >
+                      ${icon('pen-tool', 14)}
+                      <span>Practice</span>
+                    </button>`
+                  : ''
+              }
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
@@ -1083,6 +1143,12 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     await runAnalysisOnTranscript(transcript);
   });
 
+  ipadToggleBtn?.addEventListener('click', async () => {
+    ipadMode = !ipadMode;
+    await setSetting('ipadMode', ipadMode);
+    renderPreviewList();
+  });
+
   previewListEl.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
@@ -1090,6 +1156,30 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     const idx = Number(btn.dataset.index);
     const stop = previewStops[idx];
     if (!stop) return;
+
+    if (action === 'set-mode') {
+      stop.type = btn.dataset.mode === 'character' ? 'character' : 'phrase';
+      renderPreviewList();
+      return;
+    }
+
+    if (action === 'practice-write') {
+      activePracticeModal?.close?.();
+      activePracticeModal = openQuizModal({
+        clip: {
+          ...stop,
+          type: 'character',
+          videoId,
+        },
+        onGraded() {
+          // Keep preview clean; progress already recorded in reviewDeck
+        },
+        onContinue() {
+          activePracticeModal = null;
+        },
+      });
+      return;
+    }
 
     if (action === 'mark-known') {
       await markWordKnown(stop.hanzi);
@@ -1120,16 +1210,18 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   // --- Boot flow ---
 
   async function init() {
-    const [savedVideo, savedCount, savedSpacing, cachedTr] = await Promise.all([
+    const [savedVideo, savedCount, savedSpacing, savedIpadMode, cachedTr] = await Promise.all([
       getVideo(videoId),
       getSetting('autoStopCount', 10),
       getSetting('minSpacingSeconds', 90),
+      getSetting('ipadMode', false),
       getTranscript(videoId),
     ]);
     if (destroyed) return;
 
     targetCount = Number(savedCount) || 10;
     minSpacingSeconds = Number(savedSpacing) || 90;
+    ipadMode = savedIpadMode === true;
     if ([5, 8, 10, 15, 20].includes(targetCount)) {
       stopCountSelect.value = String(targetCount);
     }
@@ -1203,6 +1295,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   return {
     destroy() {
       destroyed = true;
+      activePracticeModal?.close?.();
+      activePracticeModal = null;
       cancelOcr();
       unsubTheme();
     },

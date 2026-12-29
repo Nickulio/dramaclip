@@ -2131,21 +2131,43 @@ button {
   pointer-events: auto;
 }
 
-/* Bottom Chinese subtitle bar */
+/* Synced Chinese subtitle overlay — defaults to Center so YouTube bottom captions stay uncovered */
 .subtitle-overlay {
   position: absolute;
   left: max(20px, env(safe-area-inset-left, 20px));
   right: max(20px, env(safe-area-inset-right, 20px));
-  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  bottom: 36%;
   z-index: 28;
   display: flex;
   justify-content: center;
   pointer-events: none;
-  transition: bottom var(--motion);
+  transition: bottom var(--motion), top var(--motion);
 }
 
-.immersive-shell.controls-hidden .subtitle-overlay {
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+.immersive-shell[data-sub-pos="center"] .subtitle-overlay,
+.immersive-shell[data-sub-pos="center"].controls-hidden .subtitle-overlay {
+  top: auto;
+  bottom: 36%;
+}
+
+.immersive-shell[data-sub-pos="top"] .subtitle-overlay {
+  top: calc(74px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+}
+
+.immersive-shell[data-sub-pos="top"].controls-hidden .subtitle-overlay {
+  top: calc(28px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+}
+
+.immersive-shell[data-sub-pos="low"] .subtitle-overlay {
+  top: auto;
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+}
+
+.immersive-shell[data-sub-pos="low"].controls-hidden .subtitle-overlay {
+  top: auto;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
 }
 
 .skip-intro-btn {
@@ -4090,4 +4112,127 @@ body.drawer-open {
   background: var(--accent-tint);
   border-left: 3px solid var(--accent);
   transition: background-color 220ms ease;
+}
+
+/* ---------- iPad Mode Toggle, Write/Translate Switch & Subtitle Position ---------- */
+
+.cc-pos-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.cc-pos-label {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.cc-pos-group {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-paper);
+}
+
+.cc-pos-btn {
+  min-height: 36px;
+  padding: 0 11px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  transition: background-color var(--motion), color var(--motion);
+  touch-action: manipulation;
+}
+
+.cc-pos-btn + .cc-pos-btn {
+  border-left: 1px solid var(--border);
+}
+
+.cc-pos-btn:hover {
+  background: var(--bg-tint);
+  color: var(--ink);
+}
+
+.cc-pos-btn.is-active {
+  background: var(--ink);
+  color: var(--bg-surface);
+  font-weight: 600;
+}
+
+.settings-pos-group .cc-pos-btn {
+  min-height: 44px;
+  padding: 0 15px;
+  font-size: 0.88rem;
+}
+
+.settings-switch {
+  min-width: 72px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-paper);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
+  touch-action: manipulation;
+}
+
+.settings-switch.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.ipad-mode-toggle.is-active {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.stop-mode-switch {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-paper);
+}
+
+.stop-mode-btn {
+  min-height: 40px;
+  padding: 0 11px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  transition: background-color var(--motion), color var(--motion);
+  touch-action: manipulation;
+}
+
+.stop-mode-btn + .stop-mode-btn {
+  border-left: 1px solid var(--border);
+}
+
+.stop-mode-btn:hover {
+  background: var(--bg-tint);
+  color: var(--ink);
+}
+
+.stop-mode-btn.is-active {
+  background: var(--ink);
+  color: var(--bg-surface);
+  font-weight: 600;
 }
