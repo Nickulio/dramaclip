@@ -174,6 +174,8 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
         height: '100%',
         playerVars: {
           playsinline: 1,
+          controls: 0, // the app has its own play, volume, speed and CC
+          disablekb: 1,
           fs: 0,
           cc_load_policy: desiredCaptions ? 1 : 0,
           cc_lang_pref: preferredLang,

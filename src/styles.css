@@ -825,12 +825,11 @@ button {
   color: var(--ink);
 }
 
-.status-hint {
-  font-size: 0.86rem;
+.next-quiz-time {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* ---------- Clips List (Flat Notebook Rows with Hairline Dividers) ---------- */
@@ -1921,8 +1920,14 @@ button {
 /* ---------- Immersive Full-Viewport Player ---------- */
 
 .immersive-shell {
-  /* The 16:9 video is letterboxed inside the stage, so subtitles measure from the video, not the screen */
-  --video-h: min(100dvh, 56.25vw);
+  /* The video fills what the bars leave free; subtitles measure from the video, not the screen */
+  --stage-t: var(--bar-t, 0px);
+  --stage-b: var(--bar-b, 0px);
+  --stage-h: calc(100dvh - var(--stage-t) - var(--stage-b));
+  --video-h: min(var(--stage-h), 56.25vw);
+  /* Where floating things may start: the edge of a bar, or of the screen when that bar is away */
+  --clear-t: var(--stage-t);
+  --clear-b: var(--stage-b);
   position: fixed;
   inset: 0;
   width: 100%;
@@ -1933,39 +1938,45 @@ button {
   z-index: 10;
 }
 
+.immersive-shell.is-fullscreen {
+  --stage-t: 0px;
+  --stage-b: 0px;
+  --clear-t: env(safe-area-inset-top, 0px);
+  --clear-b: env(safe-area-inset-bottom, 0px);
+}
+
+.immersive-shell.is-fullscreen:is(.show-topbar, .is-uncovered) {
+  --clear-t: var(--bar-t, 0px);
+}
+
+.immersive-shell.is-fullscreen:is(.show-bottombar, .is-uncovered) {
+  --clear-b: var(--bar-b, 0px);
+}
+
 .immersive-video-stage {
   position: absolute;
-  inset: 0;
+  inset: var(--stage-t) 0 var(--stage-b);
   z-index: 1;
   isolation: isolate;
-  width: 100%;
-  height: 100%;
   background: var(--stage-bg);
 }
 
+/* Exactly the size of the picture, so YouTube's English captions stay on it */
 .immersive-video-stage iframe,
 .immersive-video-stage .yt-player-mount {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  margin: auto;
+  width: calc(var(--video-h) * 16 / 9);
+  height: var(--video-h);
   border: 0;
 }
 
-.tap-reveal-top {
+.video-cover {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: calc(56px + env(safe-area-inset-top, 0px));
-  z-index: 25;
-  border: 0;
-  background: transparent;
-  pointer-events: none;
-}
-
-.immersive-shell.controls-hidden .tap-reveal-top {
-  pointer-events: auto;
+  inset: var(--stage-t) 0 var(--stage-b);
+  z-index: 2;
+  touch-action: manipulation;
 }
 
 .immersive-topbar {
@@ -2123,8 +2134,9 @@ button {
   background: var(--bg-surface);
 }
 
-@media (max-width: 900px) {
-  .immersive-bottombar .status-hint {
+/* One row, but tight: the plus sign alone stands for Manual Clip */
+@media (min-width: 781px) and (max-width: 900px) {
+  .immersive-bottombar #quick-manual-clip-btn span {
     display: none;
   }
 }
@@ -2270,41 +2282,29 @@ button {
   gap: 8px;
 }
 
-.immersive-shell.controls-hidden .immersive-topbar {
+/* Full screen: a bar is away until the pointer nears its edge. visibility also keeps it out of the tab order. */
+.immersive-shell.is-fullscreen:not(.show-topbar, .is-uncovered) .immersive-topbar,
+.immersive-shell.is-fullscreen:not(.show-bottombar, .is-uncovered) .immersive-bottombar {
   opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--motion), transform var(--motion), visibility 0s linear 200ms;
+}
+
+.immersive-shell.is-fullscreen:not(.show-topbar, .is-uncovered) .immersive-topbar {
   transform: translateY(-6px);
-  pointer-events: none;
 }
 
-.immersive-shell.controls-hidden .immersive-bottombar {
-  opacity: 0;
+.immersive-shell.is-fullscreen:not(.show-bottombar, .is-uncovered) .immersive-bottombar {
   transform: translateY(6px);
+}
+
+/* While a line replays, only the volume and speed make sense */
+body.modal-open :is(.immersive-topbar, .immersive-bottombar) {
   pointer-events: none;
 }
 
-.tap-reveal-corner {
-  position: absolute;
-  top: calc(12px + env(safe-area-inset-top, 0px));
-  right: max(14px, env(safe-area-inset-right, 14px));
-  z-index: 26;
-  height: 44px;
-  padding: 0 12px;
-  gap: 6px;
-  border-radius: var(--radius);
-  border: 1px solid rgba(237, 231, 218, 0.25);
-  background: rgba(26, 25, 23, 0.76);
-  color: #EDE7DA;
-  font-size: 0.84rem;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--motion);
-}
-
-.immersive-shell.controls-hidden .tap-reveal-corner {
-  opacity: 0.75;
+body.modal-open .immersive-bottombar :is(.volume-control, .speed-cycle-btn) {
   pointer-events: auto;
 }
 
@@ -2343,37 +2343,26 @@ button {
   transition: bottom var(--motion), top var(--motion);
 }
 
-.immersive-shell[data-sub-pos="center"] .subtitle-overlay,
-.immersive-shell[data-sub-pos="center"].controls-hidden .subtitle-overlay {
+.immersive-shell[data-sub-pos="center"] .subtitle-overlay {
   /* 76% down the video: directly above the Chinese printed in the picture (78% to 82%) */
   top: auto;
-  bottom: calc(50% - var(--video-h) * 0.26);
+  bottom: calc(var(--stage-b) + var(--stage-h) / 2 - var(--video-h) * 0.26);
 }
 
 .immersive-shell[data-sub-pos="top"] .subtitle-overlay {
-  top: calc(74px + env(safe-area-inset-top, 0px));
-  bottom: auto;
-}
-
-.immersive-shell[data-sub-pos="top"].controls-hidden .subtitle-overlay {
-  top: calc(28px + env(safe-area-inset-top, 0px));
+  top: calc(var(--clear-t) + 16px);
   bottom: auto;
 }
 
 .immersive-shell[data-sub-pos="low"] .subtitle-overlay {
   top: auto;
-  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
-}
-
-.immersive-shell[data-sub-pos="low"].controls-hidden .subtitle-overlay {
-  top: auto;
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--clear-b) + 16px);
 }
 
 .skip-intro-btn {
   position: absolute;
   right: max(22px, env(safe-area-inset-right, 22px));
-  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--clear-b) + 18px);
   z-index: 29;
   display: inline-flex;
   align-items: center;
@@ -2407,10 +2396,6 @@ button {
 /* Nothing is playing behind the error message, so do not print a subtitle over it */
 .immersive-video-stage:has(.yt-player-fallback:not([hidden])) ~ :is(.subtitle-overlay, .skip-intro-btn) {
   display: none;
-}
-
-.immersive-shell.controls-hidden .skip-intro-btn {
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
 }
 
 .subtitle-line {
@@ -2516,7 +2501,7 @@ button {
 
 .pause-quiz-backdrop.is-replaying {
   background: transparent;
-  padding-top: max(18px, env(safe-area-inset-top, 18px));
+  padding-top: calc(var(--bar-t, 0px) + 12px);
   padding-bottom: 0;
   pointer-events: none;
 }
@@ -3456,14 +3441,6 @@ button {
     overflow-y: auto;
   }
 
-  .immersive-shell[data-sub-pos="top"] .subtitle-overlay {
-    top: calc(128px + env(safe-area-inset-top, 0px));
-  }
-
-  .immersive-shell[data-sub-pos="top"].controls-hidden .subtitle-overlay {
-    top: calc(64px + env(safe-area-inset-top, 0px));
-  }
-
   .player-header-controls {
     width: 100%;
     justify-content: flex-end;
@@ -3648,10 +3625,13 @@ button {
     flex: 1;
   }
 
-  /* The bar is two rows tall on phones, so keep these clear of it */
-  .skip-intro-btn,
-  .immersive-shell[data-sub-pos="low"] .subtitle-overlay {
-    bottom: calc(122px + env(safe-area-inset-bottom, 0px));
+  .immersive-bottombar .status-right .btn {
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+
+  .immersive-bottombar .status-right .fullscreen-btn {
+    flex: 0 0 44px;
   }
 
   /* Labels fit on one line without the icons, and nothing is pushed off the left edge */
@@ -5514,12 +5494,6 @@ body.drawer-open {
 
 .stop-mode-btn.is-active:hover {
   opacity: 0.92;
-}
-
-/* The replay bar has its own Pause and Back buttons, so the player chip steps aside */
-body.modal-open .immersive-shell .tap-reveal-corner {
-  opacity: 0;
-  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

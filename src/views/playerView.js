@@ -24,7 +24,10 @@ import { escapeHtml, formatTime, gradeLabel } from '../utils.js';
 import { createYouTubeController, loadYouTubeAPI, YT_STATE } from '../youtube.js';
 
 const POLL_INTERVAL_MS = 250;
-const CONTROLS_FADE_MS = 3000;
+const BAR_IDLE_MS = 3000; // full screen: how long a bar stays after the last movement
+const BAR_LEAVE_MS = 500; // full screen: how long a bar stays after the pointer moves off it
+const EDGE_ZONE_PX = 110; // full screen: how close to an edge brings its bar in
+const STALL_MS = 3000;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
 const LISTENING_GAP_OPTIONS = [30, 45, 60, 90];
 const zhWordSegmenter =
@@ -295,11 +298,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let lastNonZeroVolume = 100;
   let playbackRatePref = 1;
   let ccMenuOpen = false;
-  let controlsVisible = true;
+  let isFullscreen = false;
+  let videoCovered = false;
+  let lastRawTime = -1;
+  let lastAdvanceAt = 0;
   let isPlayingState = false;
   let drawerOpen = false;
   let pollTimer = null;
-  let fadeTimer = null;
+  let barTimer = null;
   let activeModal = null;
   let activeReplay = null; // { start, end, onDone, forceCC, restoreState, seekIssuedAt, seenBeforeEnd }
   let pendingSeek = null; // { target, expiresAt }
@@ -327,15 +333,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         <div id="yt-player-fallback" class="yt-player-fallback" hidden></div>
       </div>
 
-      <!-- Invisible top tap strip active when controls are faded out -->
-      <button
-        type="button"
-        id="tap-reveal-top"
-        class="tap-reveal-top"
-        aria-label="Show player controls"
-      ></button>
+      <!-- Sits over the video once it has started, so YouTube never sees the pointer and shows none of its own buttons -->
+      <div id="video-cover" class="video-cover" hidden></div>
 
-      <!-- Top overlay bar (fades out after 3s of playback, returns on tap) -->
+      <!-- Top bar: always there, except in full screen where it slides in near the top edge -->
       <header class="immersive-topbar" id="immersive-topbar">
         <div class="player-header-left">
           <button type="button" id="back-home-btn" class="btn btn-ghost btn-sm btn-back" aria-label="Back to library">
@@ -483,19 +484,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         ${icon('skip-forward', 15)}
       </button>
 
-      <!-- Subtle tap-to-reveal corner button visible only while controls are faded -->
-      <button
-        type="button"
-        id="tap-reveal-corner"
-        class="tap-reveal-corner"
-        aria-label="Show player controls"
-        title="Show controls"
-      >
-        ${icon('chevron-down', 16)}
-        <span>Controls</span>
-      </button>
-
-      <!-- Bottom playback & next-stop status bar (fades with top bar) -->
+      <!-- Bottom playback & next-stop status bar: always there, except in full screen where it slides in near the bottom edge -->
       <footer class="immersive-bottombar" id="immersive-bottombar">
         <div class="status-left">
           <div class="seek-controls" role="group" aria-label="Playback controls">
@@ -549,16 +538,19 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             <span id="speed-cycle-label">1×</span>
           </button>
           <span class="time-readout" id="current-time-readout">0:00</span>
-          <span class="status-hint" id="next-stop-readout">Getting episode ready…</span>
         </div>
         <div class="status-right">
           <button type="button" id="jump-next-quiz-btn" class="btn btn-secondary btn-sm" hidden title="Jump straight to the next quiz line">
             ${icon('skip-forward', 14)}
             <span>Next quiz</span>
+            <span id="jump-next-quiz-time" class="next-quiz-time"></span>
           </button>
-          <button type="button" id="quick-manual-clip-btn" class="btn btn-ghost btn-sm">
+          <button type="button" id="quick-manual-clip-btn" class="btn btn-ghost btn-sm" aria-label="Manual Clip" title="Manual Clip">
             ${icon('plus', 15)}
             <span>Manual Clip</span>
+          </button>
+          <button type="button" id="fullscreen-btn" class="btn btn-ghost btn-sm fullscreen-btn" aria-label="Full screen" title="Full screen (F)">
+            ${icon('maximize', 16)}
           </button>
         </div>
       </footer>
@@ -615,8 +607,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const drawerBtnLabel = container.querySelector('#drawer-btn-label');
   const themeBtn = container.querySelector('#theme-toggle-btn');
 
-  const tapRevealTopBtn = container.querySelector('#tap-reveal-top');
-  const tapRevealCornerBtn = container.querySelector('#tap-reveal-corner');
+  const topBarEl = container.querySelector('#immersive-topbar');
+  const bottomBarEl = container.querySelector('#immersive-bottombar');
+  const fullscreenBtn = container.querySelector('#fullscreen-btn');
+  const videoCoverEl = container.querySelector('#video-cover');
   const subtitleOverlayEl = container.querySelector('#subtitle-overlay');
   const subtitleLineBtn = container.querySelector('#subtitle-line-btn');
   const skipIntroBtn = container.querySelector('#skip-intro-btn');
@@ -625,8 +619,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const seekBack10Btn = container.querySelector('#seek-back-10-btn');
   const seekFwd10Btn = container.querySelector('#seek-fwd-10-btn');
   const timeReadoutEl = container.querySelector('#current-time-readout');
-  const nextStopReadoutEl = container.querySelector('#next-stop-readout');
   const jumpNextQuizBtn = container.querySelector('#jump-next-quiz-btn');
+  const jumpNextQuizTime = container.querySelector('#jump-next-quiz-time');
   const quickManualClipBtn = container.querySelector('#quick-manual-clip-btn');
   const ytFallbackEl = container.querySelector('#yt-player-fallback');
 
@@ -646,36 +640,141 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   const unsubTheme = onThemeChange(syncThemeButton);
 
-  themeBtn.addEventListener('click', () => {
-    resetControlsTimer();
-    toggleTheme();
-  });
+  themeBtn.addEventListener('click', toggleTheme);
 
-  // --- Controls Auto-Fade (3s while playing, returns on tap) ---
+  // --- Bars and Full Screen ---
+  // Both bars stay put and the video sits between them. Full screen hides both and gives the video the
+  // whole window; a bar slides back in while the pointer is near its edge, or after a tap on the video.
 
-  function clearFadeTimer() {
-    if (fadeTimer !== null) {
-      window.clearTimeout(fadeTimer);
-      fadeTimer = null;
+  // iPadOS leaves its own full screen on a downward swipe, which would throw you out mid-character when writing
+  const canUseNativeFullscreen =
+    Boolean(document.documentElement.requestFullscreen) &&
+    !/iP(ad|hone|od)/.test(navigator.userAgent) &&
+    !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  // The bars wrap to two rows on narrow screens, so measure them instead of guessing
+  function measureBars() {
+    document.documentElement.style.setProperty('--bar-t', `${topBarEl.offsetHeight}px`);
+    document.documentElement.style.setProperty('--bar-b', `${bottomBarEl.offsetHeight}px`);
+  }
+  const barObserver = new ResizeObserver(measureBars);
+  barObserver.observe(topBarEl);
+  barObserver.observe(bottomBarEl);
+  measureBars();
+
+  // A mouse resting on a bar, or dragging one of its sliders, keeps the bars open. A finger leaves
+  // its last spot "hovered" after it lifts, so touch goes by the timer alone.
+  let hasMouse = false;
+  let isDragging = false;
+  let isNearEdge = false;
+  const isUsingBar = () =>
+    hasMouse && (isDragging || topBarEl.matches(':hover') || bottomBarEl.matches(':hover'));
+
+  function clearBarTimer() {
+    if (barTimer !== null) {
+      window.clearTimeout(barTimer);
+      barTimer = null;
     }
   }
 
-  function setControlsVisible(visible) {
-    controlsVisible = visible;
-    shellEl.classList.toggle('controls-hidden', !visible);
+  function hideBarsAfter(ms) {
+    clearBarTimer();
+    barTimer = window.setTimeout(() => {
+      barTimer = null;
+      if (destroyed) return;
+      if (ccMenuOpen || drawerOpen || isUsingBar()) hideBarsAfter(BAR_LEAVE_MS);
+      else shellEl.classList.remove('show-topbar', 'show-bottombar');
+    }, ms);
   }
 
-  function scheduleControlsFade() {
-    clearFadeTimer();
-    if (destroyed || drawerOpen || activeModal || ccMenuOpen) return;
-    const isPlaying = ytController?.isPlaying?.();
-    if (!isPlaying) return;
-    fadeTimer = window.setTimeout(() => {
-      if (!destroyed && !drawerOpen && !activeModal && !ccMenuOpen && ytController?.isPlaying?.()) {
-        setControlsVisible(false);
-      }
-    }, CONTROLS_FADE_MS);
+  function showBars({ top = false, bottom = false } = {}) {
+    if (!isFullscreen) return;
+    if (top) shellEl.classList.add('show-topbar');
+    if (bottom) shellEl.classList.add('show-bottombar');
+    hideBarsAfter(BAR_IDLE_MS);
   }
+
+  const barsShowing = () =>
+    shellEl.classList.contains('show-topbar') || shellEl.classList.contains('show-bottombar');
+
+  function setFullscreen(on) {
+    if (on === isFullscreen) return;
+    isFullscreen = on;
+    if (on) setCCMenuOpen(false);
+    clearBarTimer();
+    shellEl.classList.remove('show-topbar', 'show-bottombar');
+    shellEl.classList.toggle('is-fullscreen', on);
+    const label = on ? 'Exit full screen' : 'Full screen';
+    fullscreenBtn.innerHTML = icon(on ? 'minimize' : 'maximize', 16);
+    fullscreenBtn.setAttribute('aria-label', label);
+    fullscreenBtn.title = `${label} (F)`;
+    if (canUseNativeFullscreen) {
+      // The whole page goes full screen, not just the player, so quizzes still appear on top
+      if (on) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  const toggleFullscreen = () => setFullscreen(!isFullscreen);
+  fullscreenBtn.addEventListener('click', toggleFullscreen);
+
+  const handleFullscreenChange = () => {
+    if (!document.fullscreenElement) setFullscreen(false);
+  };
+  document.addEventListener('fullscreenchange', handleFullscreenChange);
+
+  shellEl.addEventListener('pointermove', (e) => {
+    hasMouse = e.pointerType !== 'touch';
+    if (!isFullscreen || !hasMouse) return;
+    isDragging = e.buttons !== 0 && barsShowing();
+    const top = e.clientY <= Math.max(EDGE_ZONE_PX, topBarEl.offsetHeight + 16);
+    const bottom = e.clientY >= window.innerHeight - Math.max(EDGE_ZONE_PX, bottomBarEl.offsetHeight + 16);
+    const wasNearEdge = isNearEdge;
+    isNearEdge = top || bottom;
+    if (isNearEdge) showBars({ top, bottom });
+    else if (wasNearEdge && barsShowing()) hideBarsAfter(BAR_LEAVE_MS);
+  });
+
+  const notePointerDown = (e) => {
+    hasMouse = e.pointerType !== 'touch';
+  };
+  const notePointerUp = () => {
+    isDragging = false;
+  };
+  shellEl.addEventListener('pointerdown', notePointerDown, true);
+  shellEl.addEventListener('pointerup', notePointerUp, true);
+
+  // Tapping or typing in a bar gives it more time
+  [topBarEl, bottomBarEl].forEach((bar) => {
+    ['pointerdown', 'focusin', 'input'].forEach((type) =>
+      bar.addEventListener(type, () => showBars({ top: bar === topBarEl, bottom: bar === bottomBarEl })),
+    );
+  });
+
+  // Uncovered before the first play (iPadOS wants that tap inside YouTube) and during ads (so Skip works)
+  function setVideoCovered(covered) {
+    if (covered === videoCovered) return;
+    videoCovered = covered;
+    videoCoverEl.hidden = !covered;
+    shellEl.classList.toggle('is-uncovered', !covered);
+  }
+  shellEl.classList.add('is-uncovered');
+
+  function handleVideoTap(e) {
+    if (activeModal) return;
+    if (ccMenuOpen) {
+      setCCMenuOpen(false);
+      return;
+    }
+    // A finger has nothing to hover with, so in full screen a tap brings the bars in and another sends them away
+    if (isFullscreen && e.pointerType && e.pointerType !== 'mouse') {
+      if (barsShowing()) hideBarsAfter(0);
+      else showBars({ top: true, bottom: true });
+      return;
+    }
+    togglePlayPause();
+  }
+  videoCoverEl.addEventListener('click', handleVideoTap);
 
   function updatePlayPauseUI(playing) {
     isPlayingState = Boolean(playing);
@@ -687,22 +786,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     ccMenuOpen = open;
     ccPopover.hidden = !open;
     ccMenuBtn.setAttribute('aria-expanded', String(open));
-    if (open) {
-      clearFadeTimer();
-      setControlsVisible(true);
-    } else {
-      scheduleControlsFade();
-    }
   }
 
-  function resetControlsTimer() {
-    setControlsVisible(true);
-    scheduleControlsFade();
-  }
-
-  tapRevealTopBtn.addEventListener('click', resetControlsTimer);
-  tapRevealCornerBtn.addEventListener('click', resetControlsTimer);
-  subtitleLineBtn.addEventListener('click', resetControlsTimer);
+  subtitleLineBtn.addEventListener('click', handleVideoTap);
 
   // --- Drawer ---
 
@@ -715,12 +801,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (changed && open) releaseDrawerFocus = holdFocus(drawerBackdropEl);
     else if (changed) releaseDrawerFocus?.();
     document.body.classList.toggle('modal-open', open || Boolean(activeModal));
-    if (open) {
-      clearFadeTimer();
-      setControlsVisible(true);
-    } else {
-      scheduleControlsFade();
-    }
     updateSkipIntroButton(currentTimeDisplay);
   }
 
@@ -815,7 +895,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     quizToggleBtn.setAttribute('aria-checked', String(quizMode));
     quizToggleBtn.querySelector('.quiz-toggle-label').innerHTML =
       `Quiz: <span class="quiz-toggle-state">${quizMode ? 'ON' : 'OFF'}</span>`;
-    updateNextStopReadout(currentTimeDisplay);
+    updateNextQuizButton(currentTimeDisplay);
   }
 
   function findActiveSubtitleSegment(timeSec) {
@@ -920,39 +1000,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     listeningStops = buildListeningStops(transcriptLines, clips, introWindows, listeningGapSeconds);
   }
 
-  function updateNextStopReadout(timeSec) {
-    const activeStops = getActiveStops();
-    if (activeStops.length === 0) {
-      nextStopReadoutEl.textContent = 'No phrases yet. Tap Stops to add some';
-      if (jumpNextQuizBtn) jumpNextQuizBtn.hidden = true;
-      return;
-    }
-    if (!quizMode) {
-      nextStopReadoutEl.textContent = 'Quiz mode off';
-      if (jumpNextQuizBtn) jumpNextQuizBtn.hidden = true;
-      return;
-    }
-    const next = activeStops.find(
-      (c) => !triggeredClipIds.has(c.id) && c.timestamp >= timeSec - 0.5
-    );
-    if (next) {
-      const label = studyMode === 'listening' ? 'Next check at' : 'Next pause at';
-      nextStopReadoutEl.textContent = `${label} ${formatTime(next.timestamp)}`;
-      if (jumpNextQuizBtn) {
-        jumpNextQuizBtn.hidden = false;
-        jumpNextQuizBtn.dataset.nextClipId = next.id;
-      }
-    } else {
-      nextStopReadoutEl.textContent =
-        studyMode === 'listening'
-          ? 'All listening checks done for this episode'
-          : 'No more quizzes in this episode';
-      if (jumpNextQuizBtn) jumpNextQuizBtn.hidden = true;
-    }
+  function updateNextQuizButton(timeSec) {
+    const next = quizMode
+      ? getActiveStops().find((c) => !triggeredClipIds.has(c.id) && c.timestamp >= timeSec - 0.5)
+      : null;
+    jumpNextQuizBtn.hidden = !next;
+    if (!next) return;
+    jumpNextQuizBtn.dataset.nextClipId = next.id;
+    jumpNextQuizTime.textContent = formatTime(next.timestamp);
   }
 
-  jumpNextQuizBtn?.addEventListener('click', () => {
-    resetControlsTimer();
+  jumpNextQuizBtn.addEventListener('click', () => {
     const id = jumpNextQuizBtn.dataset.nextClipId;
     const clip = getActiveStops().find((c) => c.id === id);
     if (!clip) return;
@@ -968,10 +1026,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     timeReadoutEl.textContent = formatTime(target);
     updateSubtitleDisplay(target);
     updateSkipIntroButton(target);
-    updateNextStopReadout(target);
+    updateNextQuizButton(target);
     ytController?.seekTo(target, true);
     ytController?.play();
-    scheduleControlsFade();
   });
 
   function renderClipsList() {
@@ -983,7 +1040,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           : `${clips.length} phrases`;
     drawerBtnLabel.textContent = `Stops (${clips.length})`;
     drawerSubtitleEl.textContent = label;
-    updateNextStopReadout(currentTimeDisplay);
+    updateNextQuizButton(currentTimeDisplay);
 
     if (clips.length === 0) {
       clipsListHtml = '';
@@ -1213,10 +1270,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       startSubtitleSyncLoop();
     }
 
-    // Hide player chrome during replay so YouTube bottom English CC and video are 100% unobstructed
-    clearFadeTimer();
-    setControlsVisible(false);
-
     if (hasRateOverride) {
       ytController?.setPlaybackRate?.(clampedOverride);
     }
@@ -1239,7 +1292,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         lastPolledTime = cur;
         timeReadoutEl.textContent = formatTime(cur);
       }
-      setControlsVisible(true);
     };
   }
 
@@ -1259,7 +1311,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (activeModal) return;
     setCCMenuOpen(false);
     setDrawerOpen(false);
-    clearFadeTimer();
     ytController?.pause();
     triggeredClipIds.add(clip.id);
     recentlyCompletedClipId = clip.id;
@@ -1280,12 +1331,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           activeModal = null;
           updateSubtitleDisplay(currentTimeDisplay);
           updateSkipIntroButton(currentTimeDisplay);
-          updateNextStopReadout(currentTimeDisplay);
+          updateNextQuizButton(currentTimeDisplay);
           if (shouldResume && resumeAfter) {
             ytController?.play();
-            scheduleControlsFade();
-          } else {
-            setControlsVisible(true);
           }
         },
       });
@@ -1394,12 +1442,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         recentlyCompletedClipId = clip.id;
         updateSubtitleDisplay(currentTimeDisplay);
         updateSkipIntroButton(currentTimeDisplay);
-        updateNextStopReadout(currentTimeDisplay);
+        updateNextQuizButton(currentTimeDisplay);
         if (shouldResume && resumeAfter) {
           ytController?.play();
-          scheduleControlsFade();
-        } else {
-          setControlsVisible(true);
         }
       },
     });
@@ -1410,7 +1455,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (activeModal) return;
     setCCMenuOpen(false);
     setDrawerOpen(false);
-    clearFadeTimer();
     ytController?.pause();
     const capturedTime = ytController?.isReady()
       ? ytController.getCurrentTime()
@@ -1430,8 +1474,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         activeModal = null;
         updateSubtitleDisplay(currentTimeDisplay);
         updateSkipIntroButton(currentTimeDisplay);
-        updateNextStopReadout(currentTimeDisplay);
-        scheduleControlsFade();
+        updateNextQuizButton(currentTimeDisplay);
       },
     });
   }
@@ -1453,6 +1496,15 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     const rawTime = ytController.getCurrentTime();
     const nowMs = Date.now();
+
+    // "Playing" with a clock that stands still is an ad: step aside until the episode moves again
+    if (rawTime !== lastRawTime) {
+      lastRawTime = rawTime;
+      lastAdvanceAt = nowMs;
+      if (ytController.isPlaying()) setVideoCovered(true);
+    } else if (videoCovered && ytController.isPlaying() && nowMs - lastAdvanceAt > STALL_MS) {
+      setVideoCovered(false);
+    }
 
     // Respect short pendingSeek window so rapid taps don't snap back to YouTube's stale time
     settlePendingSeek(rawTime);
@@ -1492,7 +1544,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     updateSubtitleDisplay(nowTime);
     updateSkipIntroButton(nowTime);
-    updateNextStopReadout(nowTime);
+    updateNextQuizButton(nowTime);
 
     // Reset triggered stops if user sought back past them (keep the just-completed stop suppressed
     // until playback actually passes it or the user explicitly rewinds via seek controls)
@@ -1656,7 +1708,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       ytController?.setCaptionsEnabled(englishCCEnabled, 'en');
       rebuildListeningStops();
       updateCaptionsUI();
-      updateNextStopReadout(currentTimeDisplay);
+      updateNextQuizButton(currentTimeDisplay);
       await setSetting('studyMode', studyMode);
     });
   });
@@ -1690,7 +1742,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       listeningGapSeconds = nextGap;
       rebuildListeningStops();
       updateCaptionsUI();
-      updateNextStopReadout(currentTimeDisplay);
+      updateNextQuizButton(currentTimeDisplay);
       await setSetting('listeningGapSeconds', listeningGapSeconds);
     });
   });
@@ -1704,7 +1756,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function togglePlayPause() {
     if (!ytController?.isReady()) return;
-    resetControlsTimer();
     if (ytController.isPlaying()) {
       ytController.pause();
     } else {
@@ -1718,10 +1769,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (e.key === 'Escape') {
       if (ccMenuOpen) setCCMenuOpen(false);
       else if (drawerOpen) setDrawerOpen(false);
+      else if (isFullscreen && !activeModal) setFullscreen(false);
       return;
     }
     if (e.key === 'Tab') {
-      if (!activeModal) resetControlsTimer(); // never tab through controls that have faded out
+      if (!activeModal) showBars({ top: true, bottom: true }); // never tab through controls that are hidden
       return;
     }
     const tag = document.activeElement?.tagName;
@@ -1738,12 +1790,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     } else if (e.key === 'm' || e.key === 'M') {
       e.preventDefault();
       toggleMute();
+    } else if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      toggleFullscreen();
     }
   };
   window.addEventListener('keydown', handleKeydown);
 
   quizToggleBtn.addEventListener('click', async () => {
-    resetControlsTimer();
     quizMode = !quizMode;
     updateQuizToggleUI();
     await setSetting('quizModeEnabled', quizMode);
@@ -1753,7 +1807,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   drawerManualClipBtn.addEventListener('click', openManualClipDialog);
 
   function seekByDelta(deltaSeconds) {
-    resetControlsTimer();
     const base = pendingSeek
       ? pendingSeek.target
       : ytController?.isReady()
@@ -1785,7 +1838,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     timeReadoutEl.textContent = formatTime(target);
     updateSubtitleDisplay(target);
     updateSkipIntroButton(target);
-    updateNextStopReadout(target);
+    updateNextQuizButton(target);
     ytController?.seekTo(target, true);
     startSubtitleSyncLoop();
   }
@@ -1819,10 +1872,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     timeReadoutEl.textContent = formatTime(targetTime);
     updateSubtitleDisplay(targetTime);
     updateSkipIntroButton(targetTime);
-    updateNextStopReadout(targetTime);
+    updateNextQuizButton(targetTime);
     ytController?.seekTo(targetTime, true);
     ytController?.play();
-    scheduleControlsFade();
   });
 
   clipsListEl.addEventListener('click', async (e) => {
@@ -1850,7 +1902,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       timeReadoutEl.textContent = formatTime(seekTarget);
       updateSubtitleDisplay(seekTarget);
       updateSkipIntroButton(seekTarget);
-      updateNextStopReadout(seekTarget);
+      updateNextQuizButton(seekTarget);
       setDrawerOpen(false);
       ytController?.seekTo(seekTarget, true);
       ytController?.play();
@@ -1886,8 +1938,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           activeModal = null;
           updateSubtitleDisplay(currentTimeDisplay);
           updateSkipIntroButton(currentTimeDisplay);
-          updateNextStopReadout(currentTimeDisplay);
-          scheduleControlsFade();
+          updateNextQuizButton(currentTimeDisplay);
         },
       });
       return;
@@ -1922,7 +1973,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   }
 
   async function cyclePlaybackSpeed() {
-    resetControlsTimer();
     const idx = SPEED_CYCLE.indexOf(playbackRatePref);
     playbackRatePref = SPEED_CYCLE[(idx + 1) % SPEED_CYCLE.length];
     syncSpeedUI();
@@ -1945,7 +1995,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   }
 
   async function toggleMute() {
-    resetControlsTimer();
     if (playerMuted || playerVolume === 0) {
       playerMuted = false;
       playerVolume = lastNonZeroVolume > 0 ? lastNonZeroVolume : 100;
@@ -1965,7 +2014,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   muteToggleBtn?.addEventListener('click', toggleMute);
   volumeSlider?.addEventListener('input', () => {
-    resetControlsTimer();
     const val = Math.max(0, Math.min(100, Number(volumeSlider.value) || 0));
     playerVolume = val;
     if (val > 0) {
@@ -2149,20 +2197,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             updateSubtitleDisplay(t);
             updateSkipIntroButton(t);
           }
+          if (state === YT_STATE.PLAYING) lastAdvanceAt = Date.now();
+          if (state === YT_STATE.UNSTARTED) setVideoCovered(false);
+          else if (state === YT_STATE.PLAYING || state === YT_STATE.PAUSED) setVideoCovered(true);
+
           if (state === YT_STATE.PLAYING) {
             updatePlayPauseUI(true);
             startSubtitleSyncLoop();
-            if (!activeReplay) {
-              scheduleControlsFade();
-            }
           } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
             updatePlayPauseUI(false);
             if (!activeReplay?.forceCC) {
               stopSubtitleSyncLoop();
-            }
-            clearFadeTimer();
-            if (!activeReplay) {
-              setControlsVisible(true);
             }
             saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
           }
@@ -2213,7 +2258,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         timeReadoutEl.textContent = formatTime(resumeTime);
         updateSubtitleDisplay(resumeTime);
         updateSkipIntroButton(resumeTime);
-        updateNextStopReadout(resumeTime);
+        updateNextQuizButton(resumeTime);
         ytController.seekTo(resumeTime, true);
         if (initialTime != null) {
           ytController.play();
@@ -2247,7 +2292,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
       }
       unsubTheme();
-      clearFadeTimer();
+      clearBarTimer();
+      barObserver.disconnect();
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      setFullscreen(false);
+      ['--bar-t', '--bar-b'].forEach((v) => document.documentElement.style.removeProperty(v));
       stopPolling();
       activeModal?.close?.();
       activeModal = null;
