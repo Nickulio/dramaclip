@@ -8,40 +8,53 @@ function parseBody(req) {
   return {};
 }
 
-function buildCuratePrompt({ candidates, targetCount, videoTitle }) {
-  const compactList = candidates.map((c, idx) => {
+function buildCuratePrompt({
+  candidates,
+  sampleLines,
+  alreadySeenWords,
+  targetCount,
+  videoTitle,
+}) {
+  const candidateBlock = candidates.map((c, idx) => {
     const bits = [`${idx + 1}. ${c.word} (${c.pinyin}) — ${c.meaning}`];
     if (c.isConversational) bits.push('[spoken]');
     if (c.hskLevel) bits.push(`[HSK${c.hskLevel}]`);
     if (c.episodeCount > 1) bits.push(`[${c.episodeCount}x]`);
-    bits.push(`| Line: "${String(c.sentence || '').slice(0, 60)}"`);
+    if (alreadySeenWords.includes(c.word)) bits.push('[already in notebook]');
+    bits.push(`| "${String(c.sentence || '').slice(0, 60)}"`);
     return bits.join(' ');
   });
 
+  const lineBlock = sampleLines.map((l) => `- ${String(l).slice(0, 72)}`);
+
   return [
-    'You are a native Mandarin tutor curating the MOST useful, real-world conversational Chinese phrases from a TV drama episode for a learner.',
+    'You are an elite native Mandarin tutor helping a learner prove they can learn real conversational Chinese directly from a TV drama.',
     videoTitle ? `Episode: ${videoTitle}` : '',
-    `Goal: Pick the best ${targetCount} phrases from the numbered candidate list below (spread naturally across the episode — avoid choosing redundant/similar words).`,
+    `Goal: Pick the ${targetCount} MOST genuinely useful, natural, everyday spoken Chinese phrases/expressions from this episode (spread across different parts of the episode — no synonyms or redundant overlaps).`,
     '',
-    'PRIORITIZE:',
-    '- Real everyday spoken phrases, reactions, emotional/relationship words, slang, discourse glue, and useful idioms that natives actually say in daily conversation.',
-    '- Vivid verbs and expressions where knowing the phrase immediately unlocks real-life Mandarin.',
+    'RULES FOR PICKING:',
+    '- You may pick from the candidate list OR spot even better multi-word spoken expressions directly inside the sample dialogue lines below!',
+    '- Every picked "word" MUST appear verbatim (exact simplified characters) inside one of the candidate lines or sample dialogue lines.',
+    '- STRONGLY PREFER phrases that natives say out loud all the time: sharp reactions, natural verb patterns, emotional/relationship words, idioms, slang, and everyday connectors.',
+    alreadySeenWords.length > 0
+      ? `- AVOID repeating phrases already in the learner's notebook whenever fresh options exist: ${alreadySeenWords.slice(0, 40).join('、')}`
+      : '',
+    '- AVOID: character names, surnames, places, historical/plot-only jargon, dry single textbook nouns (table, door, water, colleague), Day-1 greetings, and stiff written terms.',
+    '- Length sweet spot: 2–5 characters (only pick a 1-character word if it is unusually expressive in speech).',
     '',
-    'AVOID:',
-    '- Character names, surnames, places, brands, or plot-specific jargon.',
-    '- Dry single textbook nouns/objects (like table, chair, door, day, month) or ultra-basic Day-1 greetings.',
-    '- Stiff, archaic, or overly literary words nobody says out loud.',
-    '',
-    'For EACH chosen item:',
-    '- "word" MUST exactly match one of the candidate words listed below.',
-    '- "meaning": crisp, natural English meaning matching how it is used in THAT specific line (not a raw dictionary dump).',
-    '- "note": one short, practical sentence (max 18 words) on how natives actually use it or its vibe/tone.',
+    'For EACH pick return:',
+    '- "word": exact Mandarin phrase as written in the dialogue',
+    '- "meaning": crisp, natural English meaning matching how it is used in THAT scene (not a raw dictionary dump)',
+    '- "note": one short, vivid sentence (max 20 words) on how natives actually say it, its vibe/tone, or when to use it yourself',
+    '- "label": short 1–2 word category (e.g. "Reaction", "Spoken idiom", "Everyday verb", "Relationship", "Connector")',
     '',
     'Return ONLY valid JSON with this exact shape:',
-    '{"picks":[{"word":"...","meaning":"...","note":"..."}]}',
+    '{"picks":[{"word":"...","meaning":"...","note":"...","label":"..."}]}',
     '',
-    'Candidates:',
-    ...compactList,
+    candidateBlock.length > 0 ? 'Scored candidates:' : '',
+    ...candidateBlock,
+    lineBlock.length > 0 ? '\nFull-episode dialogue samples (0% to 100%):' : '',
+    ...lineBlock,
   ]
     .filter(Boolean)
     .join('\n');
@@ -71,12 +84,14 @@ export default async function handler(req, res) {
   }
 
   const rawCandidates = Array.isArray(body.candidates) ? body.candidates : [];
+  const rawSampleLines = Array.isArray(body.sampleLines) ? body.sampleLines : [];
+  const rawSeen = Array.isArray(body.alreadySeenWords) ? body.alreadySeenWords : [];
   const targetCount = Math.max(1, Math.min(30, Number(body.targetCount) || 10));
   const videoTitle = String(body.videoTitle || '').trim().slice(0, 100);
 
   const candidates = rawCandidates
     .filter((c) => c && typeof c.word === 'string' && c.word.trim())
-    .slice(0, 60)
+    .slice(0, 50)
     .map((c) => ({
       word: String(c.word).trim().slice(0, 16),
       pinyin: String(c.pinyin || '').trim().slice(0, 60),
@@ -87,25 +102,39 @@ export default async function handler(req, res) {
       isConversational: Boolean(c.isConversational),
     }));
 
-  if (candidates.length === 0) {
-    return res.status(400).json({ error: 'No candidates provided.' });
+  const sampleLines = rawSampleLines
+    .filter((l) => typeof l === 'string' && l.trim().length >= 4)
+    .slice(0, 80)
+    .map((l) => l.trim().slice(0, 80));
+
+  const alreadySeenWords = rawSeen
+    .filter((w) => typeof w === 'string' && w.trim())
+    .slice(0, 80)
+    .map((w) => w.trim().slice(0, 16));
+
+  if (candidates.length === 0 && sampleLines.length === 0) {
+    return res.status(400).json({ error: 'No candidates or dialogue lines provided.' });
   }
 
-  const allowedWords = new Set(candidates.map((c) => c.word));
-
   try {
-    const prompt = buildCuratePrompt({ candidates, targetCount, videoTitle });
+    const prompt = buildCuratePrompt({
+      candidates,
+      sampleLines,
+      alreadySeenWords,
+      targetCount,
+      videoTitle,
+    });
     const { rawText } = await callGeminiGenerate({
       apiKey,
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
-        temperature: 0.25,
-        maxOutputTokens: 1600,
+        temperature: 0.3,
+        maxOutputTokens: 2000,
         responseMimeType: 'application/json',
       },
       disableThinking: true,
-      perAttemptTimeoutMs: 10000,
-      maxTotalMs: 16000,
+      perAttemptTimeoutMs: 12000,
+      maxTotalMs: 20000,
     });
 
     const cleaned = rawText
@@ -120,13 +149,15 @@ export default async function handler(req, res) {
     const picks = [];
 
     for (const item of rawPicks) {
-      const word = String(item?.word || '').trim();
-      if (!word || !allowedWords.has(word) || seen.has(word)) continue;
+      const word = String(item?.word || '').trim().slice(0, 14);
+      if (!word || seen.has(word)) continue;
+      if (!/[\u3400-\u4DBF\u4E00-\u9FFF]/.test(word)) continue;
       seen.add(word);
       picks.push({
         word,
         meaning: String(item?.meaning || '').trim().slice(0, 180),
-        note: String(item?.note || '').trim().slice(0, 180),
+        note: String(item?.note || '').trim().slice(0, 200),
+        label: String(item?.label || '').trim().slice(0, 24),
       });
       if (picks.length >= targetCount * 2) break;
     }

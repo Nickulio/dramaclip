@@ -427,6 +427,29 @@ export async function getKnownWordsSet() {
   return new Set(rows.map((r) => r.word));
 }
 
+/**
+ * Collect simplified words already queued in other episodes or the review deck
+ * so new episode analysis favors genuinely fresh conversational Mandarin.
+ */
+export async function getAlreadySeenWordsSet(excludeVideoId = null) {
+  const db = await getDB();
+  const [clips, deck] = await Promise.all([
+    db.getAll('clips'),
+    db.getAll('reviewDeck'),
+  ]);
+  const seen = new Set();
+  for (const c of clips) {
+    if (excludeVideoId && c.videoId === excludeVideoId) continue;
+    const w = String(c?.hanzi || '').trim();
+    if (w) seen.add(w);
+  }
+  for (const d of deck) {
+    const w = String(d?.word || d?.hanzi || '').trim();
+    if (w) seen.add(w);
+  }
+  return seen;
+}
+
 export async function listKnownWords() {
   const db = await getDB();
   const rows = await db.getAll('knownWords');

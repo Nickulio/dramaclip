@@ -1,5 +1,6 @@
 import { analyzeTranscript, buildStopsFromCuratedPicks } from '../analyzer.js';
 import {
+  getAlreadySeenWordsSet,
   getKnownWordsSet,
   getPhraseFeedbackMap,
   getSetting,
@@ -56,6 +57,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let previewStops = [];
   let episodeStats = null;
   let transcriptError = null;
+  let sessionExcludedWords = new Set();
 
   // OCR run control
   let ocrAbortController = null;
@@ -196,6 +198,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             <span id="ocr-lines-count">0 lines read so far</span>
           </div>
 
+          <div id="ocr-chunk-strip" class="ocr-chunk-strip" aria-label="Episode reading progress"></div>
+
           <div id="ocr-live-sample" class="ocr-live-sample" hidden>
             <div class="ocr-sample-label">Just read from the screen</div>
             <ul id="ocr-sample-list" class="ocr-sample-list" lang="zh-CN"></ul>
@@ -238,9 +242,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                   <option value="20">20</option>
                 </select>
               </div>
-              <button type="button" id="repick-btn" class="btn btn-secondary btn-sm">
+              <button type="button" id="repick-btn" class="btn btn-secondary btn-sm" title="Pick a fresh set of phrases from this episode">
                 ${icon('refresh-cw', 15)}
-                <span>Re-pick</span>
+                <span>Re-pick fresh</span>
               </button>
               <button type="button" id="preview-ocr-btn" class="btn btn-ghost btn-sm" title="Read burned-in Chinese subtitles directly from video with Gemini">
                 ${icon('captions', 15)}
@@ -251,6 +255,14 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                 <span>Upload .srt/.vtt</span>
               </button>
             </div>
+          </div>
+
+          <div id="coverage-timeline" class="coverage-timeline" aria-label="Episode phrase timeline" hidden>
+            <div class="coverage-head">
+              <span class="coverage-label">Episode Coverage</span>
+              <span id="coverage-span-label" class="slider-index">0:00 — 0:00</span>
+            </div>
+            <div id="coverage-track" class="coverage-track"></div>
           </div>
 
           <div id="preview-list" class="preview-list"></div>
@@ -296,8 +308,12 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   const ocrProgressFill = container.querySelector('#ocr-progress-fill');
   const ocrChunkLabel = container.querySelector('#ocr-chunk-label');
   const ocrLinesCount = container.querySelector('#ocr-lines-count');
+  const ocrChunkStrip = container.querySelector('#ocr-chunk-strip');
   const ocrLiveSample = container.querySelector('#ocr-live-sample');
   const ocrSampleList = container.querySelector('#ocr-sample-list');
+  const coverageTimeline = container.querySelector('#coverage-timeline');
+  const coverageSpanLabel = container.querySelector('#coverage-span-label');
+  const coverageTrack = container.querySelector('#coverage-track');
   const ocrErrorNote = container.querySelector('#ocr-error-note');
   const ocrCancelBtn = container.querySelector('#ocr-cancel-btn');
   const ocrRetryBtn = container.querySelector('#ocr-retry-btn');
@@ -445,9 +461,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     ocrUseSoFarBtn.hidden = true;
     ocrLiveSample.hidden = true;
     ocrSampleList.innerHTML = '';
+    if (ocrChunkStrip) ocrChunkStrip.innerHTML = '';
 
     showOnly('ocr');
-    updateOcrProgressUI(2, 'Checking episode length…', 'Checking how long this episode is so we can read it in 3-minute chunks…');
+    updateOcrProgressUI(2, 'Checking episode length…', 'Measuring this episode so we can read every scene from start to finish…');
 
     try {
       // Determine video duration if not already known
@@ -475,7 +492,6 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
       if (destroyed || signal.aborted) return;
 
-      // Use saved video duration or fetched metadata; default to 45 min for full cdramas and auto-stop after 2 empty chunks past 12 min
       if ((!videoDurationSeconds || videoDurationSeconds <= 0) && video?.duration > 0) {
         videoDurationSeconds = video.duration;
       }
@@ -486,28 +502,52 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       const chunks = [];
       for (let s = 0; s < totalSeconds; s += OCR_CHUNK_SECONDS) {
         chunks.push({
+          idx: chunks.length,
           start: s,
           end: Math.min(totalSeconds, s + OCR_CHUNK_SECONDS),
+          state: 'pending',
         });
       }
 
-      let consecutiveEmptyPastIntro = 0;
+      function renderChunkStrip() {
+        if (!ocrChunkStrip) return;
+        ocrChunkStrip.innerHTML = chunks
+          .map(
+            (ch) =>
+              `<span class="ocr-chunk-cell is-${ch.state}" title="${escapeHtml(formatTime(ch.start))}–${escapeHtml(formatTime(ch.end))}"></span>`
+          )
+          .join('');
+      }
 
-      for (let i = 0; i < chunks.length; i++) {
-        if (destroyed || signal.aborted || ocrStopEarly) break;
+      function updateLiveSample(newLines) {
+        if (!newLines?.length) return;
+        const recent = [...ocrCollectedLines]
+          .sort((a, b) => a.start - b.start)
+          .slice(-5)
+          .reverse();
+        ocrSampleList.innerHTML = recent
+          .map(
+            (l) =>
+              `<li class="ocr-sample-item"><span class="slider-index">${escapeHtml(formatTime(l.start))}</span> <span>${escapeHtml(l.text)}</span></li>`
+          )
+          .join('');
+        ocrLiveSample.hidden = false;
+      }
 
-        const chunk = chunks[i];
-        const basePct = (i / chunks.length) * 100;
+      renderChunkStrip();
+
+      let completedCount = 0;
+      let cursor = 0;
+      let firstError = null;
+      const CONCURRENCY = 2;
+
+      async function readChunk(chunk) {
+        chunk.state = 'active';
+        renderChunkStrip();
         const rangeLabel = `${formatTime(chunk.start)} – ${formatTime(chunk.end)}`;
-        updateOcrProgressUI(
-          Math.max(5, basePct),
-          `Part ${i + 1} of ${chunks.length} (${rangeLabel})`,
-          `Reading on-screen Chinese subtitles for ${rangeLabel}…`
-        );
 
         let attempts = 0;
-        let chunkResult = null;
-        while (attempts < 2) {
+        while (attempts < 3) {
           attempts += 1;
           const resp = await fetch('/api/ocr-subs', {
             method: 'POST',
@@ -520,68 +560,91 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
               fps: 0.5,
             }),
           });
-
           const data = await resp.json().catch(() => ({}));
-
           if (resp.ok) {
-            chunkResult = data;
-            break;
+            return Array.isArray(data?.lines) ? data.lines : [];
           }
-
-          if (resp.status === 429 && attempts < 2) {
+          if ((resp.status === 429 || resp.status === 503 || resp.status === 502) && attempts < 3) {
             updateOcrProgressUI(
-              Math.max(5, basePct),
-              `Part ${i + 1} of ${chunks.length} (${rangeLabel})`,
-              'Taking a quick 10-second breather for Gemini’s free limit, then retrying…'
+              Math.max(5, (completedCount / chunks.length) * 100),
+              `Part ${chunk.idx + 1} of ${chunks.length} (${rangeLabel})`,
+              `Gemini is briefly busy — retrying ${rangeLabel} in ${attempts * 5}s…`
             );
-            await sleepWithAbort(10000, signal);
+            await sleepWithAbort(attempts * 5000, signal);
             continue;
           }
-
           throw new Error(
             data?.detail ||
               data?.error ||
               `Gemini request failed on ${rangeLabel} (HTTP ${resp.status}).`
           );
         }
+        return [];
+      }
 
-        if (destroyed || signal.aborted) return;
-
-        const foundLines = Array.isArray(chunkResult?.lines) ? chunkResult.lines : [];
-        if (foundLines.length > 0) {
-          ocrCollectedLines.push(...foundLines);
-          consecutiveEmptyPastIntro = 0;
-        } else if (!durationWasKnown && chunk.start >= 360) {
-          consecutiveEmptyPastIntro += 1;
-          // If duration wasn't known and 2 consecutive chunks past 6:00 have no dialogue, video has ended
-          if (consecutiveEmptyPastIntro >= 2 && ocrCollectedLines.length > 0) {
-            break;
+      async function worker() {
+        while (cursor < chunks.length && !destroyed && !signal.aborted && !ocrStopEarly) {
+          const chunk = chunks[cursor++];
+          const rangeLabel = `${formatTime(chunk.start)} – ${formatTime(chunk.end)}`;
+          updateOcrProgressUI(
+            Math.max(5, (completedCount / chunks.length) * 100),
+            `Reading ${completedCount + 1} of ${chunks.length} (${rangeLabel})`,
+            `Scanning on-screen Chinese dialogue across the entire episode (2 parts at once)…`
+          );
+          try {
+            const foundLines = await readChunk(chunk);
+            if (destroyed || signal.aborted) return;
+            chunk.state = foundLines.length > 0 ? 'done' : 'empty';
+            if (foundLines.length > 0) {
+              ocrCollectedLines.push(...foundLines);
+              updateLiveSample(foundLines);
+              ocrUseSoFarBtn.hidden = false;
+              const partialMerged = mergeOcrLines(ocrCollectedLines);
+              saveTranscript({
+                videoId,
+                lines: partialMerged,
+                languageCode: 'zh-Hans',
+                trackName: 'Burned-in subtitles (Gemini)',
+                isAutoGenerated: false,
+                source: 'gemini-ocr',
+              }).catch(() => {});
+            }
+          } catch (err) {
+            chunk.state = 'error';
+            if (!firstError) firstError = err;
+          }
+          completedCount += 1;
+          renderChunkStrip();
+          const donePct = (completedCount / chunks.length) * 100;
+          updateOcrProgressUI(
+            donePct,
+            `Finished ${completedCount} of ${chunks.length} parts`,
+            completedCount < chunks.length
+              ? `${ocrCollectedLines.length} lines read — continuing through the full episode…`
+              : `Finished reading the entire episode!`
+          );
+          if (completedCount < chunks.length && !ocrStopEarly) {
+            await sleepWithAbort(400, signal);
           }
         }
-
-        const donePct = ((i + 1) / chunks.length) * 100;
-        updateOcrProgressUI(
-          donePct,
-          `Finished ${i + 1} of ${chunks.length} (${rangeLabel})`,
-          i + 1 < chunks.length
-            ? `Moving on to the next part…`
-            : `All done reading on-screen subtitles.`
-        );
-
-        // Polite pause between chunks for Gemini free-tier RPM/TPM stability
-        if (i + 1 < chunks.length && !ocrStopEarly) {
-          await sleepWithAbort(1500, signal);
-        }
       }
+
+      await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
 
       if (destroyed || signal.aborted) return;
 
       const merged = mergeOcrLines(ocrCollectedLines);
       if (merged.length === 0) {
+        if (firstError) throw firstError;
         ocrErrorNote.textContent =
           "We didn't spot any on-screen Chinese subtitles in those parts. You can upload an .srt/.vtt file or paste lines instead, or watch without automatic pauses.";
         ocrErrorNote.hidden = false;
         return;
+      }
+
+      if (firstError) {
+        ocrErrorNote.textContent = `Some parts hit a temporary hiccup (${firstError.message}), so we saved the ${merged.length} lines we read and are analyzing them now.`;
+        ocrErrorNote.hidden = false;
       }
 
       const savedTr = await saveTranscript({
@@ -651,19 +714,50 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       count > 0 ? `Start Watching (${count} ${count === 1 ? 'stop' : 'stops'})` : 'Start Watching';
 
     if (count === 0) {
+      if (coverageTimeline) coverageTimeline.hidden = true;
       previewListEl.innerHTML = `
         <div class="clips-empty">
           <p>No phrases left in this preview.</p>
-          <p class="muted-small">Tap <strong>Re-pick</strong> for a fresh set of phrases, or start watching without automatic pauses.</p>
+          <p class="muted-small">Tap <strong>Re-pick fresh</strong> for a new set of phrases, or start watching without automatic pauses.</p>
         </div>
       `;
       return;
     }
 
+    // Render interactive Episode Coverage timeline
+    const totalDur = Math.max(
+      episodeStats?.durationSeconds || 0,
+      previewStops[previewStops.length - 1]?.timestamp || 0,
+      60
+    );
+    if (coverageTimeline && coverageTrack && coverageSpanLabel) {
+      coverageTimeline.hidden = false;
+      coverageSpanLabel.textContent = `0:00 — ${formatTime(totalDur)}`;
+      coverageTrack.innerHTML = previewStops
+        .map((stop, idx) => {
+          const pct = Math.min(98, Math.max(2, (stop.timestamp / totalDur) * 100));
+          return `
+            <button
+              type="button"
+              class="coverage-pin"
+              style="left: ${pct.toFixed(1)}%"
+              data-jump-card="${idx}"
+              title="#${idx + 1} ${escapeHtml(stop.hanzi)} (${escapeHtml(formatTime(stop.timestamp))})"
+              aria-label="Jump to phrase ${idx + 1}: ${escapeHtml(stop.hanzi)} at ${escapeHtml(formatTime(stop.timestamp))}"
+            >
+              <span>${idx + 1}</span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
     previewListEl.innerHTML = previewStops
       .map((stop, idx) => {
         const tags = [];
-        if (stop.isConversational || stop.isCurated) {
+        if (stop.phraseLabel) {
+          tags.push(`<span class="tag tag-accent">${escapeHtml(stop.phraseLabel)}</span>`);
+        } else if (stop.isConversational || stop.isCurated) {
           tags.push('<span class="tag tag-accent">Spoken</span>');
         } else if (stop.isChengyu) {
           tags.push('<span class="tag tag-accent">Chengyu</span>');
@@ -752,8 +846,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       setStepState('dictionary', 'done', 'Dictionary & spoken phrases ready');
 
       setStepState('segment', 'active', `Scanning ${tr.lines.length} lines of dialogue…`);
-      const [knownWords, feedbackMap] = await Promise.all([
+      const [knownWords, seenWords, feedbackMap] = await Promise.all([
         getKnownWordsSet(),
+        getAlreadySeenWordsSet(videoId),
         getPhraseFeedbackMap(),
       ]);
       if (destroyed) return;
@@ -761,11 +856,13 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       await new Promise((r) => setTimeout(r, 40));
       if (destroyed) return;
 
-      setStepState('select', 'active', `Picking up to ${targetCount} everyday phrases (at least ${minSpacingSeconds}s apart)…`);
+      setStepState('select', 'active', `Picking up to ${targetCount} fresh everyday phrases (≥${minSpacingSeconds}s apart)…`);
       const result = analyzeTranscript({
         lines: tr.lines,
         lexicon,
         knownWords,
+        seenWords,
+        excludeWords: sessionExcludedWords,
         feedbackMap,
         targetCount,
         minSpacingSeconds,
@@ -774,11 +871,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       let finalStops = result.stops;
       let curatedCount = 0;
 
-      // Optional Gemini conversational curator pass (silent fallback to local ranking on error/offline)
-      if (result.candidates?.length >= 4) {
-        setStepState('select', 'active', 'Double-checking the most natural phrases natives use…');
+      // Gemini full-episode conversational curator (sees BOTH top candidates AND full-episode dialogue lines!)
+      if (result.candidates?.length >= 3 || result.sampleLines?.length >= 6) {
+        setStepState('select', 'active', 'Asking Gemini to hand-pick the most useful spoken phrases across the whole episode…');
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 14000);
+        const timer = window.setTimeout(() => controller.abort(), 18000);
         try {
           const resp = await fetch('/api/curate-phrases', {
             method: 'POST',
@@ -787,7 +884,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             body: JSON.stringify({
               videoTitle: video?.title || '',
               targetCount,
+              alreadySeenWords: [...seenWords, ...sessionExcludedWords].slice(0, 60),
               candidates: result.candidates.map(({ _raw, ...c }) => c),
+              sampleLines: result.sampleLines || [],
             }),
           });
           if (resp.ok) {
@@ -795,6 +894,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             if (Array.isArray(payload?.picks) && payload.picks.length > 0) {
               const merged = buildStopsFromCuratedPicks({
                 curatorPool: result.candidates,
+                parsedLines: result.parsedLines || [],
+                lexicon,
                 fallbackStops: result.stops,
                 picks: payload.picks,
                 targetCount,
@@ -958,8 +1059,26 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     }
   });
 
+  coverageTrack?.addEventListener('click', (e) => {
+    const pin = e.target.closest('[data-jump-card]');
+    if (!pin) return;
+    const idx = pin.dataset.jumpCard;
+    const card = previewListEl.querySelector(`[data-stop-index="${idx}"]`);
+    if (!card) return;
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.add('is-spotlighted');
+    window.setTimeout(() => card.classList.remove('is-spotlighted'), 1100);
+  });
+
   repickBtn.addEventListener('click', async () => {
     if (!transcript) return;
+    // Skip currently displayed phrases so Re-pick actually serves fresh ones!
+    for (const s of previewStops) {
+      if (s?.hanzi) sessionExcludedWords.add(s.hanzi);
+    }
+    if (sessionExcludedWords.size > 40) {
+      sessionExcludedWords.clear();
+    }
     resetProgressUI();
     await runAnalysisOnTranscript(transcript);
   });

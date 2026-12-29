@@ -156,6 +156,8 @@ function scoreCandidate({
   isConversational,
   convTier,
   feedbackRating = null,
+  alreadySeen = false,
+  isExcluded = false,
 }) {
   let score = 0;
 
@@ -209,6 +211,14 @@ function scoreCandidate({
     score -= 45;
   } else if (feedbackRating === 'useful') {
     score += 8;
+  }
+
+  // 8. Cross-episode freshness (nudge already-learned phrases aside so every episode teaches new ones)
+  if (alreadySeen) {
+    score -= 34;
+  }
+  if (isExcluded) {
+    score -= 100;
   }
 
   return Number(score.toFixed(2));
@@ -282,6 +292,8 @@ export function analyzeTranscript({
   lines,
   lexicon,
   knownWords = new Set(),
+  seenWords = new Set(),
+  excludeWords = new Set(),
   feedbackMap = new Map(),
   targetCount = 10,
   minSpacingSeconds = MIN_SPACING_SECONDS,
@@ -395,6 +407,8 @@ export function analyzeTranscript({
       isConversational: info.isConversational,
       convTier: info.convTier,
       feedbackRating: feedbackMap?.get?.(word) || null,
+      alreadySeen: seenWords?.has?.(word) || false,
+      isExcluded: excludeWords?.has?.(word) || false,
     });
 
     // Prefer clear natural drama lines (5-22 chars, fewest other unknown words)
@@ -485,6 +499,22 @@ export function analyzeTranscript({
     ? Math.round((lastLine.start || 0) + (lastLine.dur || 0))
     : 0;
 
+  // Build evenly-spaced dialogue sample lines across 0% -> 100% of the episode so Gemini can
+  // also discover vivid everyday phrases that CC-CEDICT or Intl.Segmenter might miss!
+  const sampleLines = [];
+  const richLines = parsedLines.filter(
+    (item) => item.hanziCount >= 6 && item.hanziCount <= 28
+  );
+  const maxSamples = 70;
+  if (richLines.length <= maxSamples) {
+    for (const item of richLines) sampleLines.push(item.simplifiedLine);
+  } else {
+    const step = richLines.length / maxSamples;
+    for (let i = 0; i < maxSamples; i++) {
+      sampleLines.push(richLines[Math.floor(i * step)].simplifiedLine);
+    }
+  }
+
   const totalUniqueWords = allRecognizedWords.size;
   const knownCount = knownInEpisode.size;
   const knownPercent =
@@ -493,6 +523,8 @@ export function analyzeTranscript({
   return {
     stops: selectedStops,
     candidates: curatorPool,
+    sampleLines,
+    parsedLines,
     stats: {
       totalLines: cleanLines.length,
       durationSeconds,
@@ -501,16 +533,51 @@ export function analyzeTranscript({
       knownPercent,
       totalCandidates: rankedCandidates.length,
       spacingSeconds: minSpacingSeconds,
+      freshCount: selectedStops.filter((s) => !seenWords?.has?.(s.hanzi)).length,
     },
   };
 }
 
 /**
- * Merge Gemini-curated conversational phrase picks back into timed, spaced stops,
- * then backfill remaining slots from the local conversational ranking if needed.
+ * Find the best real occurrence of ANY Gemini-picked Chinese phrase inside the full
+ * episode transcript (even expressions absent from CC-CEDICT), guaranteeing 100% real timestamps.
+ */
+function findDirectOccurrence(word, parsedLines, usedLineIndices, selectedStops, minSpacingSeconds) {
+  const hits = [];
+  for (const item of parsedLines) {
+    if (!item.simplifiedLine.includes(word)) continue;
+    if (usedLineIndices.has(item.index)) continue;
+    hits.push(item);
+  }
+  if (hits.length === 0) return null;
+  // Prefer clear 5-24 char lines with natural pacing
+  hits.sort((a, b) => {
+    const q = (x) => (x.hanziCount >= 5 && x.hanziCount <= 24 ? 10 : x.hanziCount >= 3 ? 4 : 0);
+    return q(b) - q(a);
+  });
+  for (const item of hits) {
+    const { stopTimestamp } = computeStopTiming(item.line);
+    if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
+      return {
+        index: item.index,
+        line: item.line,
+        simplifiedLine: item.simplifiedLine,
+        hanziCount: item.hanziCount,
+        episodeCount: hits.length,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Merge Gemini-curated conversational phrase picks (from candidates OR directly spotted in
+ * dialogue lines!) back into timed, spaced stops, then backfill from local picks if needed.
  */
 export function buildStopsFromCuratedPicks({
   curatorPool,
+  parsedLines = [],
+  lexicon = null,
   fallbackStops = [],
   picks = [],
   targetCount = 10,
@@ -524,29 +591,69 @@ export function buildStopsFromCuratedPicks({
   // 1. Place curated picks first in the order Gemini ranked them
   for (const pick of picks) {
     if (selectedStops.length >= desired) break;
-    const cand = poolMap.get(pick.word);
-    if (!cand) continue;
-    if (overlapsSelected(selectedStops, cand.word)) continue;
+    const word = String(pick?.word || '').trim();
+    if (!word || overlapsSelected(selectedStops, word)) continue;
 
-    let chosenOcc = null;
-    for (const occ of cand.occurrences) {
-      if (usedLineIndices.has(occ.index)) continue;
-      const { stopTimestamp } = computeStopTiming(occ.line);
-      if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
-        chosenOcc = occ;
-        break;
+    const cand = poolMap.get(word);
+    if (cand) {
+      let chosenOcc = null;
+      for (const occ of cand.occurrences) {
+        if (usedLineIndices.has(occ.index)) continue;
+        const { stopTimestamp } = computeStopTiming(occ.line);
+        if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
+          chosenOcc = occ;
+          break;
+        }
       }
+      if (!chosenOcc) continue;
+      usedLineIndices.add(chosenOcc.index);
+      selectedStops.push({
+        ...buildStopFromOccurrence(cand, chosenOcc, {
+          meaning: pick.meaning || cand.info.meaning,
+          note: pick.note || '',
+          isCurated: true,
+        }),
+        phraseLabel: pick.label || '',
+      });
+      continue;
     }
-    if (!chosenOcc) continue;
 
-    usedLineIndices.add(chosenOcc.index);
-    selectedStops.push(
-      buildStopFromOccurrence(cand, chosenOcc, {
-        meaning: pick.meaning || cand.info.meaning,
+    // Direct discovery from episode dialogue (even if missing from CC-CEDICT!)
+    if (parsedLines.length > 0) {
+      const hit = findDirectOccurrence(
+        word,
+        parsedLines,
+        usedLineIndices,
+        selectedStops,
+        minSpacingSeconds
+      );
+      if (!hit) continue;
+      usedLineIndices.add(hit.index);
+      const { lineStart, lineEnd, stopTimestamp } = computeStopTiming(hit.line);
+      const info = lexicon ? lookupEnhancedWord(word, lexicon) : null;
+      selectedStops.push({
+        id: `auto-${word}-${Math.round(stopTimestamp * 10)}`,
+        hanzi: word,
+        pinyin: info?.pinyin || computePinyin(word),
+        meaning: pick.meaning || info?.meaning || '',
         note: pick.note || '',
+        phraseLabel: pick.label || 'Spoken',
+        hskLevel: info?.hskLevel ?? null,
+        freqRank: info?.freqRank ?? null,
+        episodeCount: hit.episodeCount,
+        isChengyu: Boolean(info?.isChengyu),
+        isConversational: true,
         isCurated: true,
-      })
-    );
+        score: 99,
+        type: word.length === 1 ? 'character' : 'phrase',
+        timestamp: stopTimestamp,
+        lineStart,
+        lineEnd,
+        sentence: hit.simplifiedLine,
+        lineIndex: hit.index,
+        autoGenerated: true,
+      });
+    }
   }
 
   // 2. Backfill from local conversational stops if spacing eliminated any pick

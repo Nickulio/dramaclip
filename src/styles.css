@@ -3980,3 +3980,114 @@ body.drawer-open {
     font-size: 2.3rem;
   }
 }
+
+/* ---------- Full-Episode OCR Chunk Strip & Interactive Coverage Timeline ---------- */
+
+.ocr-chunk-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.ocr-chunk-cell {
+  flex: 1;
+  height: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 1px;
+  background: var(--bg-paper);
+  transition: background-color var(--motion), border-color var(--motion);
+}
+
+.ocr-chunk-cell.is-active {
+  border-color: var(--border-ink);
+  background: var(--bg-tint-strong);
+}
+
+.ocr-chunk-cell.is-done {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.ocr-chunk-cell.is-empty {
+  border-color: var(--border);
+  background: var(--bg-tint);
+}
+
+.ocr-chunk-cell.is-error {
+  border-color: var(--border-ink);
+  background: var(--ink);
+}
+
+.ocr-sample-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.coverage-timeline {
+  margin-bottom: 20px;
+  padding: 14px 18px 18px;
+  border: 1px solid var(--border-ink);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.coverage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.coverage-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-secondary);
+}
+
+.coverage-track {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  background: var(--border-strong);
+  margin: 12px 0 4px;
+}
+
+.coverage-pin {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-ink);
+  border-radius: 2px;
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
+}
+
+.coverage-pin:hover,
+.coverage-pin:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.preview-row.is-spotlighted {
+  background: var(--accent-tint);
+  border-left: 3px solid var(--accent);
+  transition: background-color 220ms ease;
+}
