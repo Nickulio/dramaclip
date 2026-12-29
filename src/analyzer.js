@@ -411,13 +411,15 @@ export function analyzeTranscript({
       isExcluded: excludeWords?.has?.(word) || false,
     });
 
-    // Prefer clear natural drama lines (5-22 chars, fewest other unknown words)
+    // Prefer clear natural drama lines (5-22 chars, fewest other unknown words, avoid chant/spam lines)
     const sortedLines = [...occLines].sort((a, b) => {
       const quality = (occ) => {
         let q = 0;
         if (occ.hanziCount >= 5 && occ.hanziCount <= 22) q += 10;
         else if (occ.hanziCount >= 3 && occ.hanziCount <= 30) q += 5;
         else q -= 4;
+        const repeats = occ.simplifiedLine.split(word).length - 1;
+        if (repeats >= 3) q -= 12;
         q -= occ.otherUnknowns * 2.5;
         return q;
       };
@@ -474,7 +476,7 @@ export function analyzeTranscript({
   // Build top candidate pool (prefer multi-char phrases) for optional Gemini conversational curation
   const curatorPool = [];
   for (const cand of rankedCandidates) {
-    if (curatorPool.length >= 55) break;
+    if (curatorPool.length >= 40) break;
     if (cand.word.length === 1 && curatorPool.length < 40) continue;
     if (curatorPool.some((x) => x.word.includes(cand.word) || cand.word.includes(x.word))) continue;
     const bestOcc = cand.occurrences[0];
@@ -505,7 +507,7 @@ export function analyzeTranscript({
   const richLines = parsedLines.filter(
     (item) => item.hanziCount >= 6 && item.hanziCount <= 28
   );
-  const maxSamples = 70;
+  const maxSamples = 45;
   if (richLines.length <= maxSamples) {
     for (const item of richLines) sampleLines.push(item.simplifiedLine);
   } else {

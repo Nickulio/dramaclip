@@ -875,7 +875,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       if (result.candidates?.length >= 3 || result.sampleLines?.length >= 6) {
         setStepState('select', 'active', 'Asking Gemini to hand-pick the most useful spoken phrases across the whole episode…');
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 18000);
+        const timer = window.setTimeout(() => controller.abort(), 24000);
         try {
           const resp = await fetch('/api/curate-phrases', {
             method: 'POST',
