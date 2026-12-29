@@ -3787,3 +3787,196 @@ body.drawer-open {
     min-height: 40px;
   }
 }
+
+/* ---------- Inline Playlist Link, Resume Hairline, Phrase Spotlight & Colophon ---------- */
+
+.starter-inline-link {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-secondary);
+  text-decoration: none;
+  border-bottom: 1px solid var(--border-strong);
+  padding-bottom: 1px;
+  transition: color var(--motion), border-color var(--motion);
+}
+
+.starter-inline-link:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+/* Ultra-clean flat resume progress hairline along thumbnail bottom edge */
+.video-thumb-wrap {
+  position: relative;
+}
+
+.video-resume-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(28, 26, 23, 0.35);
+}
+
+.video-resume-fill {
+  height: 100%;
+  background: var(--accent);
+}
+
+/* Interactive Phrase of the Moment broadsheet strip */
+.phrase-spotlight {
+  margin-top: 44px;
+}
+
+.spotlight-card {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) 1fr;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-ink);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.spotlight-word-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 24px;
+  background: var(--bg-paper);
+  border-right: 1px solid var(--border);
+  text-align: center;
+}
+
+.spotlight-meta-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.spotlight-pinyin {
+  font-size: 0.98rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--ink-secondary);
+}
+
+.spotlight-hanzi {
+  font-family: var(--font-hanzi);
+  font-size: 2.75rem;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+
+.spotlight-pinyin-btn {
+  margin-top: 4px;
+}
+
+.spotlight-detail-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 28px 32px;
+}
+
+.spotlight-meaning {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.spotlight-sentence {
+  font-family: var(--font-hanzi);
+  font-size: 1.22rem;
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.spotlight-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border);
+}
+
+/* Quiet magazine colophon footer */
+.home-colophon {
+  margin-top: 52px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-strong);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.colophon-left,
+.colophon-right {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.colophon-brand {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.colophon-note {
+  font-family: var(--font-display);
+  font-style: italic;
+}
+
+.colophon-right {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+}
+
+.colophon-sep {
+  color: var(--border-strong);
+}
+
+@media (max-width: 780px) {
+  .spotlight-card {
+    grid-template-columns: 1fr;
+  }
+
+  .spotlight-word-col {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 22px 20px;
+  }
+
+  .spotlight-detail-col {
+    padding: 20px;
+  }
+
+  .spotlight-hanzi {
+    font-size: 2.3rem;
+  }
+}

@@ -20,6 +20,9 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   let libraryFilter = 'all'; // 'all' | 'ready' | 'needs-subs'
   let libraryLayout = 'shelf'; // 'shelf' | 'grid'
   let heroIndex = 0;
+  let samplePhrases = [];
+  let phraseIndex = 0;
+  let phrasePinyinShown = false;
   let destroyed = false;
   let seedPromise = null;
 
@@ -110,6 +113,19 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                       <div class="starter-kicker-row">
                         <span class="tag tag-accent">${escapeHtml(slide.kicker)}</span>
                         <span class="muted-small">${escapeHtml(slide.cast)}</span>
+                        ${
+                          idx === 0
+                            ? `<a
+                                class="starter-inline-link"
+                                href="${escapeHtml(STARTER_SERIES.playlistUrl)}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <span>Playlist</span>
+                                ${icon('external-link', 13)}
+                              </a>`
+                            : ''
+                        }
                       </div>
                       <h3 class="starter-hanzi" lang="zh-CN">${escapeHtml(slide.title)}</h3>
                       <p class="starter-english">${escapeHtml(slide.subtitle)}</p>
@@ -143,16 +159,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                             ? `<button type="button" id="starter-add-all" class="btn btn-ghost" hidden>
                                 ${icon('plus', 15)}
                                 <span>Add missing</span>
-                              </button>
-                              <a
-                                class="btn btn-ghost"
-                                href="${escapeHtml(STARTER_SERIES.playlistUrl)}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                <span>Full playlist</span>
-                                ${icon('external-link', 15)}
-                              </a>`
+                              </button>`
                             : ''
                         }
                       </div>
@@ -219,6 +226,72 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
 
           <div id="video-grid" class="video-shelf"></div>
         </section>
+
+        <section id="phrase-spotlight" class="phrase-spotlight" aria-label="Phrase spotlight" hidden>
+          <div class="section-header">
+            <h2 class="section-title">Phrase of the Moment</h2>
+            <div class="slider-controls-group">
+              <span id="phrase-spotlight-index" class="slider-index">01 / 01</span>
+              <div class="slider-arrow-pair">
+                <button type="button" id="phrase-prev-btn" class="icon-btn slider-arrow-btn" aria-label="Previous phrase">
+                  ${icon('chevron-left', 17)}
+                </button>
+                <button type="button" id="phrase-next-btn" class="icon-btn slider-arrow-btn" aria-label="Next phrase">
+                  ${icon('chevron-right', 17)}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <article class="spotlight-card">
+            <div class="spotlight-word-col">
+              <div class="spotlight-meta-row">
+                <span id="spotlight-ep-badge" class="ep-folio-badge">EP 01</span>
+                <span id="spotlight-time" class="slider-index">00:00</span>
+              </div>
+              <div id="spotlight-pinyin" class="spotlight-pinyin" hidden></div>
+              <div id="spotlight-hanzi" class="spotlight-hanzi" lang="zh-CN"></div>
+              <button type="button" id="spotlight-toggle-pinyin" class="btn btn-ghost btn-sm spotlight-pinyin-btn">
+                ${icon('eye', 14)}
+                <span id="spotlight-pinyin-label">Show pinyin</span>
+              </button>
+            </div>
+
+            <div class="spotlight-detail-col">
+              <div id="spotlight-meaning" class="spotlight-meaning"></div>
+              <div id="spotlight-sentence" class="spotlight-sentence" lang="zh-CN"></div>
+              <div id="spotlight-tip" class="tip-callout" hidden>
+                <span class="tip-callout-label">How natives use it</span>
+                <span id="spotlight-tip-text"></span>
+              </div>
+              <div class="spotlight-actions">
+                <button type="button" id="spotlight-watch-btn" class="btn btn-primary">
+                  ${icon('play', 15)}
+                  <span>Watch this line</span>
+                </button>
+                <button type="button" id="spotlight-next-inline" class="btn btn-secondary">
+                  <span>Next phrase</span>
+                  ${icon('arrow-right', 15)}
+                </button>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <footer class="home-colophon" aria-label="Notebook notes">
+          <div class="colophon-left">
+            <span class="colophon-brand">Dramaclip</span>
+            <span class="colophon-sep" aria-hidden="true">/</span>
+            <span class="colophon-note">Real spoken Mandarin from dramas you actually watch.</span>
+          </div>
+          <div class="colophon-right">
+            <span>Space to pause</span>
+            <span class="colophon-sep" aria-hidden="true">·</span>
+            <span>&larr; / &rarr; jump 10s</span>
+            <span class="colophon-sep" aria-hidden="true">·</span>
+            <span>Add to Home Screen on iPad</span>
+          </div>
+        </footer>
       </main>
 
       <!-- Slide-out Episodes 1-15 drawer -->
@@ -307,6 +380,83 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   const drawerCloseBtn = container.querySelector('#episode-drawer-close');
   const episodeListEl = container.querySelector('#starter-episode-list');
 
+  const spotlightSection = container.querySelector('#phrase-spotlight');
+  const spotlightIndexEl = container.querySelector('#phrase-spotlight-index');
+  const spotlightPrevBtn = container.querySelector('#phrase-prev-btn');
+  const spotlightNextBtn = container.querySelector('#phrase-next-btn');
+  const spotlightNextInline = container.querySelector('#spotlight-next-inline');
+  const spotlightBadgeEl = container.querySelector('#spotlight-ep-badge');
+  const spotlightTimeEl = container.querySelector('#spotlight-time');
+  const spotlightPinyinEl = container.querySelector('#spotlight-pinyin');
+  const spotlightPinyinBtn = container.querySelector('#spotlight-toggle-pinyin');
+  const spotlightPinyinLabel = container.querySelector('#spotlight-pinyin-label');
+  const spotlightHanziEl = container.querySelector('#spotlight-hanzi');
+  const spotlightMeaningEl = container.querySelector('#spotlight-meaning');
+  const spotlightSentenceEl = container.querySelector('#spotlight-sentence');
+  const spotlightTipWrap = container.querySelector('#spotlight-tip');
+  const spotlightTipText = container.querySelector('#spotlight-tip-text');
+  const spotlightWatchBtn = container.querySelector('#spotlight-watch-btn');
+
+  function highlightPhraseInLine(sentence, word) {
+    if (!sentence) return '';
+    if (!word) return escapeHtml(sentence);
+    const idx = sentence.indexOf(word);
+    if (idx === -1) return escapeHtml(sentence);
+    return (
+      escapeHtml(sentence.slice(0, idx)) +
+      `<mark class="word-highlight">${escapeHtml(sentence.slice(idx, idx + word.length))}</mark>` +
+      escapeHtml(sentence.slice(idx + word.length))
+    );
+  }
+
+  function renderSpotlight() {
+    if (!samplePhrases.length) {
+      spotlightSection.hidden = true;
+      return;
+    }
+    spotlightSection.hidden = false;
+    const item = samplePhrases[phraseIndex];
+    const pad = (n) => String(n).padStart(2, '0');
+    spotlightIndexEl.textContent = `${pad(phraseIndex + 1)} / ${pad(samplePhrases.length)}`;
+    spotlightBadgeEl.textContent = `EP ${pad(item.epNum)}`;
+    spotlightTimeEl.textContent = formatTime(item.lineStart ?? item.timestamp);
+    spotlightHanziEl.textContent = item.hanzi;
+    spotlightPinyinEl.textContent = item.pinyin || '';
+    spotlightPinyinEl.hidden = !phrasePinyinShown || !item.pinyin;
+    spotlightPinyinLabel.textContent = phrasePinyinShown ? 'Hide pinyin' : 'Show pinyin';
+    spotlightMeaningEl.textContent = item.meaning || '';
+    spotlightSentenceEl.innerHTML = item.sentence
+      ? highlightPhraseInLine(item.sentence, item.hanzi)
+      : '';
+    if (item.note) {
+      spotlightTipText.textContent = item.note;
+      spotlightTipWrap.hidden = false;
+    } else {
+      spotlightTipWrap.hidden = true;
+    }
+  }
+
+  function stepSpotlight(delta) {
+    if (!samplePhrases.length) return;
+    phraseIndex = (phraseIndex + delta + samplePhrases.length) % samplePhrases.length;
+    phrasePinyinShown = false;
+    renderSpotlight();
+  }
+
+  spotlightPrevBtn?.addEventListener('click', () => stepSpotlight(-1));
+  spotlightNextBtn?.addEventListener('click', () => stepSpotlight(1));
+  spotlightNextInline?.addEventListener('click', () => stepSpotlight(1));
+  spotlightPinyinBtn?.addEventListener('click', () => {
+    phrasePinyinShown = !phrasePinyinShown;
+    renderSpotlight();
+  });
+  spotlightWatchBtn?.addEventListener('click', () => {
+    const item = samplePhrases[phraseIndex];
+    if (!item) return;
+    const t = Math.max(0, Math.floor(item.lineStart != null ? item.lineStart : item.timestamp - 2));
+    onNavigate?.(`#/video/${item.videoId}?t=${t}`);
+  });
+
   function updateHeroUI(nextIdx, scroll = true) {
     heroIndex = Math.max(0, Math.min(heroSlides.length - 1, nextIdx));
     heroIndexEl.textContent = `0${heroIndex + 1} / 0${heroSlides.length}`;
@@ -372,9 +522,14 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   function updateStarterStates() {
     const savedIds = new Set(videos.map((v) => v.id));
     if (starterEp1Label) {
-      starterEp1Label.textContent = savedIds.has(firstEpisode.id)
-        ? 'Open Episode 1'
-        : 'Try Episode 1';
+      const ep1 = videos.find((v) => v.id === firstEpisode.id);
+      if (ep1 && ep1.lastPosition >= 15) {
+        starterEp1Label.textContent = `Resume · ${formatTime(ep1.lastPosition)}`;
+      } else {
+        starterEp1Label.textContent = savedIds.has(firstEpisode.id)
+          ? 'Open Episode 1'
+          : 'Try Episode 1';
+      }
     }
     const missingCount = STARTER_SERIES.episodes.filter((ep) => !savedIds.has(ep.id)).length;
     if (addAllBtn) {
@@ -539,6 +694,10 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
           secondaryStatus = resumeLabel || '';
         }
 
+        const resumePct =
+          video.lastPosition >= 15 && video.duration > 30
+            ? Math.min(100, Math.max(3, Math.round((video.lastPosition / video.duration) * 100)))
+            : 0;
         const isReady = video.clipCount > 0;
         return `
           <article class="video-item" data-video-id="${escapeHtml(video.id)}">
@@ -550,6 +709,11 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                   alt="${escapeHtml(video.title)}"
                   loading="lazy"
                 />
+                ${
+                  resumePct > 0
+                    ? `<div class="video-resume-track" aria-hidden="true"><div class="video-resume-fill" style="width:${resumePct}%"></div></div>`
+                    : ''
+                }
               </div>
               <div class="video-item-body">
                 ${folioBadge}
@@ -603,8 +767,44 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     navCtrl.refreshDue();
   }
 
+  async function loadSpotlightPhrases() {
+    const data = await fetchPreAnalyzedStarter();
+    if (destroyed || !data?.episodes) return;
+    const curated = [];
+    const others = [];
+    for (const ep of STARTER_SERIES.episodes) {
+      const epData = data.episodes[ep.id];
+      if (!epData?.stops?.length) continue;
+      for (const s of epData.stops) {
+        const entry = {
+          videoId: ep.id,
+          epNum: ep.num,
+          hanzi: s.hanzi,
+          pinyin: s.pinyin,
+          meaning: s.meaning,
+          sentence: s.sentence,
+          note: s.note || '',
+          timestamp: s.timestamp,
+          lineStart: s.lineStart,
+        };
+        if (s.note) curated.push(entry);
+        else others.push(entry);
+      }
+    }
+    // Deduplicate hanzi so every spotlight card shows a fresh phrase
+    const seen = new Set();
+    samplePhrases = [...curated, ...others].filter((x) => {
+      if (!x.hanzi || seen.has(x.hanzi)) return false;
+      seen.add(x.hanzi);
+      return true;
+    }).slice(0, 12);
+    phraseIndex = 0;
+    renderSpotlight();
+  }
+
   async function initLibrary() {
     await refresh();
+    loadSpotlightPhrases();
     seedPromise = ensureStarterSeriesSeeded()
       .then(async (seedResult) => {
         if (destroyed) return;
