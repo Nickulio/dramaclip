@@ -20,6 +20,7 @@ import {
   improveSavedTiming,
   joinParts,
   judgePictures,
+  pickLongLines,
   pickMoments,
   planReading,
 } from '../episodeReader.js';
@@ -689,24 +690,21 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         showProgress('Taking a quick look at a few scenes to see which subtitles this video has…');
         try {
           // Without captions, some scenes have to be read before we know when a line is up at all
-          const lines = [...captions.cues];
           const sampled = [];
           for (const at of isExact ? [] : [0.5, 0.35, 0.65, 0.2]) {
             const part = parts[Math.floor(parts.length * at)];
             if (sampled.some(([read]) => read === part)) continue;
-            const cards = await readPart(part, 'read');
+            sampled.push([part, await readPart(part, 'read')]);
             if (isStopped()) return;
-            sampled.push([part, cards]);
-            // Good to half a second on either side, so stay clear of the edges
-            lines.push(...cards.map(({ start, dur }) => [start + 0.2, start + dur - 0.3, '']));
-            if (pickMoments(lines).length >= 8) break; // A quiet scene can have too few to compare
+            if (pickLongLines(sampled.flatMap(([, cards]) => cards)).length >= 5) break; // Not a quiet scene
           }
-          const moments = pickMoments(lines);
+          const cards = isExact ? null : sampled.flatMap(([, read]) => read);
+          const moments = isExact ? pickMoments(captions.cues) : pickLongLines(cards);
           const { texts } =
             moments.length > 0 ? await askGemini({ mode: 'look', moments }, signal, showWait) : { texts: [] };
-          const isUnclear = lines.length > 0 && moments.length < 4 && !captions.chinese;
-          // Still too few to tell? Nearly every drama has its Chinese burned in
-          verdict = isUnclear ? 'read' : judgePictures({ moments, texts, chinese: captions.chinese });
+          // Lines, but hardly a long one to go by? Nearly every drama has its Chinese burned in
+          const isUnclear = cards?.length > 0 && moments.length < 3;
+          verdict = isUnclear ? 'read' : judgePictures({ moments, texts, chinese: captions.chinese, cards });
           if (verdict === 'read') sampled.forEach(([part, cards]) => markRead(part, cards));
           await keepProgress();
         } catch (err) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { joinParts, judgePictures, pickMoments, planReading } from '../src/episodeReader.js';
+import { joinParts, judgePictures, pickLongLines, pickMoments, planReading } from '../src/episodeReader.js';
 
 const cues = [...Array(100)].map((_, i) => [i * 10 + 0.5, i * 10 + 3.1, i % 7 === 0 ? '(Sign)' : 'Some words']);
 
@@ -36,6 +36,33 @@ test('guesses by ear are not mistaken for printed text', () => {
   assert.equal(judgePictures({ moments, texts: heard, chinese: null }), 'listen');
   // The same words over and over are no proof either
   assert.equal(judgePictures({ moments, texts: twice(Array(5).fill('你好')), chinese: null }), 'listen');
+});
+
+test('with rough times, lines too long to be heard in a second prove the text is printed', () => {
+  // Real answers for an episode with English and Chinese printed in the picture
+  const cards = [
+    [1357, 3, '并没有验出已知的毒品'],
+    [1360, 1, '看来现在只能找到姜飞'],
+    [1361, 2, '才能知道他跟这个案子'],
+    [1391, 2, '痕检组采集到了很多残缺'],
+    [1395, 2, '都是日常生活痕迹'],
+    [1410, 1, '主任'],
+  ].map(([start, dur, text]) => ({ start, dur, text }));
+  assert.deepEqual(pickLongLines(cards), [1358, 1361, 1391, 1360]);
+  const looks = [
+    [1357, 'No known drugs'],
+    [1361, 'Finding Jiang Fei is the only way / 看来现在只能找到姜飞'],
+    [1391, ''],
+    [1359, "in Li Yiqi's system. / 并没有验出已知的毒品"],
+    [1362, 'to know / 才能知道'],
+  ];
+  const judge = (texts) => judgePictures({ moments: looks.map(([at]) => at), texts, chinese: null, cards });
+  assert.equal(judge(looks.map(([, text]) => text)), 'read');
+  // Real answers for an episode with nothing printed: half-heard words
+  assert.equal(judge(['六木于六月', '六木于六月，如果在', '今日，你也是', '', '你就是在']), 'listen');
+  // By ear, one second holds a few words at most. Longer text that was never read there is a sign or a guess
+  assert.equal(judge(['没有验出', '只能找到', '', '已知的', '才能知道']), 'listen');
+  assert.equal(judge(['本剧根据真实事件改编而成', '未经许可不得转载播放', '', '', '']), 'listen');
 });
 
 test('plans the whole episode with and without captions', () => {
