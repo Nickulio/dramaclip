@@ -2931,6 +2931,11 @@ button {
   border-bottom: 1px solid var(--border);
 }
 
+.settings-row > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .settings-row p {
   margin: 4px 0 0;
 }
@@ -4448,6 +4453,7 @@ body.drawer-open {
 
 .cc-pos-group {
   display: inline-flex;
+  flex-shrink: 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -4634,6 +4640,11 @@ body.drawer-open {
 }
 
 @media (max-width: 600px) {
+  .settings-row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
   .study-mode-strip {
     align-items: stretch;
   }
