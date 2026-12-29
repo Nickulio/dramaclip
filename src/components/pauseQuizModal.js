@@ -1,3 +1,4 @@
+import { pinyin as computePinyin } from 'pinyin-pro';
 import {
   getPhraseFeedback,
   markWordKnown,
@@ -22,6 +23,57 @@ function highlightWord(sentence, word) {
     `<mark class="word-highlight">${escapeHtml(sentence.slice(idx, idx + word.length))}</mark>` +
     escapeHtml(sentence.slice(idx + word.length))
   );
+}
+
+function renderLineWithPinyin(sentence, highlightTerm = '') {
+  if (!sentence) return '';
+  const items = computePinyin(sentence, { type: 'all' });
+  const matchStart = highlightTerm ? sentence.indexOf(highlightTerm) : -1;
+  const matchEnd = matchStart >= 0 ? matchStart + highlightTerm.length : -1;
+
+  let html = '';
+  let offset = 0;
+  let inMark = false;
+
+  for (const item of items) {
+    const start = offset;
+    const ch = item.origin || '';
+    offset += ch.length;
+
+    const shouldMark = matchStart >= 0 && start >= matchStart && start < matchEnd;
+    if (shouldMark && !inMark) {
+      html += '<mark class="word-highlight">';
+      inMark = true;
+    } else if (!shouldMark && inMark) {
+      html += '</mark>';
+      inMark = false;
+    }
+
+    if (item.isZh && item.pinyin) {
+      html += `<ruby class="py-ruby">${escapeHtml(ch)}<rt>${escapeHtml(item.pinyin)}</rt></ruby>`;
+    } else {
+      html += escapeHtml(ch);
+    }
+  }
+
+  if (inMark) html += '</mark>';
+  return html;
+}
+
+function buildContextLinesHtml(clip, showPinyin) {
+  const prevHtml = clip.contextPrevLine
+    ? `<div class="context-prev-line${showPinyin ? ' has-pinyin' : ''}">${
+        showPinyin
+          ? renderLineWithPinyin(clip.contextPrevLine)
+          : escapeHtml(clip.contextPrevLine)
+      }</div>`
+    : '';
+  const mainHtml = `<div class="context-target-line${showPinyin ? ' has-pinyin' : ''}">${
+    showPinyin
+      ? renderLineWithPinyin(clip.sentence, clip.hanzi)
+      : highlightWord(clip.sentence, clip.hanzi)
+  }</div>`;
+  return prevHtml + mainHtml;
 }
 
 function getSpeechRecognitionCtor() {
@@ -316,19 +368,14 @@ export function openPauseQuizModal({
           <div class="pause-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</div>
           ${
             clip.sentence
-              ? `<div id="pause-line-slot" class="teach-sentence pause-context-line" lang="zh-CN" ${lineVisible ? '' : 'hidden'}>
-                  ${
-                    clip.contextPrevLine
-                      ? `<div class="context-prev-line">${escapeHtml(clip.contextPrevLine)}</div>`
-                      : ''
-                  }
-                  <div>${highlightWord(clip.sentence, clip.hanzi)}</div>
+              ? `<div id="pause-line-slot" class="teach-sentence pause-context-line${pinyinVisible ? ' has-pinyin' : ''}" lang="zh-CN" ${lineVisible ? '' : 'hidden'}>
+                  ${buildContextLinesHtml(clip, pinyinVisible)}
                 </div>`
               : ''
           }
           <div class="pause-assist-row">
             ${
-              clip.pinyin
+              clip.pinyin || clip.sentence
                 ? `<button type="button" id="btn-show-pinyin" class="btn btn-ghost btn-sm">
                     ${icon('eye', 15)}
                     <span>${pinyinVisible ? 'Hide pinyin' : 'Show pinyin'}</span>
@@ -506,7 +553,11 @@ export function openPauseQuizModal({
 
     showPinyinBtn?.addEventListener('click', () => {
       pinyinVisible = !pinyinVisible;
-      pinyinSlot.hidden = !pinyinVisible;
+      if (pinyinSlot) pinyinSlot.hidden = !pinyinVisible;
+      if (lineSlot && clip.sentence) {
+        lineSlot.classList.toggle('has-pinyin', pinyinVisible);
+        lineSlot.innerHTML = buildContextLinesHtml(clip, pinyinVisible);
+      }
       showPinyinBtn.querySelector('span').textContent = pinyinVisible
         ? 'Hide pinyin'
         : 'Show pinyin';
@@ -674,13 +725,8 @@ export function openPauseQuizModal({
             ? `
               <div class="teach-context">
                 <div class="teach-context-label">In this scene</div>
-                ${
-                  clip.contextPrevLine
-                    ? `<div class="context-prev-line" lang="zh-CN">${escapeHtml(clip.contextPrevLine)}</div>`
-                    : ''
-                }
-                <div class="teach-sentence" lang="zh-CN">
-                  ${highlightWord(clip.sentence, clip.hanzi)}
+                <div class="teach-sentence has-pinyin" lang="zh-CN">
+                  ${buildContextLinesHtml(clip, true)}
                 </div>
                 <div id="teach-sentence-en" class="teach-sentence-en" aria-live="polite" ${contextTranslation ? '' : 'hidden'}>
                   ${escapeHtml(contextTranslation)}

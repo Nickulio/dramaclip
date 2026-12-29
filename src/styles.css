@@ -2509,6 +2509,50 @@ button {
   margin-bottom: 4px;
 }
 
+.pause-context-line.has-pinyin .context-prev-line,
+.pause-context-line.has-pinyin .context-target-line,
+.teach-sentence.has-pinyin .context-prev-line,
+.teach-sentence.has-pinyin .context-target-line {
+  line-height: 2.3;
+}
+
+.pause-context-line.has-pinyin .context-prev-line,
+.teach-sentence.has-pinyin .context-prev-line {
+  margin-bottom: 8px;
+}
+
+.has-pinyin .word-highlight {
+  display: inline-block;
+  line-height: 1.5;
+  vertical-align: baseline;
+  padding: 2px 3px 0;
+}
+
+.py-ruby {
+  ruby-position: over;
+  ruby-align: center;
+  margin-inline: 0.08em;
+}
+
+.py-ruby rt {
+  font-family: var(--font-sans);
+  font-size: 0.56em;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  color: var(--ink-secondary);
+  padding-inline: 0.14em;
+  user-select: none;
+}
+
+.context-prev-line .py-ruby rt {
+  font-size: 0.62em;
+}
+
+.word-highlight .py-ruby rt {
+  color: var(--ink);
+}
+
 .pause-answer-form {
   display: flex;
   flex-direction: column;
