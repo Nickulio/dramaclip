@@ -33,9 +33,11 @@ export async function fetchCaptions(videoId, signal) {
 /** Cut an episode into parts for Gemini to read. */
 export function planReading({ cues, durationSeconds }) {
   if (cues.length > 0) return planParts(cues);
+  // Whole seconds, so every device asks for exactly the same parts and can share the answers
+  const length = Math.floor(durationSeconds);
   const parts = [];
-  for (let start = 0; start < durationSeconds; start += ROUGH_PART_SECONDS) {
-    parts.push({ start, end: Math.min(durationSeconds, start + ROUGH_PART_SECONDS), cues: [] });
+  for (let start = 0; start < length; start += ROUGH_PART_SECONDS) {
+    parts.push({ start, end: Math.min(length, start + ROUGH_PART_SECONDS), cues: [] });
   }
   return parts;
 }
@@ -45,16 +47,16 @@ export function planReading({ cues, durationSeconds }) {
  * near its end. All the starts come first, so the two looks at one line are far apart.
  */
 export function pickMoments(cues) {
-  // Up for about three seconds is long enough to look twice, and short enough to be a single card.
-  // Gemini looks somewhere in the first half of the second. Translations in brackets describe signs.
+  // Up for two to three seconds is long enough to look twice, and short enough to be a single card.
+  // Gemini sees about the middle of a second. Translations in brackets describe signs.
   const lines = cues
     .filter(([, , hint]) => !/^[([=]/.test(hint))
-    .map(([start, end]) => ({ from: Math.ceil(start + 0.1), to: Math.floor(end - 0.6), length: end - start }))
+    .map(([start, end]) => ({ from: Math.ceil(start - 0.25), to: Math.floor(end - 0.65), length: end - start }))
     .filter(({ from, to }) => to > from);
   const picked = Array.from({ length: LOOKS }, (_, i) =>
     lines
       .slice(Math.floor((i * lines.length) / LOOKS), Math.floor(((i + 1) * lines.length) / LOOKS))
-      .reduce((best, line) => (best && Math.abs(best.length - 3) <= Math.abs(line.length - 3) ? best : line), null)
+      .reduce((best, line) => (best && Math.abs(best.length - 2.6) <= Math.abs(line.length - 2.6) ? best : line), null)
   ).filter(Boolean);
   return [...picked.map(({ from }) => from), ...picked.map(({ to }) => to)];
 }

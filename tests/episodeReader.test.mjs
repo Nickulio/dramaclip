@@ -8,7 +8,7 @@ test('looks at five lines twice, each time while the line is up', () => {
   const moments = pickMoments(cues);
   assert.equal(moments.length, 10);
   for (const at of moments) {
-    const cue = cues.find(([start, end]) => at > start && at < end);
+    const cue = cues.find(([start, end]) => at + 0.5 > start && at + 0.5 < end);
     assert.ok(cue && cue[2] === 'Some words');
   }
   assert.ok(moments.slice(0, 5).every((at, i) => moments[i + 5] > at && moments[i + 5] - at < 3));
@@ -40,7 +40,8 @@ test('guesses by ear are not mistaken for printed text', () => {
 
 test('plans the whole episode with and without captions', () => {
   assert.equal(planReading({ cues, durationSeconds: 0 }).flatMap((p) => p.cues).length, 100);
-  const rough = planReading({ cues: [], durationSeconds: 200 });
+  // Whole seconds, so that every device asks for the same parts
+  const rough = planReading({ cues: [], durationSeconds: 200.7 });
   assert.deepEqual(rough.map(({ start, end }) => [start, end]), [[0, 90], [90, 180], [180, 200]]);
 });
 

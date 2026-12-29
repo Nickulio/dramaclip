@@ -1,11 +1,5 @@
 import { cardsFromReading } from '../src/captionClock.js';
-import {
-  cardsFromSightings,
-  normalizeChunkLines,
-  parseTimestampValue,
-  repairAndParseJson,
-  sightingsFrom,
-} from '../src/ocrLines.js';
+import { cardsFromSeconds, normalizeChunkLines, parseTimestampValue, repairAndParseJson } from '../src/ocrLines.js';
 import { callGeminiGenerate } from './_gemini.js';
 import { fetchVideoInfo } from './_youtube.js';
 
@@ -136,15 +130,13 @@ const clock = (sec) => stamp(Math.floor(sec)).slice(0, 5);
  * Nothing else says when subtitles appear, so Gemini reports what is up in every single second.
  * Asked for start and end times instead, it glues neighbouring subtitles together and drifts.
  */
-function buildSecondsRequest(from, to, step = 1) {
-  const every = step === 1 ? 'one frame for every second' : `one frame for every ${step} seconds`;
-  const last = from + (Math.ceil((to - from) / step) - 1) * step;
+function buildSecondsRequest(from, to) {
   return {
-    clips: [{ from, to, fps: Number((1 / step).toFixed(4)) }],
+    clips: [{ from, to, fps: 1 }],
     schema: answerWith('answers', { at: STRING, t: STRING }),
     prompt: [
       READING.intro,
-      `The clip runs from ${clock(from)} to ${clock(to)} and has ${every}.`,
+      `The clip runs from ${clock(from)} to ${clock(to)} and has one frame for every second.`,
       '',
       'Go through the clip frame by frame and write one entry for every frame, none skipped:',
       '"at" is the time of the frame, as MM:SS. "t" is the Chinese subtitle visible in that frame, or an empty string if there is none.',
@@ -153,7 +145,7 @@ function buildSecondsRequest(from, to, step = 1) {
       ...READING.rules,
       '- A subtitle usually stays up for one to three seconds and then changes, so look at each frame on its own.',
       '',
-      `Start with {"at":"${clock(from)}"}${step === 1 ? '' : `, {"at":"${clock(from + step)}"}`} and end with {"at":"${clock(last)}"}.`,
+      `Start with {"at":"${clock(from)}"} and end with {"at":"${clock(to - 1)}"}.`,
     ],
   };
 }
@@ -279,7 +271,7 @@ export default async function handler(req, res) {
 
   const moments = body.mode === 'look' ? cleanMoments(body.moments) : [];
   const cues = cleanCues(body.cues);
-  const startSeconds = Math.max(0, Number(body.startSeconds) || 0);
+  const startSeconds = Math.max(0, Math.floor(Number(body.startSeconds) || 0));
   // Without a mode it is an app that was opened before the last update, and that wants three minutes
   const longest = body.mode ? 120 : 180;
   const endSeconds = Math.min(startSeconds + longest, Number(body.endSeconds) || startSeconds + 90);
@@ -291,7 +283,7 @@ export default async function handler(req, res) {
         ? buildCueRequest(cues, isListening ? LISTENING : READING)
         : isListening
           ? buildDictationRequest(startSeconds, endSeconds)
-          : buildSecondsRequest(startSeconds, endSeconds, Math.min(4, Math.max(1, Number(body.step) || 1)));
+          : buildSecondsRequest(startSeconds, endSeconds);
   if (clips.some(({ from, to }) => to <= from || to - from > 180)) {
     return res.status(400).json({ error: 'That part of the video is too long or empty.', code: 'BAD_RANGE' });
   }
@@ -352,16 +344,14 @@ export default async function handler(req, res) {
       return answer({ lines: cardsFromReading(cues, texts) });
     }
 
-    const seen = isListening ? [] : sightingsFrom(answers, startSeconds, endSeconds);
-    if (!isListening && seen.length < ((endSeconds - startSeconds) / (Number(body.step) || 1)) * 0.6) {
+    if (!isListening && answers.length < (endSeconds - startSeconds) * 0.6) {
       throw new Error('Gemini skipped part of this scene');
     }
-    const spans = isListening ? answers : cardsFromSightings(seen);
-    const lines = normalizeChunkLines(spans, startSeconds, endSeconds);
+    const lines = normalizeChunkLines(isListening ? answers : cardsFromSeconds(answers), startSeconds, endSeconds);
     if (lines.length === 0 && answers.some((l) => HANZI_RE.test(l?.t))) {
       throw new Error('Gemini answered with times outside this part of the video');
     }
-    return answer({ seen, lines, ...(body.raw ? { raw: answers.map(({ at, t }) => `${at} ${t}`) } : {}) });
+    return answer({ lines });
   } catch (err) {
     const status =
       err?.httpStatus === 429

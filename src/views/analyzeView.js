@@ -564,12 +564,16 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       let status = 0;
       let data = {};
       try {
-        const resp = await fetch('/api/ocr-subs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal,
-          body: JSON.stringify({ videoId, ...request }),
-        });
+        // Answers to GET are kept on the server, so another device gets the same episode for free.
+        // Exact times are too long for a link.
+        const resp = await (request.cues
+          ? fetch('/api/ocr-subs', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal,
+              body: JSON.stringify({ videoId, ...request }),
+            })
+          : fetch(`/api/ocr-subs?${new URLSearchParams({ videoId, ...request })}`, { signal }));
         data = await resp.json().catch(() => ({}));
         if (resp.ok && (data.lines || data.texts)) return data;
         status = resp.ok ? 0 : resp.status;
@@ -684,22 +688,25 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         // A quick look first: it shows whether there is Chinese to read, and whether it needs reading
         showProgress('Taking a quick look at a few scenes to see which subtitles this video has…');
         try {
-          // Without captions, a scene has to be read before we know when a line is up at all
-          let lines = captions.cues;
+          // Without captions, some scenes have to be read before we know when a line is up at all
+          const lines = [...captions.cues];
           const sampled = [];
-          for (const at of isExact ? [] : [0.5, 0.35, 0.65]) {
+          for (const at of isExact ? [] : [0.5, 0.35, 0.65, 0.2]) {
             const part = parts[Math.floor(parts.length * at)];
+            if (sampled.some(([read]) => read === part)) continue;
             const cards = await readPart(part, 'read');
             if (isStopped()) return;
             sampled.push([part, cards]);
-            // Surely up from the first time it was seen to the last
-            lines = cards.map(({ start, dur }) => [start + 0.5, start + dur - 0.5, '']);
-            if (lines.length >= 5) break;
+            // Good to half a second on either side, so stay clear of the edges
+            lines.push(...cards.map(({ start, dur }) => [start + 0.2, start + dur - 0.3, '']));
+            if (pickMoments(lines).length >= 8) break; // A quiet scene can have too few to compare
           }
           const moments = pickMoments(lines);
           const { texts } =
             moments.length > 0 ? await askGemini({ mode: 'look', moments }, signal, showWait) : { texts: [] };
-          verdict = judgePictures({ moments, texts, chinese: captions.chinese });
+          const isUnclear = lines.length > 0 && moments.length < 4 && !captions.chinese;
+          // Still too few to tell? Nearly every drama has its Chinese burned in
+          verdict = isUnclear ? 'read' : judgePictures({ moments, texts, chinese: captions.chinese });
           if (verdict === 'read') sampled.forEach(([part, cards]) => markRead(part, cards));
           await keepProgress();
         } catch (err) {
