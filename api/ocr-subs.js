@@ -136,7 +136,26 @@ const clock = (sec) => stamp(Math.floor(sec)).slice(0, 5);
  * Nothing else says when subtitles appear, so Gemini reports what is up in every single second.
  * Asked for start and end times instead, it glues neighbouring subtitles together and drifts.
  */
-function buildSecondsRequest(from, to) {
+function buildSecondsRequest(from, to, looks = 1) {
+  if (looks === 2) {
+    return {
+      clips: [{ from, to, fps: 2 }],
+      schema: answerWith('answers', { at: STRING, t: STRING }),
+      prompt: [
+        READING.intro,
+        `The clip runs from ${clock(from)} to ${clock(to)} and has two frames for every second.`,
+        '',
+        'Go through the clip frame by frame and write one entry for every frame, none skipped. So every second gets two entries, first :00.0 and then :00.5:',
+        '"at" is the time of the frame, as MM:SS.0 or MM:SS.5. "t" is the Chinese subtitle visible in that frame, or an empty string if there is none.',
+        '',
+        'Rules:',
+        ...READING.rules,
+        '- A subtitle usually stays up for one to three seconds and then changes, so look at each frame on its own.',
+        '',
+        `Start with {"at":"${clock(from)}.0"}, {"at":"${clock(from)}.5"} and end with {"at":"${clock(to - 1)}.0"}, {"at":"${clock(to - 1)}.5"}.`,
+      ],
+    };
+  }
   return {
     clips: [{ from, to, fps: 1 }],
     schema: answerWith('answers', { at: STRING, t: STRING }),
@@ -289,7 +308,7 @@ export default async function handler(req, res) {
         ? buildCueRequest(cues, isListening ? LISTENING : READING)
         : isListening
           ? buildDictationRequest(startSeconds, endSeconds)
-          : buildSecondsRequest(startSeconds, endSeconds);
+          : buildSecondsRequest(startSeconds, endSeconds, body.mode && Number(body.fps) === 2 ? 2 : 1);
   if (clips.some(({ from, to }) => to <= from || to - from > 180)) {
     return res.status(400).json({ error: 'That part of the video is too long or empty.', code: 'BAD_RANGE' });
   }
@@ -326,7 +345,9 @@ export default async function handler(req, res) {
         responseSchema: schema,
       },
       disableThinking: true,
-      busyRetries: 1,
+      // The backups allow about 20 free calls a day, not even enough for one episode
+      busyRetries: 5,
+      useBackups: false,
       perAttemptTimeoutMs: 28000,
       maxTotalMs: 48000,
     });
@@ -357,7 +378,7 @@ export default async function handler(req, res) {
     if (lines.length === 0 && answers.some((l) => HANZI_RE.test(l?.t))) {
       throw new Error('Gemini answered with times outside this part of the video');
     }
-    return answer({ seen, lines });
+    return answer({ seen, lines, ...(body.raw ? { raw: answers.map(({ at, t }) => `${at} ${t}`) } : {}) });
   } catch (err) {
     const status =
       err?.httpStatus === 429

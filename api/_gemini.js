@@ -95,6 +95,9 @@ function readQuotaError(errJson) {
 /**
  * Call Gemini generateContent using GEMINI_MODEL (or DEFAULT_GEMINI_MODEL) with fallback
  * to the next-newest Flash model and live /v1beta/models discovery on 404.
+ *
+ * When everything fails, the error says why the preferred model did: the backups have a free
+ * quota of a few calls a day, so theirs being used up says nothing about when to try again.
  */
 export async function callGeminiGenerate({
   apiKey,
@@ -102,19 +105,21 @@ export async function callGeminiGenerate({
   generationConfig = {},
   disableThinking = false,
   busyRetries = 0, // extra tries of the preferred model when Google says it is overloaded
+  useBackups = true, // false: switch to another model only if the preferred one is gone
   perAttemptTimeoutMs = 24000,
   maxTotalMs = 48000,
 }) {
   const startedAt = Date.now();
+  const timeLeft = () => maxTotalMs - (Date.now() - startedAt);
   const modelsToTry = getConfiguredModelList();
   let discoveredAppended = false;
   const errors = [];
-  const quotaErrors = [];
-  let firstStatus = 0; // Why the preferred model failed
+  let failure = null; // Why the preferred model failed, as { status, quota }
 
   for (let i = 0; i < modelsToTry.length; i++) {
-    const remainingTotal = maxTotalMs - (Date.now() - startedAt);
-    if (remainingTotal <= 1500) {
+    const isBackup = failure !== null;
+    if (isBackup && !useBackups) break;
+    if (timeLeft() <= 1500) {
       errors.push('Total request deadline reached');
       break;
     }
@@ -138,13 +143,15 @@ export async function callGeminiGenerate({
             { ...generationConfig },
           ]
       : [{ ...generationConfig }];
+    let status = 502; // Timed out or answered nothing, unless Google says otherwise
+    let quota = null;
+    let busyWaitMs = 1500;
 
     for (let cfgIdx = 0; cfgIdx < attemptConfigs.length; cfgIdx++) {
-      const rem = maxTotalMs - (Date.now() - startedAt);
-      if (rem <= 1500) break;
+      if (timeLeft() <= 1500) break;
 
       const cfg = attemptConfigs[cfgIdx];
-      const attemptTimeout = Math.min(perAttemptTimeoutMs, rem);
+      const attemptTimeout = Math.min(perAttemptTimeoutMs, timeLeft());
       const attemptStart = Date.now();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), attemptTimeout);
@@ -183,19 +190,21 @@ export async function callGeminiGenerate({
             continue;
           }
 
-          if (resp.status === 503 && i === 0 && busyRetries > 0) {
+          // Overloaded: that usually passes within seconds, so wait a little longer every time
+          if (resp.status === 503 && !isBackup && busyRetries > 0 && timeLeft() > busyWaitMs + 12000) {
             busyRetries -= 1;
             cfgIdx -= 1;
-            await new Promise((resolve) => setTimeout(resolve, 1500));
+            await new Promise((resolve) => setTimeout(resolve, busyWaitMs));
+            busyWaitMs = Math.min(busyWaitMs * 2, 8000);
             continue;
           }
 
-          if (resp.status === 429) quotaErrors.push(readQuotaError(errJson));
-          errors.push(`${model} (HTTP ${resp.status}): ${brief}`);
-          firstStatus = firstStatus || resp.status;
+          status = resp.status;
+          if (status === 429) quota = readQuotaError(errJson);
+          errors.push(`${model} (HTTP ${status}): ${brief}`);
 
           // If a static model returns 404, query /v1beta/models once to append any newer active Flash models
-          if (resp.status === 404 && !discoveredAppended) {
+          if (status === 404 && !discoveredAppended) {
             discoveredAppended = true;
             const live = await discoverFlashModels(apiKey);
             for (const m of live) {
@@ -204,12 +213,12 @@ export async function callGeminiGenerate({
           }
 
           // A backup model that dislikes the request says nothing about why we needed a backup
-          if (resp.status === 404 || resp.status === 429 || resp.status >= 500 || i > 0) {
+          if (status === 404 || status === 429 || status >= 500 || isBackup) {
             break;
           }
 
           const hardErr = new Error(errors.join(' | '));
-          hardErr.httpStatus = resp.status;
+          hardErr.httpStatus = status;
           throw hardErr;
         }
 
@@ -228,34 +237,24 @@ export async function callGeminiGenerate({
 
         return { rawText, model };
       } catch (err) {
-        if (err?.name === 'AbortError') {
-          errors.push(`${model}: timed out after ${Math.round(attemptTimeout / 1000)}s`);
-          break;
-        }
-        if (
-          err?.httpStatus &&
-          err.httpStatus < 500 &&
-          err.httpStatus !== 404 &&
-          err.httpStatus !== 429
-        ) {
-          throw err;
-        }
-        errors.push(`${model}: ${err?.message || String(err)}`);
+        if (err?.httpStatus) throw err;
+        errors.push(
+          err?.name === 'AbortError'
+            ? `${model}: timed out after ${Math.round(attemptTimeout / 1000)}s`
+            : `${model}: ${err?.message || String(err)}`
+        );
         break;
       } finally {
         clearTimeout(timer);
       }
     }
-    firstStatus = firstStatus || 502; // Timed out or answered nothing
+    // A model that no longer exists was not really the preferred one
+    if (!failure && status !== 404) failure = { status, quota };
   }
 
   const finalErr = new Error(errors.join(' | ') || 'Gemini API call failed');
-  finalErr.httpStatus = quotaErrors.length > 0 ? 429 : firstStatus;
-  // Only "come back tomorrow" when every model that exists is out for the day
-  finalErr.dailyQuota =
-    quotaErrors.length > 0 &&
-    quotaErrors.every((q) => q.daily) &&
-    errors.every((e) => /HTTP 4(04|29)\)/.test(e));
-  finalErr.retryAfterSeconds = quotaErrors[0]?.retryAfterSeconds || 0;
+  finalErr.httpStatus = failure?.status || 404;
+  finalErr.dailyQuota = Boolean(failure?.quota?.daily);
+  finalErr.retryAfterSeconds = failure?.quota?.retryAfterSeconds || 0;
   throw finalErr;
 }

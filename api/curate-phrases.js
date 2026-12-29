@@ -133,6 +133,7 @@ export default async function handler(req, res) {
         responseMimeType: 'application/json',
       },
       disableThinking: true,
+      busyRetries: 2,
       perAttemptTimeoutMs: 12000,
       maxTotalMs: 20000,
     });

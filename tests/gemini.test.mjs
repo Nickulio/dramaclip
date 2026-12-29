@@ -17,6 +17,7 @@ const quota = (id, retryDelay = '27.4s') =>
     },
   });
 const perDay = () => quota('GenerateRequestsPerDayPerProjectPerModel-FreeTier');
+const busy = () => reply(503, { error: { message: 'high demand' } });
 const perMinute = () => quota('GenerateRequestsPerMinutePerProjectPerModel-FreeTier');
 
 /** Answer the calls to each model in turn, and count them. */
@@ -45,9 +46,14 @@ test('knows a used-up day from a busy minute', async () => {
   err = await call();
   assert.deepEqual([err.dailyQuota, err.retryAfterSeconds], [false, 28]);
 
-  mockModels(perDay, () => reply(503, { error: { message: 'high demand' } }), perDay);
+  // Backups run out after a few calls, so only the preferred model's own trouble counts
+  mockModels(busy, perDay, perDay);
   err = await call();
-  assert.deepEqual([err.httpStatus, err.dailyQuota], [429, false]);
+  assert.deepEqual([err.httpStatus, err.dailyQuota, err.retryAfterSeconds], [503, false, 0]);
+
+  mockModels(perDay, busy, perDay);
+  err = await call();
+  assert.deepEqual([err.httpStatus, err.dailyQuota], [429, true]);
 
   mockModels(() => reply(429, { error: { message: 'Resource has been exhausted (e.g. check quota).' } }), perDay, perDay);
   err = await call();
@@ -60,6 +66,25 @@ test('falls back to the next model and stops on a refused request', async () => 
   calls = mockModels(() => reply(403, { error: { message: 'The caller does not have permission' } }));
   assert.equal((await call()).httpStatus, 403);
   assert.equal(calls.length, 1);
+});
+
+test('waits out an overloaded model, and leaves the backups alone if asked to', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = mockModels(busy, busy, busy, () => answer('ok'));
+  const done = callGeminiGenerate({ apiKey: 'k', contents: [], busyRetries: 3 });
+  for (let i = 0; i < 40; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(500);
+  }
+  assert.equal((await done).rawText, 'ok');
+  assert.equal(new Set(calls).size, 1);
+
+  const only = mockModels(busy, () => answer('from a backup'));
+  await assert.rejects(callGeminiGenerate({ apiKey: 'k', contents: [], useBackups: false }), { httpStatus: 503 });
+  assert.equal(only.length, 1);
+  mockModels(() => reply(404, {}), () => answer('from its successor'));
+  const { rawText } = await callGeminiGenerate({ apiKey: 'k', contents: [], useBackups: false });
+  assert.equal(rawText, 'from its successor');
 });
 
 test('a backup model that refuses the request never hides the real problem', async () => {
