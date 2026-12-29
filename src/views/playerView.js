@@ -21,6 +21,113 @@ const POLL_INTERVAL_MS = 250;
 const CONTROLS_FADE_MS = 3000;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
 const LISTENING_GAP_OPTIONS = [30, 45, 60, 90];
+const SYNC_OFFSET_OPTIONS = [-0.5, 0, 0.5];
+const zhWordSegmenter =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter('zh', { granularity: 'word' })
+    : null;
+
+/**
+ * Split a long subtitle line into short spoken phrase chunks (max ~9 chars) at natural
+ * punctuation / word boundaries, preserving context-aware pinyin from the full line.
+ */
+function buildDisplaySubtitleSegments(lines, { maxChars = 9 } = {}) {
+  if (!Array.isArray(lines) || lines.length === 0) return [];
+  const segments = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const rawText = String(line?.text || '').trim();
+    if (!rawText) continue;
+
+    const start = Math.max(0, Number(line.start) || 0);
+    const rawEnd = start + Math.max(0.8, Number(line.dur) || 2.5);
+    const nextStart = i + 1 < lines.length ? Number(lines[i + 1]?.start) : Infinity;
+    const end = Math.max(start + 0.45, Math.min(rawEnd, nextStart - 0.05));
+
+    // Compute pinyin across the FULL line first so tone sandhi & polyphones stay accurate
+    const pyItems = computePinyin(rawText, { type: 'all' });
+    const fullChars = pyItems.map((it) => ({
+      ch: it.origin || '',
+      py: it.isZh ? it.pinyin || '' : it.origin || '',
+      isZh: Boolean(it.isZh),
+    }));
+
+    // Split on spaces/commas/sentence breaks, then further split long clauses at word boundaries
+    const rawParts = rawText
+      .split(/[\s，,。！？；、]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const chunks = [];
+    for (const part of rawParts) {
+      if (part.length <= maxChars) {
+        chunks.push(part);
+        continue;
+      }
+      const tokens = zhWordSegmenter
+        ? [...zhWordSegmenter.segment(part)].map((seg) => seg.segment)
+        : [...part];
+      let cur = '';
+      for (const tok of tokens) {
+        if (cur && (cur + tok).length > maxChars) {
+          chunks.push(cur);
+          cur = tok;
+        } else {
+          cur += tok;
+        }
+      }
+      if (cur) chunks.push(cur);
+    }
+
+    if (chunks.length === 0) continue;
+
+    const totalWeight = chunks.reduce((sum, ch) => sum + Math.max(1, ch.length), 0);
+    let cursor = start;
+    let searchFrom = 0;
+
+    for (const chunkText of chunks) {
+      const idx = rawText.indexOf(chunkText, searchFrom);
+      const startIdx = idx >= 0 ? idx : searchFrom;
+      const endIdx = startIdx + chunkText.length;
+      searchFrom = Math.max(searchFrom, endIdx);
+
+      // Slice aligned pinyin tokens for this chunk
+      let offset = 0;
+      const pyTokens = [];
+      for (const item of fullChars) {
+        const itemStart = offset;
+        offset += item.ch.length;
+        if (itemStart >= startIdx && itemStart < endIdx) {
+          if (item.isZh) {
+            pyTokens.push(item.py);
+          } else if (/[0-9A-Za-z]/.test(item.ch)) {
+            const last = pyTokens[pyTokens.length - 1];
+            if (last && /^[0-9A-Za-z]+$/.test(last)) {
+              pyTokens[pyTokens.length - 1] = last + item.ch;
+            } else {
+              pyTokens.push(item.ch);
+            }
+          }
+        }
+      }
+
+      const share = (end - start) * (Math.max(1, chunkText.length) / totalWeight);
+      const segStart = Number(cursor.toFixed(2));
+      const segEnd = Number((cursor + share).toFixed(2));
+      cursor += share;
+
+      segments.push({
+        start: segStart,
+        end: segEnd,
+        text: chunkText,
+        pinyin: pyTokens.join(' '),
+      });
+    }
+  }
+
+  return segments;
+}
 
 function countHanziChars(text) {
   return (String(text || '').match(/[\u4e00-\u9fff]/g) || []).length;
@@ -140,6 +247,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let listeningStops = [];
   let listeningGapSeconds = 45;
   let transcriptLines = [];
+  let displaySubtitleSegments = [];
   let transcriptSource = null;
   let introWindows = [];
   let manualSkipDismissed = false;
@@ -149,8 +257,12 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let savedReadingEnCC = true;
   let savedReadingSoftZh = true;
   let savedReadingBurnedZh = false;
+  let savedReadingSoftPy = false;
+  let savedReadingBurnedPy = true;
   let englishCCEnabled = true;
+  let pinyinSubsEnabled = false;
   let chineseSubsEnabled = true;
+  let subtitleSyncOffset = 0;
   let subtitlePosition = 'center'; // 'top' | 'center' | 'low'
   let ipadMode = false;
   let playerMuted = false;
@@ -255,6 +367,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
                 <span id="en-cc-state" class="cc-state-pill is-on">ON</span>
               </button>
 
+              <button type="button" id="toggle-py-subs" class="cc-option-row" role="menuitemcheckbox" aria-checked="false">
+                <div class="cc-option-text">
+                  <span class="cc-option-title">Pinyin overlay</span>
+                  <span id="py-subs-desc" class="cc-option-desc">Synced pinyin matching what&rsquo;s spoken</span>
+                </div>
+                <span id="py-subs-state" class="cc-state-pill">OFF</span>
+              </button>
+
               <button type="button" id="toggle-zh-subs" class="cc-option-row" role="menuitemcheckbox" aria-checked="false">
                 <div class="cc-option-text">
                   <span class="cc-option-title">Chinese overlay</span>
@@ -265,10 +385,19 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
               <div class="cc-pos-row">
                 <span class="cc-pos-label">Overlay position</span>
-                <div class="cc-pos-group" role="group" aria-label="Chinese subtitle overlay position">
+                <div class="cc-pos-group" role="group" aria-label="Subtitle overlay position">
                   <button type="button" class="cc-pos-btn" data-sub-pos-btn="top" aria-pressed="false">Top</button>
                   <button type="button" class="cc-pos-btn is-active" data-sub-pos-btn="center" aria-pressed="true">Center</button>
                   <button type="button" class="cc-pos-btn" data-sub-pos-btn="low" aria-pressed="false">Low</button>
+                </div>
+              </div>
+
+              <div class="cc-pos-row">
+                <span class="cc-pos-label">Timing sync</span>
+                <div class="cc-pos-group" role="group" aria-label="Subtitle timing sync offset">
+                  <button type="button" class="cc-pos-btn" data-sync-offset-btn="-0.5" aria-pressed="false">-0.5s</button>
+                  <button type="button" class="cc-pos-btn is-active" data-sync-offset-btn="0" aria-pressed="true">0s</button>
+                  <button type="button" class="cc-pos-btn" data-sync-offset-btn="0.5" aria-pressed="false">+0.5s</button>
                 </div>
               </div>
 
@@ -447,6 +576,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const ccPopoverClose = container.querySelector('#cc-popover-close');
   const toggleEnCCBtn = container.querySelector('#toggle-en-cc');
   const enCCStateEl = container.querySelector('#en-cc-state');
+  const togglePySubsBtn = container.querySelector('#toggle-py-subs');
+  const pySubsDescEl = container.querySelector('#py-subs-desc');
+  const pySubsStateEl = container.querySelector('#py-subs-state');
   const toggleZhSubsBtn = container.querySelector('#toggle-zh-subs');
   const zhSubsDescEl = container.querySelector('#zh-subs-desc');
   const zhSubsStateEl = container.querySelector('#zh-subs-state');
@@ -572,16 +704,23 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function updateCaptionsUI() {
     const hasZhLines = transcriptLines.length > 0;
+    const pyActive = hasZhLines && pinyinSubsEnabled;
     const zhActive = hasZhLines && chineseSubsEnabled;
     const isBurnedIn = transcriptSource === 'gemini-ocr';
 
     // Top bar concise live indicator
-    let shortLabel = studyMode === 'listening' ? 'Listen · CC off' : 'CC: OFF';
-    if (englishCCEnabled && zhActive) shortLabel = 'CC: EN+ZH';
-    else if (englishCCEnabled) shortLabel = 'CC: EN';
-    else if (zhActive) shortLabel = 'CC: ZH';
+    const parts = [];
+    if (englishCCEnabled) parts.push('EN');
+    if (pyActive) parts.push('PY');
+    if (zhActive) parts.push('ZH');
+    const shortLabel =
+      parts.length > 0
+        ? `CC: ${parts.join('+')}`
+        : studyMode === 'listening'
+          ? 'Listen · CC off'
+          : 'CC: OFF';
     ccBtnLabel.textContent = shortLabel;
-    ccMenuBtn.classList.toggle('is-on', studyMode === 'listening' || englishCCEnabled || zhActive);
+    ccMenuBtn.classList.toggle('is-on', studyMode === 'listening' || parts.length > 0);
 
     container.querySelectorAll('[data-watch-mode-btn]').forEach((btn) => {
       const active = btn.dataset.watchModeBtn === studyMode;
@@ -599,10 +738,29 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       btn.setAttribute('aria-pressed', String(active));
     });
 
+    container.querySelectorAll('[data-sync-offset-btn]').forEach((btn) => {
+      const active = Number(btn.dataset.syncOffsetBtn) === subtitleSyncOffset;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
     // Popover English CC row
     toggleEnCCBtn.setAttribute('aria-checked', String(englishCCEnabled));
     enCCStateEl.textContent = englishCCEnabled ? 'ON' : 'OFF';
     enCCStateEl.classList.toggle('is-on', englishCCEnabled);
+
+    // Popover Pinyin overlay row
+    if (togglePySubsBtn && pySubsStateEl && pySubsDescEl) {
+      togglePySubsBtn.disabled = !hasZhLines;
+      togglePySubsBtn.setAttribute('aria-checked', String(pyActive));
+      pySubsStateEl.textContent = hasZhLines ? (pyActive ? 'ON' : 'OFF') : 'OFF';
+      pySubsStateEl.classList.toggle('is-on', pyActive);
+      pySubsDescEl.textContent = !hasZhLines
+        ? 'Add or read subtitles first'
+        : isBurnedIn
+          ? 'Auto-on for burned-in Chinese, chunked so nothing prefires'
+          : 'Synced pinyin chunk matching what is spoken';
+    }
 
     // Popover Chinese overlay row
     toggleZhSubsBtn.disabled = !hasZhLines;
@@ -630,36 +788,47 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     updateNextStopReadout(currentTimeDisplay);
   }
 
-  function findActiveSubtitleLine(timeSec) {
-    if (!transcriptLines || transcriptLines.length === 0) return null;
-    for (let i = 0; i < transcriptLines.length; i++) {
-      const line = transcriptLines[i];
-      const end = line.start + Math.max(0.8, line.dur || 2.5);
-      if (timeSec >= line.start && timeSec <= end + 0.1) {
-        return line;
+  function findActiveSubtitleSegment(timeSec) {
+    if (!displaySubtitleSegments || displaySubtitleSegments.length === 0) return null;
+    // Slight +0.2s anti-prefire bias on burned-in OCR tracks plus user timing nudge
+    const isBurnedIn = transcriptSource === 'gemini-ocr';
+    const effectiveTime = timeSec - (isBurnedIn ? 0.2 : 0) - subtitleSyncOffset;
+    for (let i = 0; i < displaySubtitleSegments.length; i++) {
+      const seg = displaySubtitleSegments[i];
+      if (effectiveTime >= seg.start && effectiveTime < seg.end) {
+        return seg;
       }
-      if (line.start > timeSec) break;
+      if (seg.start > effectiveTime) break;
     }
     return null;
   }
 
   function updateSubtitleDisplay(timeSec) {
     const allowDuringReplay = Boolean(activeReplay?.forceCC);
-    if (!chineseSubsEnabled || transcriptLines.length === 0 || (activeModal && !allowDuringReplay)) {
+    const anyOverlayOn = pinyinSubsEnabled || chineseSubsEnabled;
+    if (!anyOverlayOn || displaySubtitleSegments.length === 0 || (activeModal && !allowDuringReplay)) {
       subtitleOverlayEl.hidden = true;
       lastSubtitleText = '';
       return;
     }
-    const line = findActiveSubtitleLine(timeSec);
-    if (!line || !line.text) {
+    const seg = findActiveSubtitleSegment(timeSec);
+    if (!seg || (!seg.text && !seg.pinyin)) {
       subtitleOverlayEl.hidden = true;
       lastSubtitleText = '';
       return;
     }
     subtitleOverlayEl.hidden = false;
-    if (line.text !== lastSubtitleText) {
-      lastSubtitleText = line.text;
-      subtitleLineBtn.textContent = line.text;
+    const renderKey = `${pinyinSubsEnabled ? 1 : 0}:${chineseSubsEnabled ? 1 : 0}:${seg.start}:${seg.text}`;
+    if (renderKey !== lastSubtitleText) {
+      lastSubtitleText = renderKey;
+      subtitleLineBtn.classList.toggle('is-pinyin-only', pinyinSubsEnabled && !chineseSubsEnabled);
+      if (pinyinSubsEnabled && chineseSubsEnabled) {
+        subtitleLineBtn.innerHTML = `<span class="overlay-pinyin-line">${escapeHtml(seg.pinyin)}</span><span class="overlay-zh-line">${escapeHtml(seg.text)}</span>`;
+      } else if (pinyinSubsEnabled) {
+        subtitleLineBtn.textContent = seg.pinyin || seg.text;
+      } else {
+        subtitleLineBtn.textContent = seg.text;
+      }
     }
   }
 
@@ -905,6 +1074,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (prev) {
       if (prev.restoreCC) {
         englishCCEnabled = prev.englishCCEnabled;
+        pinyinSubsEnabled = prev.pinyinSubsEnabled;
         chineseSubsEnabled = prev.chineseSubsEnabled;
         ytController?.setCaptionsEnabled(englishCCEnabled, 'en');
         updateCaptionsUI();
@@ -914,7 +1084,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         ytController?.setPlaybackRate?.(targetRate);
       }
     }
-    if (!chineseSubsEnabled || activeModal) {
+    if ((!pinyinSubsEnabled && !chineseSubsEnabled) || activeModal) {
       subtitleOverlayEl.hidden = true;
       lastSubtitleText = '';
     }
@@ -941,6 +1111,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const currentRate = ytController?.getPlaybackRate?.() ?? playbackRatePref;
     const restoreState = {
       englishCCEnabled,
+      pinyinSubsEnabled,
       chineseSubsEnabled,
       playbackRate: Number.isFinite(currentRate) ? currentRate : playbackRatePref,
       restoreCC: Boolean(forceCC),
@@ -959,8 +1130,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     activeReplay = replay;
 
     if (forceCC) {
+      const isBurnedIn = transcriptSource === 'gemini-ocr';
       englishCCEnabled = true;
-      chineseSubsEnabled = transcriptLines.length > 0;
+      pinyinSubsEnabled = transcriptLines.length > 0;
+      chineseSubsEnabled = !isBurnedIn && transcriptLines.length > 0;
       ytController?.setCaptionsEnabled(true, 'en');
       updateCaptionsUI();
       updateSubtitleDisplay(safeStart);
@@ -1305,9 +1478,26 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     }
   });
 
+  togglePySubsBtn?.addEventListener('click', async () => {
+    if (transcriptLines.length === 0) return;
+    pinyinSubsEnabled = !pinyinSubsEnabled;
+    lastSubtitleText = '';
+    updateCaptionsUI();
+    if (studyMode === 'reading') {
+      if (transcriptSource === 'gemini-ocr') {
+        savedReadingBurnedPy = pinyinSubsEnabled;
+        await setSetting('pinyinOverlayBurnedIn', pinyinSubsEnabled);
+      } else {
+        savedReadingSoftPy = pinyinSubsEnabled;
+        await setSetting('pinyinOverlaySoft', pinyinSubsEnabled);
+      }
+    }
+  });
+
   toggleZhSubsBtn.addEventListener('click', async () => {
     if (transcriptLines.length === 0) return;
     chineseSubsEnabled = !chineseSubsEnabled;
+    lastSubtitleText = '';
     updateCaptionsUI();
     if (studyMode === 'reading') {
       if (transcriptSource === 'gemini-ocr') {
@@ -1329,16 +1519,31 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       const isBurnedIn = transcriptSource === 'gemini-ocr';
       if (studyMode === 'listening') {
         englishCCEnabled = false;
+        pinyinSubsEnabled = false;
         chineseSubsEnabled = false;
       } else {
         englishCCEnabled = savedReadingEnCC;
+        pinyinSubsEnabled = isBurnedIn ? savedReadingBurnedPy : savedReadingSoftPy;
         chineseSubsEnabled = isBurnedIn ? savedReadingBurnedZh : savedReadingSoftZh;
       }
+      lastSubtitleText = '';
       ytController?.setCaptionsEnabled(englishCCEnabled, 'en');
       rebuildListeningStops();
       updateCaptionsUI();
       updateNextStopReadout(currentTimeDisplay);
       await setSetting('studyMode', studyMode);
+    });
+  });
+
+  container.querySelectorAll('[data-sync-offset-btn]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const val = Number(btn.dataset.syncOffsetBtn);
+      if (!SYNC_OFFSET_OPTIONS.includes(val)) return;
+      subtitleSyncOffset = val;
+      lastSubtitleText = '';
+      updateCaptionsUI();
+      await setSetting('subtitleSyncOffset', subtitleSyncOffset);
     });
   });
 
@@ -1672,6 +1877,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       savedEnCC,
       savedSoftZh,
       savedBurnedZh,
+      savedSoftPy,
+      savedBurnedPy,
+      savedSyncOffset,
       savedSubPos,
       savedIpadMode,
       savedMuted,
@@ -1686,6 +1894,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       getSetting('ytEnglishCCEnabled', true),
       getSetting('zhOverlaySoft', true),
       getSetting('zhOverlayBurnedIn', false),
+      getSetting('pinyinOverlaySoft', false),
+      getSetting('pinyinOverlayBurnedIn', true),
+      getSetting('subtitleSyncOffset', 0),
       getSetting('subtitlePosition', 'center'),
       getSetting('ipadMode', false),
       getSetting('playerMuted', false),
@@ -1711,6 +1922,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     savedReadingEnCC = savedEnCC !== false;
     savedReadingSoftZh = savedSoftZh !== false;
     savedReadingBurnedZh = savedBurnedZh === true;
+    savedReadingSoftPy = savedSoftPy === true;
+    savedReadingBurnedPy = savedBurnedPy !== false;
+    subtitleSyncOffset = SYNC_OFFSET_OPTIONS.includes(Number(savedSyncOffset))
+      ? Number(savedSyncOffset)
+      : 0;
     englishCCEnabled = studyMode === 'listening' ? false : savedReadingEnCC;
     subtitlePosition =
       savedSubPos === 'top' || savedSubPos === 'low' || savedSubPos === 'center'
@@ -1728,13 +1944,21 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     syncVolumeUI();
     syncSpeedUI();
     transcriptLines = cachedTr?.lines || [];
+    displaySubtitleSegments = buildDisplaySubtitleSegments(transcriptLines, { maxChars: 9 });
     transcriptSource = cachedTr?.source || null;
     introWindows = detectIntroWindows(transcriptLines);
 
     // Separate preferences for soft-sub vs burned-in episodes so you never accidentally
-    // get duplicate Chinese subtitles on a burned-in cdrama.
-    // Listening mode starts with subtitles off on first pass.
+    // get duplicate Chinese subtitles on a burned-in cdrama. Burned-in episodes default
+    // Pinyin overlay ON (chunked to match speech with zero prefire).
+    // Listening mode starts with all overlays off on first pass.
     const isBurnedIn = transcriptSource === 'gemini-ocr';
+    pinyinSubsEnabled =
+      studyMode === 'listening'
+        ? false
+        : isBurnedIn
+          ? savedReadingBurnedPy
+          : savedReadingSoftPy;
     chineseSubsEnabled =
       studyMode === 'listening'
         ? false
