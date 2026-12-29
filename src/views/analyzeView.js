@@ -19,7 +19,7 @@ import { parseSrtOrVtt } from '../subtitles.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { escapeHtml, formatTime } from '../utils.js';
 
-const OCR_CHUNK_SECONDS = 180; // 3-minute chunks finish quickly within Vercel's 60s limit
+const OCR_CHUNK_SECONDS = 90; // 90s chunks allow fps: 2 sub-second precision safely within Vercel limits
 
 function highlightWordInSentence(sentence, word) {
   if (!sentence) return '';
@@ -37,10 +37,13 @@ function mergeOcrLines(allLines) {
   const merged = [];
   for (const line of sorted) {
     const prev = merged[merged.length - 1];
-    if (prev && prev.text === line.text && Math.abs(line.start - prev.start) < 6) {
+    if (prev && prev.text === line.text && Math.abs(line.start - (prev.start + prev.dur)) <= 0.6) {
       const end = Math.max(prev.start + prev.dur, line.start + line.dur);
-      prev.dur = Number(Math.min(10, end - prev.start).toFixed(2));
+      prev.dur = Number(Math.min(12, end - prev.start).toFixed(2));
       continue;
+    }
+    if (prev && prev.start + prev.dur > line.start) {
+      prev.dur = Number(Math.max(0.2, line.start - prev.start).toFixed(2));
     }
     merged.push({ ...line });
   }
@@ -630,7 +633,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
               videoId,
               startSeconds: chunk.start,
               endSeconds: chunk.end,
-              fps: 0.5,
+              fps: 2,
             }),
           });
           const data = await resp.json().catch(() => ({}));

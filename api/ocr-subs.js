@@ -73,22 +73,25 @@ function buildOcrPrompt(chunkStartSeconds, chunkEndSeconds) {
   const fmt = (sec) => {
     const m = Math.floor(sec / 60);
     const s = Math.floor(sec % 60);
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.0`;
   };
   return [
-    'You are reading burned-in Chinese subtitles directly from a Chinese drama/show video clip.',
+    'You are extracting FRAME-ACCURATE burned-in Chinese subtitle cards from a Chinese drama video clip so a synced Pinyin overlay can appear and disappear at the EXACT SAME MOMENT as the burned-in Chinese characters.',
     '',
-    'INSTRUCTIONS:',
-    '1. Read the on-screen burned-in Chinese dialogue subtitles verbatim in Simplified Chinese (简体中文). Prioritize the exact characters shown on screen over audio guesses so homophones and character names are 100% accurate.',
-    '2. Use the audio to verify exact start times and catch brief spoken lines if subtitles flash quickly.',
-    '3. Ignore opening/ending credits, watermarks, channel logos, episode title banners, and English-only text.',
-    `4. Give each start time "s" as a "MM:SS" string (e.g. "${fmt(chunkStartSeconds + 12)}") matching the video timestamp (this segment covers ${fmt(chunkStartSeconds)} to ${fmt(chunkEndSeconds)}).`,
-    '5. Merge duplicate consecutive frames showing the exact same subtitle line into a single entry covering its full duration.',
+    'CRITICAL TIMING RULES:',
+    '1. Read the on-screen burned-in Chinese dialogue subtitles verbatim in Simplified Chinese (简体中文). Prioritize the exact characters shown visually on screen.',
+    `2. For EVERY distinct visual subtitle card, record:`,
+    `   - "s": EXACT tenth-of-a-second when the subtitle card FIRST APPEARS on screen ("MM:SS.d", e.g. "${fmt(chunkStartSeconds + 12).replace('.0', '.4')}"). NEVER round to whole seconds.`,
+    `   - "e": EXACT tenth-of-a-second when that subtitle card DISAPPEARS or is replaced by the next card ("MM:SS.d", e.g. "${fmt(chunkStartSeconds + 14).replace('.0', '.1')}").`,
+    `   - "t": Exact Simplified Chinese text visible on that card.`,
+    `   This clip covers ${fmt(chunkStartSeconds)} to ${fmt(chunkEndSeconds)}.`,
+    '3. Keep each visual subtitle card as its own entry. Do NOT merge two different cards, and do NOT invent durations longer than the text stays visible on screen.',
+    '4. If a subtitle card vanishes during a pause in speech, "e" MUST match when it vanishes visually.',
+    '5. Ignore opening/ending credits, watermarks, channel logos, episode title banners, and English-only text.',
     '',
     'Return ONLY a valid JSON object matching the schema:',
-    '{"lines":[{"s":"05:13","d":2.4,"t":"等了两个月才来一个大包款"}]}',
-    'Where "s" = start time string ("MM:SS" or "HH:MM:SS"), "d" = duration in seconds (number), "t" = Simplified Chinese subtitle text.',
-    'If there is no spoken dialogue or Chinese subtitle in this segment (e.g. intro music only), return {"lines":[]}.',
+    '{"lines":[{"s":"05:13.2","e":"05:15.4","t":"等了两个月才来一个大包款"}]}',
+    'If there are no burned-in Chinese dialogue subtitles in this segment, return {"lines":[]}.',
   ].join('\n');
 }
 
@@ -115,15 +118,16 @@ function repairAndParseJson(rawText) {
     return JSON.parse(cleaned);
   } catch {
     const items = [];
-    const objRe = /\{\s*"s"\s*:\s*([^,}]+)\s*,\s*"d"\s*:\s*([^,}]+)\s*,\s*"t"\s*:\s*"((?:\\.|[^"\\])*)"\s*\}/g;
+    const objRe = /\{\s*"s"\s*:\s*([^,}]+)\s*,\s*"([ed])"\s*:\s*([^,}]+)\s*,\s*"t"\s*:\s*"((?:\\.|[^"\\])*)"\s*\}/g;
     let m;
     while ((m = objRe.exec(cleaned)) !== null) {
       try {
-        items.push({
+        const entry = {
           s: parseTimestampValue(m[1].replace(/"/g, '')),
-          d: parseTimestampValue(m[2].replace(/"/g, '')),
-          t: JSON.parse(`"${m[3]}"`),
-        });
+          t: JSON.parse(`"${m[4]}"`),
+        };
+        entry[m[2]] = parseTimestampValue(m[3].replace(/"/g, ''));
+        items.push(entry);
       } catch {
         // Skip malformed entry
       }
@@ -137,12 +141,19 @@ function normalizeChunkLines(rawLines, chunkStart, chunkEnd) {
   const raw = (Array.isArray(rawLines) ? rawLines : [])
     .map((item) => {
       const s = parseTimestampValue(item?.s ?? item?.start);
+      const e = parseTimestampValue(item?.e ?? item?.end);
       const d = parseTimestampValue(item?.d ?? item?.dur ?? item?.duration);
       const t = String(item?.t ?? item?.text ?? '')
         .replace(/\r?\n+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-      return { s, d, t };
+      const computedDur =
+        Number.isFinite(e) && Number.isFinite(s) && e > s
+          ? e - s
+          : Number.isFinite(d) && d > 0
+            ? d
+            : NaN;
+      return { s, d: computedDur, t };
     })
     .filter((x) => Number.isFinite(x.s) && x.s >= 0 && x.t && HANZI_RE.test(x.t));
 
@@ -163,23 +174,26 @@ function normalizeChunkLines(rawLines, chunkStart, chunkEnd) {
   const shifted = raw
     .map((x) => {
       const absStart = treatAsAbsolute ? x.s : chunkStart + x.s;
-      const dur = Number.isFinite(x.d) && x.d > 0 ? Math.min(10, Math.max(0.8, x.d)) : 2.5;
+      const dur = Number.isFinite(x.d) && x.d > 0 ? Math.min(12, Math.max(0.25, x.d)) : 2.0;
       return {
         start: Number(Math.max(0, absStart).toFixed(2)),
         dur: Number(dur.toFixed(2)),
         text: x.t,
       };
     })
-    .filter((x) => x.start <= chunkEnd + 8)
+    .filter((x) => x.start <= chunkEnd + 6)
     .sort((a, b) => a.start - b.start);
 
   const deduped = [];
   for (const line of shifted) {
     const prev = deduped[deduped.length - 1];
-    if (prev && prev.text === line.text && Math.abs(line.start - prev.start) < 6) {
+    if (prev && prev.text === line.text && Math.abs(line.start - (prev.start + prev.dur)) <= 0.6) {
       const combinedEnd = Math.max(prev.start + prev.dur, line.start + line.dur);
-      prev.dur = Number(Math.min(10, combinedEnd - prev.start).toFixed(2));
+      prev.dur = Number(Math.min(12, combinedEnd - prev.start).toFixed(2));
       continue;
+    }
+    if (prev && prev.start + prev.dur > line.start) {
+      prev.dur = Number(Math.max(0.2, line.start - prev.start).toFixed(2));
     }
     deduped.push(line);
   }
@@ -236,7 +250,7 @@ export default async function handler(req, res) {
     Number.isFinite(requestedEnd) && requestedEnd > startSeconds
       ? Math.min(startSeconds + 360, requestedEnd)
       : startSeconds + 300;
-  const fps = Math.min(1, Math.max(0.25, Number(body.fps) || 0.5));
+  const fps = Math.min(3, Math.max(0.5, Number(body.fps) || 2));
   const chunkDuration = Math.max(10, endSeconds - startSeconds);
 
   try {
@@ -263,8 +277,8 @@ export default async function handler(req, res) {
         },
       ],
       generationConfig: {
-        temperature: 0.1,
-        maxOutputTokens: 4096,
+        temperature: 0.05,
+        maxOutputTokens: 8192,
         responseMimeType: 'application/json',
         responseSchema: {
           type: 'OBJECT',
@@ -275,10 +289,10 @@ export default async function handler(req, res) {
                 type: 'OBJECT',
                 properties: {
                   s: { type: 'STRING' },
-                  d: { type: 'NUMBER' },
+                  e: { type: 'STRING' },
                   t: { type: 'STRING' },
                 },
-                required: ['s', 'd', 't'],
+                required: ['s', 'e', 't'],
               },
             },
           },

@@ -21,17 +21,17 @@ const POLL_INTERVAL_MS = 250;
 const CONTROLS_FADE_MS = 3000;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
 const LISTENING_GAP_OPTIONS = [30, 45, 60, 90];
-const SYNC_OFFSET_OPTIONS = [-0.5, 0, 0.5];
 const zhWordSegmenter =
   typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
     ? new Intl.Segmenter('zh', { granularity: 'word' })
     : null;
 
 /**
- * Split a long subtitle line into short spoken phrase chunks (max ~9 chars) at natural
- * punctuation / word boundaries, preserving context-aware pinyin from the full line.
+ * Build strictly non-overlapping display subtitle segments with accurate full-line pinyin.
+ * On burned-in OCR episodes (`lockToCards: true`), keep each subtitle card 1-to-1 so
+ * pinyin appears and vanishes at the EXACT same moment as the burned-in Chinese card.
  */
-function buildDisplaySubtitleSegments(lines, { maxChars = 9 } = {}) {
+function buildDisplaySubtitleSegments(lines, { lockToCards = false, maxChars = 14 } = {}) {
   if (!Array.isArray(lines) || lines.length === 0) return [];
   const segments = [];
 
@@ -41,11 +41,11 @@ function buildDisplaySubtitleSegments(lines, { maxChars = 9 } = {}) {
     if (!rawText) continue;
 
     const start = Math.max(0, Number(line.start) || 0);
-    const rawEnd = start + Math.max(0.8, Number(line.dur) || 2.5);
+    const rawEnd = start + Math.max(0.25, Number(line.dur) || 2.0);
     const nextStart = i + 1 < lines.length ? Number(lines[i + 1]?.start) : Infinity;
-    const end = Math.max(start + 0.45, Math.min(rawEnd, nextStart - 0.05));
+    const end = Math.max(start + 0.2, Math.min(rawEnd, nextStart));
 
-    // Compute pinyin across the FULL line first so tone sandhi & polyphones stay accurate
+    // Compute pinyin across the FULL line so tone sandhi and polyphones stay exact
     const pyItems = computePinyin(rawText, { type: 'all' });
     const fullChars = pyItems.map((it) => ({
       ch: it.origin || '',
@@ -53,7 +53,38 @@ function buildDisplaySubtitleSegments(lines, { maxChars = 9 } = {}) {
       isZh: Boolean(it.isZh),
     }));
 
-    // Split on spaces/commas/sentence breaks, then further split long clauses at word boundaries
+    function slicePinyin(startIdx, endIdx) {
+      let offset = 0;
+      const pyTokens = [];
+      for (const item of fullChars) {
+        const itemStart = offset;
+        offset += item.ch.length;
+        if (itemStart >= startIdx && itemStart < endIdx) {
+          if (item.isZh) {
+            pyTokens.push(item.py);
+          } else if (/[0-9A-Za-z]/.test(item.ch)) {
+            const last = pyTokens[pyTokens.length - 1];
+            if (last && /^[0-9A-Za-z]+$/.test(last)) {
+              pyTokens[pyTokens.length - 1] = last + item.ch;
+            } else {
+              pyTokens.push(item.ch);
+            }
+          }
+        }
+      }
+      return pyTokens.join(' ');
+    }
+
+    if (lockToCards) {
+      segments.push({
+        start: Number(start.toFixed(3)),
+        end: Number(end.toFixed(3)),
+        text: rawText,
+        pinyin: slicePinyin(0, rawText.length),
+      });
+      continue;
+    }
+
     const rawParts = rawText
       .split(/[\s，,。！？；、]+/)
       .map((s) => s.trim())
@@ -92,36 +123,16 @@ function buildDisplaySubtitleSegments(lines, { maxChars = 9 } = {}) {
       const endIdx = startIdx + chunkText.length;
       searchFrom = Math.max(searchFrom, endIdx);
 
-      // Slice aligned pinyin tokens for this chunk
-      let offset = 0;
-      const pyTokens = [];
-      for (const item of fullChars) {
-        const itemStart = offset;
-        offset += item.ch.length;
-        if (itemStart >= startIdx && itemStart < endIdx) {
-          if (item.isZh) {
-            pyTokens.push(item.py);
-          } else if (/[0-9A-Za-z]/.test(item.ch)) {
-            const last = pyTokens[pyTokens.length - 1];
-            if (last && /^[0-9A-Za-z]+$/.test(last)) {
-              pyTokens[pyTokens.length - 1] = last + item.ch;
-            } else {
-              pyTokens.push(item.ch);
-            }
-          }
-        }
-      }
-
       const share = (end - start) * (Math.max(1, chunkText.length) / totalWeight);
-      const segStart = Number(cursor.toFixed(2));
-      const segEnd = Number((cursor + share).toFixed(2));
+      const segStart = Number(cursor.toFixed(3));
+      const segEnd = Number((cursor + share).toFixed(3));
       cursor += share;
 
       segments.push({
         start: segStart,
         end: segEnd,
         text: chunkText,
-        pinyin: pyTokens.join(' '),
+        pinyin: slicePinyin(startIdx, endIdx),
       });
     }
   }
@@ -394,10 +405,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
               <div class="cc-pos-row">
                 <span class="cc-pos-label">Timing sync</span>
-                <div class="cc-pos-group" role="group" aria-label="Subtitle timing sync offset">
-                  <button type="button" class="cc-pos-btn" data-sync-offset-btn="-0.5" aria-pressed="false">-0.5s</button>
-                  <button type="button" class="cc-pos-btn is-active" data-sync-offset-btn="0" aria-pressed="true">0s</button>
-                  <button type="button" class="cc-pos-btn" data-sync-offset-btn="0.5" aria-pressed="false">+0.5s</button>
+                <div class="cc-pos-group" role="group" aria-label="Fine subtitle timing sync offset">
+                  <button type="button" class="cc-pos-btn" id="sync-minus-btn" aria-label="Show 0.1s earlier">-0.1s</button>
+                  <button type="button" class="cc-pos-btn is-active" id="sync-value-btn" title="Tap to reset sync to 0.0s">0.0s</button>
+                  <button type="button" class="cc-pos-btn" id="sync-plus-btn" aria-label="Show 0.1s later">+0.1s</button>
                 </div>
               </div>
 
@@ -738,11 +749,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       btn.setAttribute('aria-pressed', String(active));
     });
 
-    container.querySelectorAll('[data-sync-offset-btn]').forEach((btn) => {
-      const active = Number(btn.dataset.syncOffsetBtn) === subtitleSyncOffset;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
+    const syncValueBtn = container.querySelector('#sync-value-btn');
+    if (syncValueBtn) {
+      const sign = subtitleSyncOffset > 0 ? '+' : '';
+      syncValueBtn.textContent = `${sign}${subtitleSyncOffset.toFixed(1)}s`;
+    }
 
     // Popover English CC row
     toggleEnCCBtn.setAttribute('aria-checked', String(englishCCEnabled));
@@ -790,9 +801,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function findActiveSubtitleSegment(timeSec) {
     if (!displaySubtitleSegments || displaySubtitleSegments.length === 0) return null;
-    // Slight +0.2s anti-prefire bias on burned-in OCR tracks plus user timing nudge
-    const isBurnedIn = transcriptSource === 'gemini-ocr';
-    const effectiveTime = timeSec - (isBurnedIn ? 0.2 : 0) - subtitleSyncOffset;
+    const effectiveTime = timeSec - subtitleSyncOffset;
     for (let i = 0; i < displaySubtitleSegments.length; i++) {
       const seg = displaySubtitleSegments[i];
       if (effectiveTime >= seg.start && effectiveTime < seg.end) {
@@ -1137,6 +1146,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       ytController?.setCaptionsEnabled(true, 'en');
       updateCaptionsUI();
       updateSubtitleDisplay(safeStart);
+      startSubtitleSyncLoop();
     }
 
     // Hide player chrome during replay so YouTube bottom English CC and video are 100% unobstructed
@@ -1438,9 +1448,40 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     lastPolledTime = nowTime;
   }
 
+  let pollRafId = null;
+
+  function subtitleSyncTick() {
+    pollRafId = null;
+    if (destroyed || !ytController || !ytController.isReady()) return;
+    const isPlaying = ytController.getPlayerState() === YT_STATE.PLAYING;
+    const needFastSync =
+      (pinyinSubsEnabled || chineseSubsEnabled) &&
+      (isPlaying || Boolean(activeReplay?.forceCC));
+    if (needFastSync && !pendingSeek) {
+      const t = ytController.getCurrentTime();
+      updateSubtitleDisplay(t);
+    }
+    if (isPlaying || Boolean(activeReplay?.forceCC)) {
+      pollRafId = window.requestAnimationFrame(subtitleSyncTick);
+    }
+  }
+
+  function startSubtitleSyncLoop() {
+    if (pollRafId !== null || destroyed) return;
+    pollRafId = window.requestAnimationFrame(subtitleSyncTick);
+  }
+
+  function stopSubtitleSyncLoop() {
+    if (pollRafId !== null) {
+      window.cancelAnimationFrame(pollRafId);
+      pollRafId = null;
+    }
+  }
+
   function startPolling() {
     stopPolling();
     pollTimer = window.setInterval(pollPlayback, POLL_INTERVAL_MS);
+    startSubtitleSyncLoop();
   }
 
   function stopPolling() {
@@ -1448,6 +1489,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       window.clearInterval(pollTimer);
       pollTimer = null;
     }
+    stopSubtitleSyncLoop();
   }
 
   // --- Event Listeners ---
@@ -1535,16 +1577,25 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     });
   });
 
-  container.querySelectorAll('[data-sync-offset-btn]').forEach((btn) => {
-    btn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      const val = Number(btn.dataset.syncOffsetBtn);
-      if (!SYNC_OFFSET_OPTIONS.includes(val)) return;
-      subtitleSyncOffset = val;
-      lastSubtitleText = '';
-      updateCaptionsUI();
-      await setSetting('subtitleSyncOffset', subtitleSyncOffset);
-    });
+  const adjustSyncOffset = async (nextVal) => {
+    const clamped = Math.max(-2.0, Math.min(2.0, Math.round(nextVal * 10) / 10));
+    subtitleSyncOffset = clamped;
+    lastSubtitleText = '';
+    updateCaptionsUI();
+    await setSetting('subtitleSyncOffset', subtitleSyncOffset);
+  };
+
+  container.querySelector('#sync-minus-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    adjustSyncOffset(subtitleSyncOffset - 0.1);
+  });
+  container.querySelector('#sync-value-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    adjustSyncOffset(0);
+  });
+  container.querySelector('#sync-plus-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    adjustSyncOffset(subtitleSyncOffset + 0.1);
   });
 
   container.querySelectorAll('[data-listen-gap-btn]').forEach((btn) => {
@@ -1924,8 +1975,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     savedReadingBurnedZh = savedBurnedZh === true;
     savedReadingSoftPy = savedSoftPy === true;
     savedReadingBurnedPy = savedBurnedPy !== false;
-    subtitleSyncOffset = SYNC_OFFSET_OPTIONS.includes(Number(savedSyncOffset))
-      ? Number(savedSyncOffset)
+    const parsedOffset = Number(savedSyncOffset);
+    subtitleSyncOffset = Number.isFinite(parsedOffset)
+      ? Math.max(-2.0, Math.min(2.0, Math.round(parsedOffset * 10) / 10))
       : 0;
     englishCCEnabled = studyMode === 'listening' ? false : savedReadingEnCC;
     subtitlePosition =
@@ -1944,15 +1996,18 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     syncVolumeUI();
     syncSpeedUI();
     transcriptLines = cachedTr?.lines || [];
-    displaySubtitleSegments = buildDisplaySubtitleSegments(transcriptLines, { maxChars: 9 });
     transcriptSource = cachedTr?.source || null;
+    const isBurnedIn = transcriptSource === 'gemini-ocr';
+    displaySubtitleSegments = buildDisplaySubtitleSegments(transcriptLines, {
+      lockToCards: isBurnedIn,
+      maxChars: 14,
+    });
     introWindows = detectIntroWindows(transcriptLines);
 
     // Separate preferences for soft-sub vs burned-in episodes so you never accidentally
     // get duplicate Chinese subtitles on a burned-in cdrama. Burned-in episodes default
-    // Pinyin overlay ON (chunked to match speech with zero prefire).
+    // Pinyin overlay ON, locked 1-to-1 to each visual burned-in card at 60fps.
     // Listening mode starts with all overlays off on first pass.
-    const isBurnedIn = transcriptSource === 'gemini-ocr';
     pinyinSubsEnabled =
       studyMode === 'listening'
         ? false
@@ -2000,11 +2055,15 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           }
           if (state === YT_STATE.PLAYING) {
             updatePlayPauseUI(true);
+            startSubtitleSyncLoop();
             if (!activeReplay) {
               scheduleControlsFade();
             }
           } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
             updatePlayPauseUI(false);
+            if (!activeReplay?.forceCC) {
+              stopSubtitleSyncLoop();
+            }
             clearFadeTimer();
             if (!activeReplay) {
               setControlsVisible(true);
