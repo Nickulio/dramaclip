@@ -91,6 +91,7 @@ export function openPauseQuizModal({
   studyMode = 'reading',
   onReplayLine,
   onReplayWithCC,
+  onToggleReplayPause,
   onWatchMoment,
   onGraded,
   onMarkedKnown,
@@ -116,6 +117,7 @@ export function openPauseQuizModal({
   let lastUserAnswer = '';
   let lastResult = null; // { verdict, feedback, translation, source, nextDueLabel, rating }
   let isReplaying = false;
+  let replayPaused = false;
   let activeReplayInfo = null; // { startSec, withCC, playbackRate }
   let isGrading = false;
   let isListening = false;
@@ -199,6 +201,12 @@ export function openPauseQuizModal({
       Boolean(target?.isContentEditable);
     if (isEditable) return;
 
+    if (e.code === 'Space' && isReplaying && onToggleReplayPause) {
+      e.preventDefault();
+      toggleReplayPauseUI();
+      return;
+    }
+
     if (e.key === 'r' || e.key === 'R') {
       if (isReplaying || isGrading || !hasLineTimingAvailable()) return;
       if (stage === 'teach' && isListeningMode && onReplayWithCC) {
@@ -247,6 +255,7 @@ export function openPauseQuizModal({
     if (!replayHandler) return;
     stopVoiceRecognition();
     isReplaying = true;
+    replayPaused = false;
     if (effectiveWithCC) {
       hasReplayedWithCC = true;
     }
@@ -261,6 +270,7 @@ export function openPauseQuizModal({
       forceCC: effectiveWithCC,
       onDone: () => {
         isReplaying = false;
+        replayPaused = false;
         activeReplayInfo = null;
         cancelReplayFn = null;
         overlay.classList.remove('is-replaying');
@@ -284,9 +294,16 @@ export function openPauseQuizModal({
       cancelReplayFn = null;
     }
     isReplaying = false;
+    replayPaused = false;
     activeReplayInfo = null;
     overlay.classList.remove('is-replaying');
     if (!activeHandwritingModal) render();
+  }
+
+  function toggleReplayPauseUI() {
+    if (closed || !isReplaying || !onToggleReplayPause) return;
+    replayPaused = Boolean(onToggleReplayPause());
+    renderReplayBanner(activeReplayInfo);
   }
 
   function renderReplayBanner(info = activeReplayInfo) {
@@ -295,19 +312,38 @@ export function openPauseQuizModal({
     const rate = info?.playbackRate;
     const speedLabel =
       typeof rate === 'number' && Number.isFinite(rate) && rate < 1 ? ` at ${rate}×` : '';
-    const prefix = withCC ? 'Replaying with CC' : 'Replaying scene';
+    const prefix = replayPaused
+      ? withCC
+        ? 'Paused with CC'
+        : 'Replay paused'
+      : withCC
+        ? 'Replaying with CC'
+        : 'Replaying scene';
 
     overlay.innerHTML = `
       <div class="replay-bar paper-sheet" aria-live="polite">
         <div class="replay-bar-left">
-          ${icon(withCC ? 'captions' : 'volume', 17)}
-          <span>${escapeHtml(`${prefix}${speedLabel} from ${formatTime(startSec)}…`)}</span>
+          ${icon(replayPaused ? 'pause' : withCC ? 'captions' : 'volume', 17)}
+          <span>${escapeHtml(
+            replayPaused ? `${prefix}${speedLabel}` : `${prefix}${speedLabel} from ${formatTime(startSec)}…`
+          )}</span>
         </div>
-        <button type="button" id="replay-return-btn" class="btn btn-secondary btn-sm">
-          <span>Back to card</span>
-        </button>
+        <div class="replay-bar-actions">
+          ${
+            onToggleReplayPause
+              ? `<button type="button" id="replay-pause-btn" class="btn btn-secondary btn-sm" aria-pressed="${replayPaused ? 'true' : 'false'}">
+                  ${icon(replayPaused ? 'play' : 'pause', 14)}
+                  <span>${replayPaused ? 'Resume' : 'Pause'}</span>
+                </button>`
+              : ''
+          }
+          <button type="button" id="replay-return-btn" class="btn btn-secondary btn-sm">
+            <span>Back to card</span>
+          </button>
+        </div>
       </div>
     `;
+    overlay.querySelector('#replay-pause-btn')?.addEventListener('click', toggleReplayPauseUI);
     overlay.querySelector('#replay-return-btn')?.addEventListener('click', stopReplayEarly);
   }
 

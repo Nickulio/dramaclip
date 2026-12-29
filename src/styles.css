@@ -2438,6 +2438,13 @@ button {
   color: var(--ink);
 }
 
+.replay-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .flashcard-sheet {
   max-width: 640px;
 }

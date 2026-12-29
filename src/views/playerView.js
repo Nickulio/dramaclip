@@ -996,6 +996,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     };
   }
 
+  function handleToggleReplayPause() {
+    if (!activeReplay || !ytController?.isReady?.()) return false;
+    if (ytController.isPlaying()) {
+      ytController.pause();
+      return true;
+    }
+    ytController.play();
+    return false;
+  }
+
   // --- Quiz Trigger ---
 
   function triggerQuizForClip(clip, { resumeAfter = true } = {}) {
@@ -1073,6 +1083,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       studyMode,
       onReplayLine: (opts) => handleReplayLine({ ...opts, forceCC: false }),
       onReplayWithCC: (opts) => handleReplayLine({ ...opts, forceCC: true }),
+      onToggleReplayPause: handleToggleReplayPause,
       onGraded(updatedClip) {
         const idx = clips.findIndex((c) => c.id === updatedClip.id);
         if (idx >= 0) {
@@ -1742,11 +1753,15 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           }
           if (state === YT_STATE.PLAYING) {
             updatePlayPauseUI(true);
-            scheduleControlsFade();
+            if (!activeReplay) {
+              scheduleControlsFade();
+            }
           } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
             updatePlayPauseUI(false);
             clearFadeTimer();
-            setControlsVisible(true);
+            if (!activeReplay) {
+              setControlsVisible(true);
+            }
             saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
           }
         },
