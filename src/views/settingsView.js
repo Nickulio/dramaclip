@@ -144,7 +144,7 @@ export function renderSettingsView(container, { onNavigate }) {
             <div class="settings-row">
               <div>
                 <span class="settings-label">Default watch mode</span>
-                <p id="setting-study-mode-desc" class="muted-small">Reading keeps subtitles on for low-stress phrase learning. Listening hides subtitles first, checks scene context, then replays with CC.</p>
+                <p id="setting-study-mode-desc" class="muted-small">Reading: subtitles on with low-stress phrase checks.</p>
               </div>
               <div class="cc-pos-group study-mode-group" role="group" aria-label="Default study mode">
                 <button type="button" class="cc-pos-btn is-active" data-setting-study-mode="reading" aria-pressed="true">Reading</button>
@@ -257,6 +257,7 @@ export function renderSettingsView(container, { onNavigate }) {
   const spacingValueEl = container.querySelector('#setting-spacing-value');
   const spacingFillEl = container.querySelector('#setting-spacing-fill');
   const studyModeBtns = [...container.querySelectorAll('[data-setting-study-mode]')];
+  const studyModeDescEl = container.querySelector('#setting-study-mode-desc');
   const ipadModeBtn = container.querySelector('#setting-ipad-mode');
   const ipadModeLabel = container.querySelector('#setting-ipad-mode-label');
   const subPosBtns = [...container.querySelectorAll('[data-setting-sub-pos]')];
@@ -477,6 +478,12 @@ export function renderSettingsView(container, { onNavigate }) {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
+    if (studyModeDescEl) {
+      studyModeDescEl.textContent =
+        studyMode === 'listening'
+          ? 'Listening: subtitles off first, scene context check, then replay with CC.'
+          : 'Reading: subtitles on with low-stress phrase checks.';
+    }
   }
 
   function syncIpadUI(on) {

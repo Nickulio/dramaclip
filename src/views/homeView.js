@@ -1,8 +1,10 @@
 import { renderAppHeader } from '../components/appNav.js';
 import {
   deleteVideo,
+  getSetting,
   listVideosWithClipCounts,
   saveVideo,
+  setSetting,
 } from '../db.js';
 import { icon } from '../icons.js';
 import { STARTER_SERIES } from '../starter.js';
@@ -21,6 +23,8 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   let preAnalyzedCounts = new Map();
   let libraryFilter = 'all'; // 'all' | 'ready' | 'needs-subs'
   let libraryLayout = 'shelf'; // 'shelf' | 'grid'
+  let studyMode = 'reading'; // 'reading' | 'listening'
+  let homeModeTouched = false;
   let heroIndex = 0;
   let samplePhrases = [];
   let phraseIndex = 0;
@@ -187,8 +191,8 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
                           class="btn btn-primary"
                           data-starter-ep="${escapeHtml(slide.ep.id)}"
                         >
-                          ${icon('play', 16)}
-                          <span ${idx === 0 ? 'id="starter-ep1-label"' : ''}>${idx === 0 ? 'Try Episode 1' : `Open Episode ${slide.ep.num}`}</span>
+                          <span class="hero-cta-icon" data-hero-cta-icon="${escapeHtml(slide.ep.id)}">${icon('play', 16)}</span>
+                          <span ${idx === 0 ? 'id="starter-ep1-label"' : ''} data-hero-cta-label="${escapeHtml(slide.ep.id)}">Watch EP${String(slide.ep.num).padStart(2, '0')}</span>
                         </button>
 
                         <button
@@ -246,6 +250,11 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
             </div>
 
             <div class="library-controls">
+              <div class="home-mode-toggle" role="group" aria-label="Watch mode">
+                <button type="button" class="home-mode-btn is-active" data-home-study-mode="reading" aria-pressed="true" title="Subtitles on with low-stress phrase checks">Reading</button>
+                <button type="button" class="home-mode-btn" data-home-study-mode="listening" aria-pressed="false" title="Subtitles off first, scene context check, then replay with CC">Listening</button>
+              </div>
+
               <div class="filter-tabs" role="tablist" aria-label="Filter episodes">
                 <button type="button" class="filter-tab is-active" data-filter="all" role="tab" aria-selected="true">All</button>
                 <button type="button" class="filter-tab" data-filter="ready" role="tab" aria-selected="false">Ready</button>
@@ -420,6 +429,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   const shelfNextBtn = container.querySelector('#shelf-next-btn');
   const filterTabBtns = [...container.querySelectorAll('[data-filter]')];
   const layoutBtns = [...container.querySelectorAll('[data-layout]')];
+  const homeModeBtns = [...container.querySelectorAll('[data-home-study-mode]')];
 
   const starterSection = container.querySelector('.starter-section');
   const starterEp1Label = container.querySelector('#starter-ep1-label');
@@ -606,17 +616,47 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   drawerBackdrop.addEventListener('click', () => setDrawerOpen(false));
   drawerCloseBtn.addEventListener('click', () => setDrawerOpen(false));
 
+  function syncHomeStudyModeUI() {
+    homeModeBtns.forEach((btn) => {
+      const active = btn.dataset.homeStudyMode === studyMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
   function updateStarterStates() {
     const videoMap = new Map(videos.map((v) => [v.id, v]));
     const savedIds = new Set(videoMap.keys());
-    if (starterEp1Label) {
+    const isListening = studyMode === 'listening';
+    const ctaIconHtml = icon(isListening ? 'headphones' : 'play', 16);
+
+    starterSection.querySelectorAll('[data-hero-cta-icon]').forEach((iconEl) => {
+      iconEl.innerHTML = ctaIconHtml;
+    });
+
+    starterSection.querySelectorAll('[data-hero-cta-label]').forEach((labelEl) => {
+      const id = labelEl.dataset.heroCtaLabel;
+      const ep = starterIndexMap.get(id);
+      if (!ep) return;
+      const saved = videoMap.get(id);
+      const epTag = `EP${String(ep.num).padStart(2, '0')}`;
+      if (saved && saved.lastPosition >= 15) {
+        labelEl.textContent = isListening
+          ? `Listen · ${formatTime(saved.lastPosition)}`
+          : `Continue · ${formatTime(saved.lastPosition)}`;
+      } else {
+        labelEl.textContent = isListening ? `Listen ${epTag}` : `Watch ${epTag}`;
+      }
+    });
+
+    if (starterEp1Label && !starterEp1Label.dataset.heroCtaLabel) {
       const ep1 = videoMap.get(firstEpisode.id);
       if (ep1 && ep1.lastPosition >= 15) {
-        starterEp1Label.textContent = `Resume · ${formatTime(ep1.lastPosition)}`;
+        starterEp1Label.textContent = isListening
+          ? `Listen · ${formatTime(ep1.lastPosition)}`
+          : `Continue · ${formatTime(ep1.lastPosition)}`;
       } else {
-        starterEp1Label.textContent = savedIds.has(firstEpisode.id)
-          ? 'Open Episode 1'
-          : 'Try Episode 1';
+        starterEp1Label.textContent = isListening ? 'Listen EP01' : 'Watch EP01';
       }
     }
     starterSection.querySelectorAll('[data-hero-meta]').forEach((metaEl) => {
@@ -920,7 +960,16 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
 
   async function initLibrary() {
     loadSpotlightPhrases();
-    await refresh();
+    const [, savedStudyMode] = await Promise.all([
+      refresh(),
+      getSetting('studyMode', 'reading'),
+    ]);
+    if (destroyed) return;
+    if (!homeModeTouched) {
+      studyMode = savedStudyMode === 'listening' ? 'listening' : 'reading';
+      syncHomeStudyModeUI();
+      updateStarterStates();
+    }
     seedPromise = ensureStarterSeriesSeeded()
       .then(async (seedResult) => {
         if (destroyed) return;
@@ -1013,6 +1062,18 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       libraryFilter = btn.dataset.filter;
       gridEl.scrollLeft = 0;
       renderGrid();
+    });
+  });
+
+  homeModeBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const next = btn.dataset.homeStudyMode === 'listening' ? 'listening' : 'reading';
+      if (next === studyMode) return;
+      homeModeTouched = true;
+      studyMode = next;
+      syncHomeStudyModeUI();
+      updateStarterStates();
+      await setSetting('studyMode', studyMode);
     });
   });
 

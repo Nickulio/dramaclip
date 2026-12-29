@@ -2416,18 +2416,21 @@ button {
 
 .replay-bar {
   pointer-events: auto;
+  width: min(520px, calc(100vw - 24px));
   max-width: 520px;
   padding: 12px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 10px 14px;
 }
 
 .replay-bar-left {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
   font-size: 0.92rem;
   font-weight: 500;
   color: var(--ink);
@@ -2513,7 +2516,8 @@ button {
 .pause-context-line.has-pinyin .context-target-line,
 .teach-sentence.has-pinyin .context-prev-line,
 .teach-sentence.has-pinyin .context-target-line {
-  line-height: 2.3;
+  line-height: 2.35;
+  overflow-wrap: break-word;
 }
 
 .pause-context-line.has-pinyin .context-prev-line,
@@ -2525,7 +2529,8 @@ button {
   display: inline-block;
   line-height: 1.5;
   vertical-align: baseline;
-  padding: 2px 3px 0;
+  padding: 2px 3px 1px;
+  margin-inline: 1px;
 }
 
 .py-ruby {
@@ -2535,10 +2540,10 @@ button {
 }
 
 .py-ruby rt {
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
   font-size: 0.56em;
   font-weight: 400;
-  line-height: 1.15;
+  line-height: 1.18;
   letter-spacing: 0.01em;
   color: var(--ink-secondary);
   padding-inline: 0.14em;
@@ -2714,6 +2719,12 @@ button {
 
 .teach-secondary-actions .btn {
   flex: 1;
+}
+
+.teach-secondary-actions .btn.replay-rate-btn,
+.teach-secondary-actions .replay-rate-btn {
+  flex: 0 0 auto;
+  min-width: auto;
 }
 
 .teach-sm2-meta {
@@ -3400,6 +3411,12 @@ button {
     min-width: 140px;
   }
 
+  .teach-secondary-actions .btn.replay-rate-btn,
+  .teach-secondary-actions .replay-rate-btn {
+    flex: 0 0 auto;
+    min-width: auto;
+  }
+
   .modal-actions {
     flex-wrap: wrap;
   }
@@ -3411,10 +3428,19 @@ button {
   }
 
   .immersive-bottombar {
-    gap: 8px;
-    padding: 8px max(12px, env(safe-area-inset-right, 12px))
+    gap: 6px;
+    padding: 8px max(10px, env(safe-area-inset-right, 10px))
       calc(8px + env(safe-area-inset-bottom, 0px))
-      max(12px, env(safe-area-inset-left, 12px));
+      max(10px, env(safe-area-inset-left, 10px));
+  }
+
+  .immersive-bottombar .seek-controls {
+    gap: 4px;
+  }
+
+  .immersive-bottombar .seek-step-btn {
+    padding: 0 8px;
+    font-size: 0.78rem;
   }
 
   .immersive-bottombar .status-hint {
@@ -3423,7 +3449,7 @@ button {
 
   .immersive-bottombar #quick-manual-clip-btn {
     padding: 0 10px;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
   }
 
   .preview-row-actions {
@@ -4565,16 +4591,26 @@ body.drawer-open {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   padding: 10px 14px;
+  background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
+}
+
+.cc-mode-row .cc-pos-label {
+  min-width: 0;
+}
+
+.cc-mode-row .cc-pos-group {
+  flex-shrink: 0;
 }
 
 .study-mode-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   flex-wrap: wrap;
   padding: 14px 16px;
   margin-bottom: 14px;
@@ -4587,15 +4623,28 @@ body.drawer-open {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 220px;
-  flex: 1;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.study-mode-strip-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.study-mode-group {
+  flex-shrink: 0;
 }
 
 .study-mode-group .cc-pos-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   white-space: nowrap;
 }
@@ -4603,11 +4652,14 @@ body.drawer-open {
 .listening-stage {
   gap: 12px;
   padding: 20px 16px 14px;
+  width: 100%;
+  min-width: 0;
 }
 
 .listening-icon-box {
   width: 52px;
   height: 52px;
+  flex-shrink: 0;
   margin: 0 auto 4px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -4621,22 +4673,243 @@ body.drawer-open {
 .listening-prompt-copy {
   margin: 0 auto;
   max-width: 380px;
+  min-width: 0;
   font-size: 0.96rem;
   line-height: 1.5;
   color: var(--ink-secondary);
 }
 
 .replay-cc-btn {
+  min-height: 44px;
   border-color: var(--accent);
   color: var(--accent-text);
   background: var(--accent-tint);
   font-weight: 600;
 }
 
-.replay-cc-btn:hover {
-  border-color: var(--accent-hover);
+.replay-cc-btn:hover:not(:disabled) {
+  border-color: var(--accent-text);
   background: var(--accent-tint);
   color: var(--accent-text);
+}
+
+.replay-cc-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.replay-cc-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Compact 0.75× flat secondary replay button */
+.replay-rate-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion), transform var(--motion);
+}
+
+.replay-rate-btn:hover:not(:disabled) {
+  background: var(--bg-tint);
+  border-color: var(--border-ink);
+  color: var(--ink);
+}
+
+.replay-rate-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.replay-rate-btn.is-active,
+.replay-rate-btn.is-active:hover:not(:disabled) {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.replay-rate-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Quiet 1-line helper text on Listening Study Card */
+.listen-replay-note {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+  text-align: center;
+}
+
+/* Compact bottom-bar playback speed button (1× / 0.75× / 1.25×) */
+.speed-cycle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 48px;
+  min-height: 36px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion), transform var(--motion);
+}
+
+.speed-cycle-btn:hover:not(:disabled) {
+  background: var(--bg-tint);
+  border-color: var(--border-ink);
+  color: var(--ink);
+}
+
+.speed-cycle-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.speed-cycle-btn.is-active,
+.speed-cycle-btn.is-active:hover:not(:disabled) {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Compact Reading | Listening segmented toggle in Library toolbar */
+.home-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.home-mode-toggle > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color var(--motion), color var(--motion), opacity var(--motion);
+}
+
+.home-mode-toggle > button + button {
+  border-left: 1px solid var(--border);
+}
+
+.home-mode-toggle > button:hover {
+  background: var(--bg-tint);
+  color: var(--ink);
+}
+
+.home-mode-toggle > button:active {
+  background: var(--bg-tint-strong);
+}
+
+.home-mode-toggle > button.is-active,
+.home-mode-toggle > button.is-active:hover {
+  background: var(--ink);
+  color: var(--bg-surface);
+  font-weight: 600;
+}
+
+.home-mode-toggle > button.is-active:hover {
+  opacity: 0.92;
+}
+
+/* Flat solid ink-on-paper redaction for blind listening preview (no blur/filter) */
+.spoiler-hidden .preview-sentence {
+  background: var(--bg-paper);
+  border-left-color: var(--border);
+}
+
+.spoiler-mask {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tint-strong);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 500;
+  font-style: normal;
+  letter-spacing: 0.04em;
+  line-height: 1.45;
+  vertical-align: middle;
+  user-select: none;
+}
+
+.spoiler-hidden .stack-hanzi.spoiler-mask,
+.spoiler-hidden .preview-meaning.spoiler-mask {
+  min-height: 28px;
+}
+
+.spoiler-hidden .tip-callout.spoiler-mask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-left: 2px solid var(--border-strong);
+  background: var(--bg-tint-strong);
+}
+
+.spoiler-hidden .tip-callout.spoiler-mask .tip-callout-label {
+  color: var(--ink-secondary);
+}
+
+@media (pointer: coarse) {
+  .speed-cycle-btn,
+  .home-mode-toggle > button,
+  .study-mode-group .cc-pos-btn,
+  .replay-rate-btn,
+  .filter-tab {
+    min-height: 44px;
+  }
+
+  .speed-cycle-btn {
+    min-width: 44px;
+  }
+
+  .layout-switch-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 600px) {
@@ -4649,6 +4922,12 @@ body.drawer-open {
     align-items: stretch;
   }
 
+  .study-mode-strip-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .study-mode-group {
     width: 100%;
     display: grid;
@@ -4657,6 +4936,54 @@ body.drawer-open {
 
   .study-mode-group .cc-pos-btn {
     justify-content: center;
+  }
+}
+
+@media (max-width: 520px) {
+  .speed-cycle-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 7px;
+    font-size: 0.76rem;
+  }
+
+  .home-mode-toggle > button {
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 0.78rem;
+  }
+
+  .replay-rate-btn {
+    padding: 0 10px;
+    font-size: 0.8rem;
+  }
+
+  .pause-hanzi {
+    font-size: 2.85rem;
+  }
+
+  .pause-context-line.has-pinyin .context-prev-line,
+  .pause-context-line.has-pinyin .context-target-line,
+  .teach-sentence.has-pinyin .context-prev-line,
+  .teach-sentence.has-pinyin .context-target-line {
+    line-height: 2.45;
+  }
+
+  .py-ruby {
+    margin-inline: 0.05em;
+  }
+
+  .py-ruby rt {
+    font-size: 0.58em;
+    padding-inline: 0.08em;
+  }
+
+  .context-prev-line .py-ruby rt {
+    font-size: 0.64em;
+  }
+
+  .teach-sentence {
+    font-size: 1.12rem;
   }
 }
 

@@ -47,6 +47,13 @@ export const YT_STATE = {
   CUED: 5,
 };
 
+function clampPlaybackRate(rate, fallback = 1) {
+  if (rate == null || rate === '' || typeof rate === 'boolean') return fallback;
+  const n = Number(rate);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.max(0.5, Math.min(2.0, n));
+}
+
 /**
  * Mount a YouTube IFrame Player with iPad-friendly playsinline config.
  */
@@ -58,7 +65,21 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
   let desiredCaptions = callbacks.initialEnglishCC !== false;
   let desiredVolume = Math.max(0, Math.min(100, Number(callbacks.initialVolume ?? 100)));
   let desiredMuted = Boolean(callbacks.initialMuted);
+  let desiredPlaybackRate = clampPlaybackRate(callbacks.initialPlaybackRate, 1);
   let preferredLang = 'en';
+
+  function applyPlaybackRatePreference(target = player) {
+    if (!target || typeof target.setPlaybackRate !== 'function') return;
+    try {
+      const current = target.getPlaybackRate?.();
+      if (Number.isFinite(current) && Math.abs(current - desiredPlaybackRate) < 0.01) {
+        return;
+      }
+      target.setPlaybackRate(desiredPlaybackRate);
+    } catch {
+      // YouTube player may not expose playback rate control yet
+    }
+  }
 
   function applyCaptionsPreference(target = player) {
     if (!target) return;
@@ -122,6 +143,7 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
               iframe.setAttribute('playsinline', '1');
             }
             applyCaptionsPreference(event.target);
+            applyPlaybackRatePreference(event.target);
             try {
               event.target.setVolume?.(desiredVolume);
               if (desiredMuted) event.target.mute?.();
@@ -138,6 +160,7 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
           onStateChange: (event) => {
             if (event.data === YT_STATE.PLAYING) {
               applyCaptionsPreference(event.target);
+              applyPlaybackRatePreference(event.target);
             }
             callbacks.onStateChange?.(event.data, event);
           },
@@ -251,6 +274,25 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
         return Number.isFinite(v) ? v : desiredVolume;
       } catch {
         return desiredVolume;
+      }
+    },
+    setPlaybackRate(rate) {
+      desiredPlaybackRate = clampPlaybackRate(rate, desiredPlaybackRate);
+      if (ready && player) {
+        try {
+          player.setPlaybackRate?.(desiredPlaybackRate);
+        } catch {
+          // Ignore if YT player doesn't expose setPlaybackRate yet
+        }
+      }
+    },
+    getPlaybackRate() {
+      if (!ready || !player?.getPlaybackRate) return desiredPlaybackRate;
+      try {
+        const r = player.getPlaybackRate();
+        return Number.isFinite(r) ? clampPlaybackRate(r, desiredPlaybackRate) : desiredPlaybackRate;
+      } catch {
+        return desiredPlaybackRate;
       }
     },
     getAvailableCaptionLanguages() {

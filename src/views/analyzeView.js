@@ -56,6 +56,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let targetCount = 15;
   let minSpacingSeconds = 90;
   let studyMode = 'reading'; // 'reading' | 'listening'
+  let spoilerFree = false;
   let ipadMode = false;
   let previewStops = [];
   let episodeStats = null;
@@ -281,15 +282,28 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                 Subtitles on &mdash; low-stress reading, ruby pinyin, and phrase stops.
               </p>
             </div>
-            <div class="cc-pos-group study-mode-group" role="group" aria-label="Study mode">
-              <button type="button" class="cc-pos-btn is-active" data-study-mode-btn="reading" aria-pressed="true">
-                ${icon('book-open', 14)}
-                <span>Reading</span>
+            <div class="study-mode-strip-actions">
+              <button
+                type="button"
+                id="spoiler-free-toggle"
+                class="btn btn-ghost btn-sm"
+                aria-pressed="false"
+                title="Hide text previews until you start listening"
+                hidden
+              >
+                ${icon('eye', 14)}
+                <span id="spoiler-free-label">Hide spoilers</span>
               </button>
-              <button type="button" class="cc-pos-btn" data-study-mode-btn="listening" aria-pressed="false">
-                ${icon('headphones', 14)}
-                <span>Listening</span>
-              </button>
+              <div class="cc-pos-group study-mode-group" role="group" aria-label="Study mode">
+                <button type="button" class="cc-pos-btn is-active" data-study-mode-btn="reading" aria-pressed="true">
+                  ${icon('book-open', 14)}
+                  <span>Reading</span>
+                </button>
+                <button type="button" class="cc-pos-btn" data-study-mode-btn="listening" aria-pressed="false">
+                  ${icon('headphones', 14)}
+                  <span>Listening</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -364,6 +378,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   const ipadToggleLabel = container.querySelector('#preview-ipad-label');
   const studyModeBtns = [...container.querySelectorAll('[data-study-mode-btn]')];
   const studyModeDescEl = container.querySelector('#study-mode-desc');
+  const spoilerFreeToggleBtn = container.querySelector('#spoiler-free-toggle');
+  const spoilerFreeLabelEl = container.querySelector('#spoiler-free-label');
   const previewOcrBtn = container.querySelector('#preview-ocr-btn');
   const replaceSubsBtn = container.querySelector('#replace-subs-btn');
   const previewListEl = container.querySelector('#preview-list');
@@ -809,6 +825,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       return;
     }
 
+    const redact = studyMode === 'listening' && spoilerFree;
+
     // Render interactive Episode Coverage timeline
     const totalDur = Math.max(
       episodeStats?.durationSeconds || 0,
@@ -821,14 +839,20 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       coverageTrack.innerHTML = previewStops
         .map((stop, idx) => {
           const pct = Math.min(98, Math.max(2, (stop.timestamp / totalDur) * 100));
+          const pinTitle = redact
+            ? `#${idx + 1} Hidden stop (${escapeHtml(formatTime(stop.timestamp))})`
+            : `#${idx + 1} ${escapeHtml(stop.hanzi)} (${escapeHtml(formatTime(stop.timestamp))})`;
+          const pinAria = redact
+            ? `Jump to stop ${idx + 1} at ${escapeHtml(formatTime(stop.timestamp))}`
+            : `Jump to phrase ${idx + 1}: ${escapeHtml(stop.hanzi)} at ${escapeHtml(formatTime(stop.timestamp))}`;
           return `
             <button
               type="button"
               class="coverage-pin"
               style="left: ${pct.toFixed(1)}%"
               data-jump-card="${idx}"
-              title="#${idx + 1} ${escapeHtml(stop.hanzi)} (${escapeHtml(formatTime(stop.timestamp))})"
-              aria-label="Jump to phrase ${idx + 1}: ${escapeHtml(stop.hanzi)} at ${escapeHtml(formatTime(stop.timestamp))}"
+              title="${pinTitle}"
+              aria-label="${pinAria}"
             >
               <span>${idx + 1}</span>
             </button>
@@ -857,8 +881,17 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           tags.push('<span class="tag">High freq</span>');
         }
 
+        const rowClass = redact ? 'preview-row spoiler-hidden' : 'preview-row';
+        const modeGroupLabel = redact ? `Study mode for stop ${idx + 1}` : `Study mode for ${escapeHtml(stop.hanzi)}`;
+        const practiceTitle = redact
+          ? `Practice writing stop ${idx + 1} with Apple Pencil`
+          : `Practice writing ${escapeHtml(stop.hanzi)} right now with Apple Pencil`;
+        const removeAria = redact
+          ? `Remove stop ${idx + 1} from this episode`
+          : `Remove ${escapeHtml(stop.hanzi)} from this episode`;
+
         return `
-          <article class="preview-row" data-stop-index="${idx}" data-word="${escapeHtml(stop.hanzi)}">
+          <article class="${rowClass}" data-stop-index="${idx}" data-word="${redact ? '' : escapeHtml(stop.hanzi)}">
             <div class="preview-row-time">
               <span class="clip-timestamp">${escapeHtml(formatTime(stop.timestamp))}</span>
               <span class="preview-stop-num">#${idx + 1}</span>
@@ -867,31 +900,46 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             <div class="preview-row-main">
               <div class="preview-word-header">
                 <div class="hanzi-stack">
-                  <span class="stack-pinyin">${escapeHtml(stop.pinyin)}</span>
-                  <span class="stack-hanzi" lang="zh-CN">${escapeHtml(stop.hanzi)}</span>
+                  ${
+                    redact
+                      ? `<span class="stack-pinyin spoiler-mask">Hidden</span>
+                         <span class="stack-hanzi spoiler-mask">Hidden for listening</span>`
+                      : `<span class="stack-pinyin">${escapeHtml(stop.pinyin)}</span>
+                         <span class="stack-hanzi" lang="zh-CN">${escapeHtml(stop.hanzi)}</span>`
+                  }
                 </div>
                 <div class="preview-meaning-col">
-                  <div class="preview-meaning">${escapeHtml(stop.meaning)}</div>
+                  ${
+                    redact
+                      ? `<div class="preview-meaning spoiler-mask">Hidden until you listen</div>`
+                      : `<div class="preview-meaning">${escapeHtml(stop.meaning)}</div>`
+                  }
                   <div class="preview-tags">${tags.join('')}</div>
                 </div>
               </div>
 
               ${
                 stop.note
-                  ? `<div class="tip-callout"><span class="tip-callout-label">How natives use it</span>${escapeHtml(stop.note)}</div>`
+                  ? redact
+                    ? `<div class="tip-callout spoiler-mask"><span class="tip-callout-label">How natives use it</span>Hidden for listening</div>`
+                    : `<div class="tip-callout"><span class="tip-callout-label">How natives use it</span>${escapeHtml(stop.note)}</div>`
                   : ''
               }
 
-              <div class="preview-sentence" lang="zh-CN">
+              <div class="preview-sentence" ${redact ? '' : 'lang="zh-CN"'}>
                 <span class="preview-sentence-time">${escapeHtml(formatTime(stop.lineStart))}</span>
-                <span>${highlightWordInSentence(stop.sentence, stop.hanzi)}</span>
+                ${
+                  redact
+                    ? `<span class="spoiler-mask">Hidden for listening</span>`
+                    : `<span>${highlightWordInSentence(stop.sentence, stop.hanzi)}</span>`
+                }
               </div>
             </div>
 
             <div class="preview-row-actions">
               ${
                 ipadMode
-                  ? `<div class="stop-mode-switch" role="group" aria-label="Study mode for ${escapeHtml(stop.hanzi)}">
+                  ? `<div class="stop-mode-switch" role="group" aria-label="${modeGroupLabel}">
                       <button
                         type="button"
                         class="stop-mode-btn ${stop.type !== 'character' ? 'is-active' : ''}"
@@ -916,7 +964,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                       class="btn btn-secondary btn-sm"
                       data-action="practice-write"
                       data-index="${idx}"
-                      title="Practice writing ${escapeHtml(stop.hanzi)} right now with Apple Pencil"
+                      title="${practiceTitle}"
                     >
                       ${icon('pen-tool', 14)}
                       <span>Practice</span>
@@ -938,7 +986,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                 class="icon-btn icon-btn-danger"
                 data-action="remove"
                 data-index="${idx}"
-                aria-label="Remove ${escapeHtml(stop.hanzi)} from this episode"
+                aria-label="${removeAria}"
                 title="Remove from this episode"
               >
                 ${icon('x', 16)}
@@ -1220,18 +1268,34 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   });
 
   function syncStudyModeUI() {
+    const isListening = studyMode === 'listening';
     studyModeBtns.forEach((btn) => {
       const active = btn.dataset.studyModeBtn === studyMode;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
     if (studyModeDescEl) {
-      studyModeDescEl.textContent =
-        studyMode === 'listening'
-          ? 'Subtitles hidden on first pass — ear-first context check, then replay the scene with CC.'
-          : 'Subtitles on — low-stress reading, ruby pinyin, and phrase stops.';
+      studyModeDescEl.textContent = isListening
+        ? 'Subtitles hidden on first pass — ear-first context check, then replay the scene with CC.'
+        : 'Subtitles on — low-stress reading, ruby pinyin, and phrase stops.';
+    }
+    if (spoilerFreeToggleBtn) {
+      spoilerFreeToggleBtn.hidden = !isListening;
+      spoilerFreeToggleBtn.classList.toggle('is-active', isListening && spoilerFree);
+      spoilerFreeToggleBtn.setAttribute('aria-pressed', String(isListening && spoilerFree));
+      spoilerFreeToggleBtn.title = spoilerFree
+        ? 'Show hanzi, pinyin, meanings, and dialogue'
+        : 'Hide text previews until you start listening';
+    }
+    if (spoilerFreeLabelEl) {
+      spoilerFreeLabelEl.textContent = spoilerFree ? 'Show spoilers' : 'Hide spoilers';
     }
   }
+
+  spoilerFreeToggleBtn?.addEventListener('click', () => {
+    spoilerFree = !spoilerFree;
+    renderPreviewList();
+  });
 
   studyModeBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {

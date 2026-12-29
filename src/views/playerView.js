@@ -19,6 +19,12 @@ import { createYouTubeController, YT_STATE } from '../youtube.js';
 const POLL_INTERVAL_MS = 250;
 const CONTROLS_FADE_MS = 3000;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
+const SPEED_CYCLE = [1, 0.75, 1.25];
+
+function normalizePlaybackRate(val) {
+  const n = Number(val);
+  return SPEED_CYCLE.includes(n) ? n : 1;
+}
 
 /**
  * Detect at most ONE opening intro window (theme song / credits gap) from episode transcript lines.
@@ -67,6 +73,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let playerMuted = false;
   let playerVolume = 100;
   let lastNonZeroVolume = 100;
+  let playbackRatePref = 1;
   let ccMenuOpen = false;
   let controlsVisible = true;
   let isPlayingState = false;
@@ -74,8 +81,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let pollTimer = null;
   let fadeTimer = null;
   let activeModal = null;
-  let activeReplay = null; // { start, end, onDone, seekIssuedAt, seenBeforeEnd }
+  let activeReplay = null; // { start, end, onDone, forceCC, restoreState, seekIssuedAt, seenBeforeEnd }
   let pendingSeek = null; // { target, expiresAt }
+  let recentlyCompletedClipId = null;
 
   // Track quiz triggers: once per pass, reset when user seeks back past a clip
   const triggeredClipIds = new Set();
@@ -282,6 +290,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
               />
             </div>
           </div>
+          <button
+            type="button"
+            id="speed-cycle-btn"
+            class="btn btn-ghost btn-sm speed-cycle-btn"
+            aria-label="Playback speed 1×. Tap to cycle speed."
+            aria-pressed="false"
+            title="Playback speed (cycles 1×, 0.75×, 1.25×)"
+          >
+            <span id="speed-cycle-label">1×</span>
+          </button>
           <span class="time-readout" id="current-time-readout">0:00</span>
           <span class="status-hint" id="next-stop-readout">Getting episode ready…</span>
         </div>
@@ -526,6 +544,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const allowDuringReplay = Boolean(activeReplay?.forceCC);
     if (!chineseSubsEnabled || transcriptLines.length === 0 || (activeModal && !allowDuringReplay)) {
       subtitleOverlayEl.hidden = true;
+      lastSubtitleText = '';
       return;
     }
     const line = findActiveSubtitleLine(timeSec);
@@ -618,6 +637,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       clip.lineStart != null ? clip.lineStart - 1 : clip.timestamp - 3
     );
     triggeredClipIds.delete(clip.id);
+    if (recentlyCompletedClipId === clip.id) recentlyCompletedClipId = null;
     pendingSeek = { target, expiresAt: Date.now() + 1200 };
     currentTimeDisplay = target;
     lastPolledTime = target;
@@ -756,44 +776,78 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   // --- Replay Line Support ---
 
-  function restoreReplayCC() {
-    if (!activeReplay?.restoreCC) return;
-    const prev = activeReplay.restoreCC;
-    activeReplay.restoreCC = null;
-    englishCCEnabled = prev.englishCCEnabled;
-    chineseSubsEnabled = prev.chineseSubsEnabled;
-    ytController?.setCaptionsEnabled(englishCCEnabled, 'en');
-    updateCaptionsUI();
+  function restoreReplayState() {
+    const replay = activeReplay;
+    if (!replay) return;
+    const prev = replay.restoreState;
+    replay.restoreState = null;
+    replay.forceCC = false;
+    if (prev) {
+      if (prev.restoreCC) {
+        englishCCEnabled = prev.englishCCEnabled;
+        chineseSubsEnabled = prev.chineseSubsEnabled;
+        ytController?.setCaptionsEnabled(englishCCEnabled, 'en');
+        updateCaptionsUI();
+      }
+      if (prev.restoreRate) {
+        const targetRate = Number.isFinite(prev.playbackRate) ? prev.playbackRate : playbackRatePref;
+        ytController?.setPlaybackRate?.(targetRate);
+      }
+    }
+    if (!chineseSubsEnabled || activeModal) {
+      subtitleOverlayEl.hidden = true;
+      lastSubtitleText = '';
+    }
   }
 
-  function handleReplayLine({ start, end, onDone, forceCC = false }) {
-    const safeStart = Math.max(0, Number(start) || 0);
-    const safeEnd = Math.max(safeStart + 1.2, (Number(end) || safeStart + 2.5) + 0.25);
-
-    let restoreCC = null;
-    if (forceCC) {
-      restoreCC = {
-        englishCCEnabled,
-        chineseSubsEnabled,
-      };
-      englishCCEnabled = true;
-      chineseSubsEnabled = transcriptLines.length > 0;
-      ytController?.setCaptionsEnabled(true, 'en');
-      updateCaptionsUI();
+  function handleReplayLine({ start, end, onDone, forceCC = false, playbackRate = null }) {
+    if (activeReplay) {
+      restoreReplayState();
+      activeReplay = null;
     }
 
-    activeReplay = {
+    const safeStart = Math.max(0, Number(start) || 0);
+    const safeEnd = Math.max(safeStart + 1.2, (Number(end) || safeStart + 2.5) + 0.25);
+    const hasRateOverride =
+      playbackRate != null &&
+      playbackRate !== '' &&
+      typeof playbackRate !== 'boolean' &&
+      Number.isFinite(Number(playbackRate)) &&
+      Number(playbackRate) > 0;
+    const clampedOverride = hasRateOverride
+      ? Math.max(0.5, Math.min(2.0, Number(playbackRate)))
+      : null;
+
+    const currentRate = ytController?.getPlaybackRate?.() ?? playbackRatePref;
+    const restoreState = {
+      englishCCEnabled,
+      chineseSubsEnabled,
+      playbackRate: Number.isFinite(currentRate) ? currentRate : playbackRatePref,
+      restoreCC: Boolean(forceCC),
+      restoreRate: hasRateOverride,
+    };
+
+    const replay = {
       start: safeStart,
       end: safeEnd,
       onDone,
       forceCC: Boolean(forceCC),
-      restoreCC,
+      restoreState,
       seekIssuedAt: Date.now(),
       seenBeforeEnd: false,
     };
+    activeReplay = replay;
 
     if (forceCC) {
+      englishCCEnabled = true;
+      chineseSubsEnabled = transcriptLines.length > 0;
+      ytController?.setCaptionsEnabled(true, 'en');
+      updateCaptionsUI();
       updateSubtitleDisplay(safeStart);
+    }
+
+    if (hasRateOverride) {
+      ytController?.setPlaybackRate?.(clampedOverride);
     }
 
     lastPolledTime = safeStart;
@@ -803,9 +857,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     // Return cancel function in case user clicks "Back to card" early
     return () => {
-      restoreReplayCC();
+      if (activeReplay !== replay) return;
+      restoreReplayState();
       activeReplay = null;
+      pendingSeek = null;
       ytController?.pause();
+      if (ytController?.isReady?.()) {
+        const cur = ytController.getCurrentTime();
+        currentTimeDisplay = cur;
+        lastPolledTime = cur;
+        timeReadoutEl.textContent = formatTime(cur);
+      }
     };
   }
 
@@ -818,6 +880,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     clearFadeTimer();
     ytController?.pause();
     triggeredClipIds.add(clip.id);
+    recentlyCompletedClipId = clip.id;
     subtitleOverlayEl.hidden = true;
 
     // Character clips open Apple Pencil handwriting directly (manual always, or auto stops marked Write in iPad Mode)
@@ -898,9 +961,18 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         await refreshClips();
       },
       onContinue(shouldResume) {
-        restoreReplayCC();
+        restoreReplayState();
         activeModal = null;
         activeReplay = null;
+        pendingSeek = null;
+        if (ytController?.isReady?.()) {
+          const cur = ytController.getCurrentTime();
+          currentTimeDisplay = cur;
+          lastPolledTime = cur;
+          timeReadoutEl.textContent = formatTime(cur);
+        }
+        triggeredClipIds.add(clip.id);
+        recentlyCompletedClipId = clip.id;
         updateSubtitleDisplay(currentTimeDisplay);
         updateSkipIntroButton(currentTimeDisplay);
         updateNextStopReadout(currentTimeDisplay);
@@ -966,7 +1038,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     // Handle active Replay Line auto-pause (wait until YouTube actually seeks back before checking end!)
     if (activeReplay) {
       if (activeReplay.forceCC) {
-        updateSubtitleDisplay(rawTime);
+        updateSubtitleDisplay(nowTime);
       }
       if (rawTime < activeReplay.end - 0.5) {
         activeReplay.seenBeforeEnd = true;
@@ -974,12 +1046,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       const graceExpired = nowMs - activeReplay.seekIssuedAt >= 1200;
       if ((activeReplay.seenBeforeEnd || graceExpired) && rawTime >= activeReplay.end && !pendingSeek) {
         const done = activeReplay.onDone;
-        restoreReplayCC();
+        restoreReplayState();
         activeReplay = null;
         ytController.pause();
+        currentTimeDisplay = rawTime;
+        lastPolledTime = rawTime;
+        timeReadoutEl.textContent = formatTime(rawTime);
         done?.();
+        return;
       }
-      lastPolledTime = rawTime;
+      lastPolledTime = nowTime;
       return;
     }
 
@@ -993,8 +1069,15 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     updateSkipIntroButton(nowTime);
     updateNextStopReadout(nowTime);
 
-    // Reset triggered stops if user sought back past them
+    // Reset triggered stops if user sought back past them (keep the just-completed stop suppressed
+    // until playback actually passes it or the user explicitly rewinds via seek controls)
     for (const clip of clips) {
+      if (clip.id === recentlyCompletedClipId) {
+        if (nowTime >= clip.timestamp + 0.5) {
+          recentlyCompletedClipId = null;
+        }
+        continue;
+      }
       if (triggeredClipIds.has(clip.id) && nowTime < clip.timestamp - 0.5) {
         triggeredClipIds.delete(clip.id);
       }
@@ -1161,6 +1244,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (duration > 0) target = Math.min(duration, target);
 
     if (deltaSeconds < 0) {
+      recentlyCompletedClipId = null;
       for (const c of clips) {
         if (c.timestamp > target - 0.5) {
           triggeredClipIds.delete(c.id);
@@ -1170,6 +1254,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       for (const c of clips) {
         if (c.timestamp <= target) {
           triggeredClipIds.add(c.id);
+          if (recentlyCompletedClipId === c.id) recentlyCompletedClipId = null;
         }
       }
     }
@@ -1229,6 +1314,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     if (action === 'seek') {
       const seekTarget = Math.max(0, clip.lineStart != null ? clip.lineStart : clip.timestamp);
+      recentlyCompletedClipId = null;
       for (const c of clips) {
         if (c.timestamp >= seekTarget) {
           triggeredClipIds.delete(c.id);
@@ -1300,6 +1386,30 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const muteToggleBtn = container.querySelector('#mute-toggle-btn');
   const volumeSlider = container.querySelector('#volume-slider');
   const volumeSliderFill = container.querySelector('#volume-slider-fill');
+  const speedCycleBtn = container.querySelector('#speed-cycle-btn');
+  const speedCycleLabel = container.querySelector('#speed-cycle-label');
+
+  function syncSpeedUI() {
+    if (!speedCycleBtn) return;
+    const label = `${playbackRatePref}×`;
+    if (speedCycleLabel) speedCycleLabel.textContent = label;
+    else speedCycleBtn.textContent = label;
+    const isModified = playbackRatePref !== 1;
+    speedCycleBtn.classList.toggle('is-active', isModified);
+    speedCycleBtn.setAttribute('aria-pressed', String(isModified));
+    speedCycleBtn.setAttribute('aria-label', `Playback speed ${label}. Tap to cycle speed.`);
+  }
+
+  async function cyclePlaybackSpeed() {
+    resetControlsTimer();
+    const idx = SPEED_CYCLE.indexOf(playbackRatePref);
+    playbackRatePref = SPEED_CYCLE[(idx + 1) % SPEED_CYCLE.length];
+    syncSpeedUI();
+    ytController?.setPlaybackRate?.(playbackRatePref);
+    await setSetting('playerPlaybackRate', playbackRatePref);
+  }
+
+  speedCycleBtn?.addEventListener('click', cyclePlaybackSpeed);
 
   function syncVolumeUI() {
     const effective = playerMuted ? 0 : playerVolume;
@@ -1389,6 +1499,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       savedIpadMode,
       savedMuted,
       savedVolume,
+      savedPlaybackRate,
       cachedTr,
     ] = await Promise.all([
       getVideo(videoId),
@@ -1401,6 +1512,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       getSetting('ipadMode', false),
       getSetting('playerMuted', false),
       getSetting('playerVolume', 100),
+      getSetting('playerPlaybackRate', 1),
       getTranscript(videoId),
     ]);
     if (destroyed) return;
@@ -1430,8 +1542,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         ? Math.max(0, Math.min(100, Number(savedVolume)))
         : 100;
     if (playerVolume > 0) lastNonZeroVolume = playerVolume;
+    playbackRatePref = normalizePlaybackRate(savedPlaybackRate);
     applySubtitlePositionUI();
     syncVolumeUI();
+    syncSpeedUI();
     transcriptLines = cachedTr?.lines || [];
     transcriptSource = cachedTr?.source || null;
     introWindows = detectIntroWindows(transcriptLines);
@@ -1469,6 +1583,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         initialEnglishCC: englishCCEnabled,
         initialMuted: playerMuted,
         initialVolume: playerVolume,
+        initialPlaybackRate: playbackRatePref,
         onStateChange: (state) => {
           if (destroyed) return;
           const t = ytController?.getCurrentTime?.() ?? currentTimeDisplay;
@@ -1498,6 +1613,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         },
       });
       if (destroyed) return;
+
+      ytController?.setPlaybackRate?.(playbackRatePref);
 
       const ytTitle = ytController?.getVideoTitle();
       const ytDuration = ytController?.getDuration?.() || 0;
@@ -1568,6 +1685,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       stopPolling();
       activeModal?.close?.();
       activeModal = null;
+      restoreReplayState();
       activeReplay = null;
       document.body.classList.remove('modal-open');
       ytController?.destroy?.();
