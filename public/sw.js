@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dramaclip-shell-v40';
+const CACHE_NAME = 'dramaclip-shell-v41';
 const SLOW_NETWORK_MS = 3000;
 const APP_SHELL = [
   '/',

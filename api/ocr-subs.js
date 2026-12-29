@@ -83,27 +83,26 @@ function buildLookRequest(moments) {
   };
 }
 
-// Longer clips, or four or ten pictures a second, and Gemini loses count of where the change was
-const LOOK_SECONDS = 2;
-const PICTURES_PER_SECOND = 8;
-const PICTURES = Array.from({ length: LOOK_SECONDS * PICTURES_PER_SECOND }, (_, i) => `p${i + 1}`);
+// Of a longer clip Gemini only says roughly where the change was, often right in the middle
+const LOOK_SECONDS = 1;
+const PICTURES = Array.from({ length: 8 }, (_, i) => `p${i + 1}`);
 
 /**
  * One look a second leaves half a second of doubt about when a subtitle appears. This goes through
- * the two seconds around that moment picture by picture. It only has to tell known subtitles apart,
- * so small pictures will do.
+ * single seconds picture by picture. It only has to tell subtitles apart that were read before, so
+ * small pictures will do.
  */
 function buildCloseLookRequest(moments) {
   return {
     label: 'Clip',
-    clips: moments.map((at) => ({ from: at, to: at + LOOK_SECONDS, fps: PICTURES_PER_SECOND })),
+    clips: moments.map((at) => ({ from: at, to: at + LOOK_SECONDS, fps: PICTURES.length / LOOK_SECONDS })),
     resolution: 'MEDIA_RESOLUTION_LOW',
     schema: answerWith('answers', {
       n: { type: 'INTEGER' },
       ...Object.fromEntries(PICTURES.map((name) => [name, STRING])),
     }),
     prompt: [
-      `These are ${moments.length} very short clips from one Chinese drama. Each clip has ${PICTURES.length} pictures, ${PICTURES_PER_SECOND} for every second. Look at every picture like a photo and ignore any sound.`,
+      `These are ${moments.length} very short clips from one Chinese drama. Each clip has ${PICTURES.length} pictures and lasts one second. Look at every picture like a photo and ignore any sound.`,
       'The drama has Chinese subtitles burned into the picture: one short row of text near the bottom of the frame. In many clips the subtitle changes, appears or disappears between two pictures.',
       `Write one entry for every clip, in order. "n" is the number of the clip. "p1" to "p${PICTURES.length}" are the subtitles printed in its ${PICTURES.length} pictures, in order: copy the characters exactly, or write an empty string when a picture has no subtitle.`,
       '',
@@ -232,10 +231,10 @@ function extractAnswers(rawText) {
   return [parsed, parsed?.answers, parsed?.lines].find(Array.isArray) || [];
 }
 
-/** Up to 10 whole seconds, which is also the most clips Gemini takes at once. */
-function cleanMoments(moments) {
+/** Up to 10 moments, which is also the most clips Gemini takes at once. */
+function cleanMoments(moments, step) {
   return (Array.isArray(moments) ? moments : String(moments || '').split(','))
-    .map((at) => Math.floor(parseFloat(at)))
+    .map((at) => Math.floor(parseFloat(at) / step) * step)
     .filter((at) => at >= 0)
     .slice(0, 10);
 }
@@ -245,8 +244,8 @@ const lettersOf = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{
 /** Put each answer on its own cue, trusting the copied time and translation over the running number. */
 function readingFor(cues, answers) {
   const texts = cues.map(() => '');
-  // Very rarely a stray token such as "mnie" lands between the characters
-  const read = closeUp(answers.map(({ t }) => String(t || '').replace(/(?<![A-Za-z])[a-z]{2,}(?![A-Za-z])/g, '')));
+  // Very rarely a stray token in another language lands between the characters
+  const read = closeUp(answers.map(({ t }) => t)).map((t) => t.replace(/\s*(?<![A-Za-z])[a-z]{2,}(?![A-Za-z])\s*/g, ' ').trim());
   let answered = 0;
   for (const [k, { n, s, en }] of answers.entries()) {
     const time = parseTimestampValue(s);
@@ -270,7 +269,7 @@ function readingFor(cues, answers) {
 
 /**
  * { videoId, mode: 'look', moments }                             what is printed on screen at a few moments
- * { videoId, mode: 'time', moments }                             the same picture by picture, for two seconds each
+ * { videoId, mode: 'time', moments }                             the same picture by picture, for one second each
  * { videoId, mode: 'read' | 'listen', startSeconds, endSeconds } a part of the video, second by second
  * { videoId, mode: 'read' | 'listen', cues }                     the same with exact times, see buildCueRequest
  * By POST, or by GET for all but the last. A part always reads the same, so GET answers are kept for
@@ -308,7 +307,7 @@ export default async function handler(req, res) {
   }
 
   const isCloseLook = body.mode === 'time';
-  const moments = isCloseLook || body.mode === 'look' ? cleanMoments(body.moments) : [];
+  const moments = isCloseLook || body.mode === 'look' ? cleanMoments(body.moments, isCloseLook ? 0.5 : 1) : [];
   const cues = cleanCues(body.cues);
   const startSeconds = Math.max(0, Math.floor(Number(body.startSeconds) || 0));
   // Without a mode it is an app that was opened before the last update, and that wants three minutes
@@ -367,7 +366,8 @@ export default async function handler(req, res) {
       disableThinking: true,
       models,
       busyRetries: 5,
-      perAttemptTimeoutMs: isCloseLook ? 18000 : 28000,
+      // A close look takes two to five seconds, unless the model hangs
+      perAttemptTimeoutMs: isCloseLook ? 8000 : 28000,
       maxTotalMs: 48000,
     });
 

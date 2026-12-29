@@ -89,6 +89,17 @@ test('waits out an overloaded model', async (t) => {
   assert.equal(new Set(calls).size, 1);
 });
 
+test('no answer in time counts as overloaded too', async (t) => {
+  const hang = (url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  let asked = 0;
+  mockModels();
+  globalThis.fetch = (url, opts) => (++asked < 3 ? hang(url, opts) : answer('ok'));
+  const { rawText } = await passTime(t, () =>
+    callGeminiGenerate({ apiKey: 'k', contents: [], models: ['slow a', 'slow b'], busyRetries: 2, perAttemptTimeoutMs: 5000 })
+  );
+  assert.deepEqual([rawText, asked], ['ok', 3]);
+});
+
 test('models that are equally good take over from each other', async (t) => {
   const ask = (models, more) => callGeminiGenerate({ apiKey: 'k', contents: [], models, ...more });
   let calls = mockModels(busy, () => answer('from b'));
@@ -225,10 +236,22 @@ test('a quick look returns one text per picture', async () => {
 
 test('a close look returns every picture of every clip', async () => {
   const pictures = (n, texts) => ({ n, ...Object.fromEntries(texts.map((t, i) => [`p${i + 1}`, t])) });
-  const change = [...Array(6).fill('你好'), ...Array(10).fill('我 们 走 吧')];
-  mockModels(() => answer(JSON.stringify({ answers: [pictures(2, Array(16).fill('')), pictures(1, change)] })));
-  const { payload } = await ask({ mode: 'time', moments: '100,200' });
-  assert.deepEqual(payload.texts, [[...Array(6).fill('你好'), ...Array(10).fill('我们走吧')], Array(16).fill('')]);
+  const change = [...Array(3).fill('你好'), ...Array(5).fill('我 们 走 吧')];
+  mockModels(() => answer(JSON.stringify({ answers: [pictures(2, Array(8).fill('')), pictures(1, change)] })));
+  let sent;
+  const send = globalThis.fetch;
+  globalThis.fetch = (url, opts) => {
+    if (opts?.body) sent = JSON.parse(opts.body);
+    return send(url, opts);
+  };
+  const { payload } = await ask({ mode: 'time', moments: '100,200.5' });
+  assert.deepEqual(payload.texts, [[...Array(3).fill('你好'), ...Array(5).fill('我们走吧')], Array(8).fill('')]);
+  // One second each, from half a second too
+  const clips = sent.contents[0].parts.filter((part) => part.videoMetadata).map((part) => part.videoMetadata);
+  assert.deepEqual(clips, [
+    { startOffset: '100s', endOffset: '101s', fps: 8 },
+    { startOffset: '200.5s', endOffset: '201.5s', fps: 8 },
+  ]);
 
   mockModels(() => answer(JSON.stringify({ answers: [pictures(1, change)] })));
   assert.equal((await ask({ mode: 'time', moments: [100, 200] })).code, 502);

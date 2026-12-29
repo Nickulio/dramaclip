@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   cardsFromSeconds,
+  closeUp,
   mergeOcrLines,
   normalizeChunkLines,
   parseTimestampValue,
@@ -68,6 +69,13 @@ test('closes up answers with a space between all characters', () => {
   // Saved before this was noticed
   const saved = scene.slice(0, 3).map((text, i) => ({ start: 1090 + 2 * i, dur: 2, text }));
   assert.deepEqual(texts(mergeOcrLines(saved)), closed.slice(0, 3));
+
+  // From The Truth Within: nearly all, and a slip into Polish
+  assert.deepEqual(closeUp(['你 怎么 来 了', '我 是 河 城市 公 安 局', '跟 mnie 一点关系都没有']), [
+    '你怎么来了',
+    '我是河城市公安局',
+    '跟我一点关系都没有',
+  ]);
 
   // Ordinary answers keep the gaps they have
   const plain = ['没事 您穿着短裙不方便', '妈 爸', '好 谢谢', '701房 明白', '来 来 来'];

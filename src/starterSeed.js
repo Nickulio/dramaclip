@@ -82,8 +82,12 @@ async function upgradeSavedTimings(preAnalyzed) {
   let upgraded = false;
   // All episodes in one pass, because the manual sync nudge they reset is shared between them
   for (const ep of STARTER_SERIES.episodes) {
-    const epData = preAnalyzed?.episodes?.[ep.id];
-    if (epData?.timingVersion && (await upgradeEpisodeTiming(ep.id, epData))) upgraded = true;
+    const { lines, timingVersion } = preAnalyzed?.episodes?.[ep.id] || {};
+    if (!timingVersion) continue;
+    const isUpgraded = await upgradeEpisodeTiming(ep.id, (saved) =>
+      (saved.timingVersion || 0) < timingVersion ? { lines, timingVersion } : null
+    );
+    upgraded = upgraded || isUpgraded;
   }
   return upgraded;
 }

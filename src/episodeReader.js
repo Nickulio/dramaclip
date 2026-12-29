@@ -3,8 +3,7 @@
  * say when each subtitle is up, and Gemini reads the Chinese off the screen. What is needed differs
  * per video, so a quick look at a few moments comes first.
  */
-import { getSetting, getTranscript, setSetting, upgradeEpisodeTiming } from './db.js';
-import { matchToScreen, planParts, snapToCues } from './captionClock.js';
+import { matchToScreen, planParts } from './captionClock.js';
 import { mergeOcrLines } from './ocrLines.js';
 import { similarity } from './retimeStops.js';
 
@@ -12,7 +11,6 @@ const ROUGH_PART_SECONDS = 90;
 const LOOKS = 5;
 // Nobody says this many characters in the one second a picture is taken from, so they must be printed
 const TOO_LONG_TO_HEAR = 9;
-const HOUR = 60 * 60 * 1000;
 
 const chineseOnly = (text) => String(text || '').replace(/[^\u3400-\u4DBF\u4E00-\u9FFF]/g, '');
 
@@ -106,22 +104,4 @@ export function joinParts(lines, isExact) {
   if (!isExact) return mergeOcrLines(lines);
   const sorted = [...lines].sort((a, b) => a.start - b.start);
   return sorted.filter((line, i) => i === 0 || line.start > sorted[i - 1].start);
-}
-
-/**
- * Give an episode that could only be timed by eye the exact times of its captions, once YouTube
- * shares them. Costs nothing: the Chinese has been read already. True if the times got better.
- */
-export async function improveSavedTiming(videoId) {
-  const saved = await getTranscript(videoId);
-  if (saved?.source !== 'gemini-ocr' || saved.timingVersion >= CAPTION_TIMING_VERSION || !saved.lines?.length) return false;
-  const nextCheckKey = `timingCheck:${videoId}`;
-  if (Date.now() < (await getSetting(nextCheckKey, 0))) return false;
-
-  const { status, cues } = await fetchCaptions(videoId);
-  await setSetting(nextCheckKey, Date.now() + (status === 'ok' ? 72 : 1) * HOUR);
-  const rough = mergeOcrLines(saved.lines);
-  const lines = snapToCues(rough, cues);
-  if (lines === rough) return false;
-  return upgradeEpisodeTiming(videoId, { lines, timingVersion: CAPTION_TIMING_VERSION });
 }

@@ -154,9 +154,11 @@ async function askModel({ apiKey, model, contents, generationConfig, disableThin
         message: `HTTP ${resp.status}: ${brief}`,
       };
     } catch (err) {
-      const message =
-        err?.name === 'AbortError' ? `timed out after ${Math.round(timeoutMs / 1000)}s` : err?.message || String(err);
-      return { status: 502, message };
+      // No answer in time is just another way to be overloaded
+      if (err?.name === 'AbortError') {
+        return { status: 503, message: `timed out after ${Math.round(timeoutMs / 1000)}s` };
+      }
+      return { status: 502, message: err?.message || String(err) };
     } finally {
       clearTimeout(timer);
     }

@@ -11,7 +11,7 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
     - Burned-in Chinese is read caption by caption, so pinyin appears and leaves with the text on screen.
     - A Chinese caption track is used as is, but only if it says the same as the picture. Some are machine translated back from English.
     - Nothing Chinese to read anywhere: the dialogue is written down by ear.
-    - No captions at all: the picture is read second by second, which is good to about half a second.
+    - No captions at all: the picture is read second by second. Those times are off by half a second and more, so every line then gets a close look, eight pictures a second ([`src/closeLook.js`](src/closeLook.js)). It runs in the background, a few minutes ahead of the learner ([`src/timing.js`](src/timing.js)). Measured on three dramas, nine in ten lines then start within 0.2 seconds of the burned-in text.
   - Two small Gemini models share the reading. When one is overloaded or used up, the other takes over ([`api/_gemini.js`](api/_gemini.js)).
   - Every part is saved to IndexedDB as it comes in, so an interrupted episode carries on where it stopped. Uploading an `.srt`/`.vtt` file works too, and one in another language gives the exact times.
   - Preview and prune the chosen stops, adjust stop count, or tap **I know this** on words you already know before watching.

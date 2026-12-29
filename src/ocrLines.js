@@ -33,13 +33,17 @@ export function parseTimestampValue(value) {
 }
 
 /**
- * Now and then a whole answer comes back with a space between all characters, and no word could be
- * found in it. Close those up, but keep a gap that is wider than the rest: that one is real.
+ * Now and then a whole answer comes back with a space between all characters, or nearly all, and no
+ * word could be found in it. Close those up, but keep a gap that is wider than the rest: that one is real.
  */
 export function closeUp(texts) {
-  const clean = texts.map((text) => String(text ?? '').trim());
-  const isSpacedOut = (text, least) =>
-    hanziCount(text) >= least && text.split(/\s+/).every((piece) => hanziCount(piece) <= 1);
+  // Gemini sometimes slips into Polish for 我
+  const clean = texts.map((text) => String(text ?? '').replace(/\s*mnie\s*/g, '我').trim());
+  const isSpacedOut = (text, least) => {
+    const pieces = text.split(/\s+/);
+    if (pieces.length >= 4 && hanziCount(text) < 2 * pieces.length) return true;
+    return hanziCount(text) >= least && pieces.every((piece) => hanziCount(piece) <= 1);
+  };
   // Two or three characters, as in "妈 爸", only tell in the company of a longer line
   const least = clean.some((text) => isSpacedOut(text, 4)) ? 2 : Infinity;
   return clean.map((text) =>

@@ -15,10 +15,10 @@ import { openPauseQuizModal } from '../components/pauseQuizModal.js';
 import { openQuizModal } from '../components/quizModal.js';
 import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
-import { improveSavedTiming } from '../episodeReader.js';
 import { stopTiming } from '../retimeStops.js';
 import { mergeOcrLines } from '../ocrLines.js';
 import { upgradeStarterTiming } from '../starterSeed.js';
+import { keepImprovingTiming } from '../timing.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { escapeHtml, formatTime, gradeLabel } from '../utils.js';
 import { createYouTubeController, loadYouTubeAPI, YT_STATE } from '../youtube.js';
@@ -31,6 +31,13 @@ const zhWordSegmenter =
   typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
     ? new Intl.Segmenter('zh', { granularity: 'word' })
     : null;
+
+/** Better times for some lines arrive every few seconds. Their pinyin stays the same, so work it out once. */
+const pinyinCache = new Map();
+function pinyinOf(text) {
+  if (!pinyinCache.has(text)) pinyinCache.set(text, computePinyin(text, { type: 'all' }));
+  return pinyinCache.get(text);
+}
 
 /**
  * Build strictly non-overlapping display subtitle segments with accurate full-line pinyin.
@@ -52,7 +59,7 @@ function buildDisplaySubtitleSegments(lines, { lockToCards = false, maxChars = 1
     const end = Math.max(start + 0.2, Math.min(rawEnd, nextStart));
 
     // Compute pinyin across the FULL line so tone sandhi and polyphones stay exact
-    const pyItems = computePinyin(rawText, { type: 'all' });
+    const pyItems = pinyinOf(rawText);
     const fullChars = pyItems.map((it) => ({
       ch: it.origin || '',
       py: it.isZh ? it.pinyin || '' : it.origin || '',
@@ -297,6 +304,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let activeReplay = null; // { start, end, onDone, forceCC, restoreState, seekIssuedAt, seenBeforeEnd }
   let pendingSeek = null; // { target, expiresAt }
   let recentlyCompletedClipId = null;
+  let stopImproving = null;
+  let clipsListHtml = '';
 
   // Track quiz triggers: once per pass, reset when user seeks back past a clip
   const triggeredClipIds = new Set();
@@ -977,6 +986,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     updateNextStopReadout(currentTimeDisplay);
 
     if (clips.length === 0) {
+      clipsListHtml = '';
       clipsListEl.innerHTML = `
         <div class="clips-empty">
           <p>No phrases yet. Tap Words &amp; Subtitles to pick some, or Manual Clip to save your own.</p>
@@ -985,7 +995,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       return;
     }
 
-    clipsListEl.innerHTML = clips
+    const html = clips
       .map((clip) => {
         const metaTags = [];
         if (clip.phraseLabel) {
@@ -1082,6 +1092,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         `;
       })
       .join('');
+    // Better times arrive in the background, and must not pull a row away from under a finger
+    if (html === clipsListHtml) return;
+    clipsListHtml = html;
+    clipsListEl.innerHTML = html;
   }
 
   function applyTranscript(record) {
@@ -1099,13 +1113,20 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     lastSubtitleText = '';
   }
 
-  /** An episode timed by eye gets the exact times as soon as YouTube shares them, even mid-watch. */
-  async function improveTimingInBackground() {
-    if (!(await improveSavedTiming(videoId)) || destroyed) return;
-    applyTranscript(await getTranscript(videoId));
-    subtitleSyncOffset = 0;
+  /** Better times arrive while the episode plays, see timing.js. */
+  async function showImprovedTiming() {
+    const [record, offset] = await Promise.all([getTranscript(videoId), getSetting('subtitleSyncOffset', 0)]);
+    if (destroyed) return;
+    applyTranscript(record);
+    subtitleSyncOffset = Number(offset) || 0;
+    const now = currentTimeDisplay;
+    const passed = new Set(clips.filter((c) => triggeredClipIds.has(c.id) && c.timestamp <= now).map((c) => c.id));
     await refreshClips();
-    if (!destroyed) updateCaptionsUI();
+    if (destroyed) return;
+    // A stop that just moved a little later must not come up a second time
+    const again = clips.find((c) => passed.has(c.id) && c.timestamp > now);
+    if (again) recentlyCompletedClipId = again.id;
+    updateCaptionsUI();
   }
 
   async function refreshClips() {
@@ -2105,7 +2126,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     updateCaptionsUI();
     updateSkipIntroButton(previewResumeTime);
     updateSubtitleDisplay(previewResumeTime);
-    improveTimingInBackground().catch(() => {});
+    stopImproving = keepImprovingTiming(videoId, {
+      getPosition: () => currentTimeDisplay,
+      onImproved: showImprovedTiming,
+    });
 
     try {
       // The API script can take seconds: never mount into the page that replaced this one
@@ -2216,6 +2240,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   return {
     destroy() {
       destroyed = true;
+      stopImproving?.();
       document.removeEventListener('click', handleDocumentClick);
       window.removeEventListener('keydown', handleKeydown);
       if (currentTimeDisplay >= 5 && !pendingSeek) {

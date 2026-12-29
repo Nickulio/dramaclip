@@ -14,20 +14,23 @@ import {
   setSetting,
 } from '../db.js';
 import { loadLexicalData } from '../dictionary.js';
+import { CLOSE_LOOK_TIMING_VERSION } from '../closeLook.js';
 import {
   CAPTION_TIMING_VERSION,
   fetchCaptions,
-  improveSavedTiming,
   joinParts,
   judgePictures,
   pickLongLines,
   pickMoments,
   planReading,
 } from '../episodeReader.js';
+import { askGemini } from '../gemini.js';
 import { icon } from '../icons.js';
-import { buildCues, snapToCues } from '../captionClock.js';
+import { buildCues } from '../captionClock.js';
+import { retimeStop } from '../retimeStops.js';
 import { decodeSubtitleBytes, hasChinese, parseSrtOrVtt } from '../subtitles.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
+import { keepImprovingTiming } from '../timing.js';
 import { escapeHtml, formatTime } from '../utils.js';
 import { probeVideo } from '../youtube.js';
 
@@ -42,22 +45,6 @@ function highlightWordInSentence(sentence, word) {
   const match = escapeHtml(sentence.slice(idx, idx + word.length));
   const after = escapeHtml(sentence.slice(idx + word.length));
   return `${before}<mark class="word-highlight">${match}</mark>${after}`;
-}
-
-/** What to say when a part can't be read, when to try again, and whether every other part would fail too. */
-function describeOcrFailure(status, data) {
-  if (data?.code === 'DAILY_QUOTA') {
-    return { message: "Gemini's free limit for today is used up.", when: ' tomorrow', isFinal: true };
-  }
-  if (data?.code === 'NO_API_KEY') return { message: data.error, when: '', isFinal: true };
-  if (status === 429) {
-    return { message: 'Gemini needs a short break from us.', when: ' in a few minutes', isFinal: true };
-  }
-  if (status >= 400 && status < 500) {
-    return { message: "Gemini can't open this video. It may be private or restricted.", when: '', isFinal: true };
-  }
-  const message = status === 0 ? 'The connection dropped.' : 'Gemini is too busy right now.';
-  return { message, when: ' in a few minutes', isFinal: false };
 }
 
 export function renderAnalyzeView(container, { videoId, onBack, onStartWatching }) {
@@ -75,6 +62,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let sessionExcludedWords = new Set();
   let activePracticeModal = null;
   let analysisRunId = 0;
+  let stopImproving = null;
   const spotlightTimers = new Set();
 
   // Reading control. Finished parts are kept on the device so Retry never reads (or pays for) them twice.
@@ -527,21 +515,6 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     }
   }
 
-  async function sleepWithAbort(ms, signal) {
-    return new Promise((resolve, reject) => {
-      if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'));
-      const timer = setTimeout(() => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve();
-      }, ms);
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(new DOMException('Aborted', 'AbortError'));
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
-    });
-  }
-
   function showTitle() {
     const title = String(video.title || '').replace(/\s*—\s*/g, ' · ');
     titleEl.textContent = title;
@@ -555,40 +528,6 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (!destroyed) showTitle();
   }
 
-  /** Ask Gemini. Waits out the short breaks it needs, and gives up with a reason we can show. */
-  async function askGemini(request, signal, { onWait = () => {}, tries = 6 } = {}) {
-    for (let attempt = 1; ; attempt++) {
-      let status = 0;
-      let data = {};
-      try {
-        // Answers to GET are kept on the server, so another device gets the same episode for free.
-        // Exact times are too long for a link.
-        const resp = await (request.cues
-          ? fetch('/api/ocr-subs', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal,
-              body: JSON.stringify({ videoId, ...request }),
-            })
-          : fetch(`/api/ocr-subs?${new URLSearchParams({ videoId, ...request })}`, { signal }));
-        data = await resp.json().catch(() => ({}));
-        if (resp.ok && (data.lines || data.texts)) return data;
-        status = resp.ok ? 0 : resp.status;
-      } catch (err) {
-        if (signal.aborted) throw err;
-        // Dropped connection, or an iPad that went to sleep: try again like for a busy server
-      }
-
-      const failure = describeOcrFailure(status, data);
-      const isShortBreak = status === 429 && data?.code !== 'DAILY_QUOTA';
-      if ((failure.isFinal && !isShortBreak) || attempt >= tries) throw failure;
-
-      const waitSeconds = Math.min(60, Math.max(attempt * 5, Number(data?.retryAfterSeconds) || 0));
-      onWait(waitSeconds);
-      await sleepWithAbort(waitSeconds * 1000, signal);
-    }
-  }
-
   /**
    * Read the episode's Chinese off the screen, from a pasted link to finished subtitles without
    * any questions asked. Picks up where an earlier attempt stopped.
@@ -597,6 +536,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   async function readEpisode({ isBurnedIn = false } = {}) {
     closePracticeModal();
     cancelOcr();
+    stopImproving?.();
     const myController = new AbortController();
     ocrAbortController = myController;
     const { signal } = myController;
@@ -676,7 +616,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
       const readPart = async (part, mode) => {
         const range = isExact ? { cues: part.cues } : { startSeconds: part.start, endSeconds: part.end };
-        const { lines } = await askGemini({ mode, ...range }, signal, { onWait });
+        const { lines } = await askGemini(videoId, { mode, ...range }, { signal, onWait });
         return lines;
       };
 
@@ -703,7 +643,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           const cards = isExact ? null : sampledCards();
           const moments = isExact ? pickMoments(captions.cues) : pickLongLines(cards);
           const { texts } =
-            moments.length > 0 ? await askGemini({ mode: 'look', moments }, signal, { onWait }) : { texts: [] };
+            moments.length > 0 ? await askGemini(videoId, { mode: 'look', moments }, { signal, onWait }) : { texts: [] };
           // Lines, but hardly a long one to go by? Nearly every drama has its Chinese burned in
           const isUnclear = cards?.length > 0 && moments.length < 3;
           verdict = isUnclear ? 'read' : judgePictures({ moments, texts, chinese: captions.chinese, cards });
@@ -764,7 +704,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       }
 
       const record = needsReading
-        ? await finishReading(verdict, isExact, signal)
+        ? describeReading(verdict, isExact)
         : {
             ...captions.chinese,
             source: verdict === 'captions-on-screen' ? 'gemini-ocr' : 'youtube',
@@ -801,10 +741,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   function describeWork(verdict, isExact) {
     const work = verdict === 'listen' ? 'Writing down the Chinese by ear, as none is shown on screen.' : 'Reading the Chinese on screen.';
     if (isExact) return `${work} This video's own captions give the exact times, so pinyin will land right with it.`;
+    if (verdict === 'read') return `${work} After that, each line gets timed to the picture while you watch.`;
     if (captions.status === 'ok') {
       return `${work} This video has no captions to take exact times from, so pinyin will be close but not perfect.`;
     }
-    return `${work} YouTube isn't sharing the exact times right now, so we'll ask again when we're done.`;
+    return `${work} YouTube isn't sharing this video's exact times right now, so pinyin will be close but not perfect.`;
   }
 
   /** Turn everything read so far into a transcript. */
@@ -819,22 +760,14 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     };
   }
 
-  /** If YouTube held its caption times back when we started, ask once more now that we are done. */
-  async function finishReading(verdict, isExact, signal) {
-    const record = describeReading(verdict, isExact);
-    if (isExact || captions.status === 'ok') return record;
-    const { cues } = await fetchCaptions(videoId, signal);
-    const lines = snapToCues(record.lines, cues);
-    return lines === record.lines ? record : { ...record, lines, timingVersion: CAPTION_TIMING_VERSION };
+  function describeTiming({ source, timingVersion }) {
+    if (timingVersion >= CAPTION_TIMING_VERSION) return 'exact timing';
+    if (source !== 'gemini-ocr') return 'approximate timing';
+    return timingVersion >= CLOSE_LOOK_TIMING_VERSION ? 'timed to the picture' : 'timed to the picture as you watch';
   }
 
-  function renderPreviewList() {
-    const count = previewStops.length;
-    previewTitleEl.textContent =
-      count === 1
-        ? '1 phrase picked for this episode'
-        : `${count} phrases picked for this episode`;
-
+  /** The line below the heading. Better times can arrive while it is on screen. */
+  function renderPreviewMeta() {
     const sourceLabel =
       {
         'gemini-ocr': 'On-screen subtitles',
@@ -848,9 +781,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       sourceLabel,
       `${episodeStats?.totalLines || 0} lines`,
     ];
-    if (/^gemini/.test(transcript?.source)) {
-      parts.push(transcript.timingVersion > 0 ? 'exact timing' : 'approximate timing');
-    }
+    if (/^gemini/.test(transcript?.source)) parts.push(describeTiming(transcript));
     if (episodeStats?.durationSeconds > 0) {
       parts.push(formatTime(episodeStats.durationSeconds));
     }
@@ -858,9 +789,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       parts.push(`${episodeStats.knownPercent}% basic or known words`);
     }
     parts.push(`at least ${minSpacingSeconds}s apart`);
-    if (ipadMode && count > 0) {
+    if (ipadMode && previewStops.length > 0) {
       const writeCount = previewStops.filter((s) => s.type === 'character').length;
-      const translateCount = count - writeCount;
+      const translateCount = previewStops.length - writeCount;
       parts.push(`iPad Mode: ${writeCount} write · ${translateCount} translate`);
     }
 
@@ -875,8 +806,17 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       : transcript?.source === 'gemini-ocr'
         ? 'Read again'
         : 'Read burned-in subs';
-    // Nothing to gain from reading it again when the times are exact already
-    previewOcrBtn.hidden = transcript?.source === 'gemini-ocr' && transcript.timingVersion > 0;
+    // Nothing to gain from reading it all again when it is timed well already
+    previewOcrBtn.hidden = !isPartial && transcript?.source === 'gemini-ocr' && transcript.timingVersion > 0;
+  }
+
+  function renderPreviewList() {
+    const count = previewStops.length;
+    previewTitleEl.textContent =
+      count === 1
+        ? '1 phrase picked for this episode'
+        : `${count} phrases picked for this episode`;
+    renderPreviewMeta();
 
     if (ipadToggleBtn && ipadToggleLabel) {
       ipadToggleBtn.classList.toggle('is-active', ipadMode);
@@ -1076,9 +1016,23 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       .join('');
   }
 
+  /** Better times arrive while the learner looks through the phrases, see timing.js. */
+  function startImproving() {
+    stopImproving = keepImprovingTiming(videoId, {
+      getPosition: () => video?.lastPosition || 0,
+      onImproved: async () => {
+        const saved = await getTranscript(videoId);
+        if (destroyed || !saved) return;
+        transcript = saved;
+        renderPreviewMeta();
+      },
+    });
+  }
+
   async function runAnalysisOnTranscript(tr) {
     const myRun = ++analysisRunId;
     transcript = tr;
+    startImproving();
     showOnly('progress');
     setStepState('transcript', 'done', `Chinese subtitles ready (${tr.lines.length} lines)`);
     setStepState('dictionary', 'active');
@@ -1223,7 +1177,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     headerStartBtn.disabled = true;
     footerStartBtn.disabled = true;
     try {
-      await replaceAutoClipsForVideo(videoId, stopsToSave);
+      // Times may have become better since the phrases were picked
+      const { untimed, lines } = (await getTranscript(videoId)) || {};
+      await replaceAutoClipsForVideo(videoId, untimed ? stopsToSave.map((stop) => retimeStop(stop, lines)) : stopsToSave);
       if (!destroyed) {
         onStartWatching?.(videoId);
       }
@@ -1521,10 +1477,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       await readEpisode();
       return;
     }
-    // Timed by eye before? See if YouTube shares the exact times today
-    const isImproved = await improveSavedTiming(videoId).catch(() => false);
-    if (destroyed) return;
-    await runAnalysisOnTranscript(isImproved ? await getTranscript(videoId) : savedTr);
+    await runAnalysisOnTranscript(savedTr);
   }
 
   init();
@@ -1532,6 +1485,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   return {
     destroy() {
       destroyed = true;
+      stopImproving?.();
       analysisRunId += 1;
       for (const timer of spotlightTimers) {
         window.clearTimeout(timer);

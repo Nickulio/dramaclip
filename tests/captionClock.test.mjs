@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildCues, cardsFromReading, matchToScreen, planParts, snapToCues } from '../src/captionClock.js';
+import { buildCues, cardsFromReading, matchToScreen, planParts } from '../src/captionClock.js';
 
 const line = (start, end, text) => ({ start, dur: end - start, text });
 const spans = (cards) => cards.map(({ start, dur, text }) => [start, Number((start + dur).toFixed(2)), text]);
@@ -45,14 +45,4 @@ test('a track translated back from English is told apart from the real one', () 
   const screen = [{ start: 10, dur: 1, text: '到站了' }, { start: 20, dur: 1, text: '江棉一厂' }];
   assert.equal(matchToScreen([line(9.5, 12, '到站了'), line(19.5, 22, '江棉一厂')], screen), 1);
   assert.ok(matchToScreen([line(9.5, 12, '我们到了'), line(19.5, 22, '江城第一纺织厂')], screen) < 0.8);
-});
-
-test('late captions fix the times but never touch the words', () => {
-  const texts = ['你好', '今天真冷', '我们回家吧', '快点', '等等我', '好的'];
-  const cues = texts.map((_, i) => [i * 2.5 + 0.4, i * 2.5 + 2.1, `English ${i}`]);
-  const rough = texts.map((text, i) => ({ start: Math.round(i * 2.5), dur: 2, text }));
-  const snapped = snapToCues(rough, cues);
-  assert.deepEqual(snapped.map((c) => c.text), texts);
-  assert.deepEqual(snapped.map((c) => c.start), cues.map(([start]) => start));
-  assert.equal(snapToCues(rough, []), rough);
 });
