@@ -78,7 +78,10 @@ async function load() {
       },
     }),
   ]);
-  return { tokenizer, model };
+  const ai = { tokenizer, model };
+  // The first question takes many seconds, because the graphics chip gets set up for it. So ask one now
+  await lean(ai, { hanzi: '你好', meaning: 'hello', answer: 'hi' });
+  return ai;
 }
 
 function write(tokenizer, messages) {

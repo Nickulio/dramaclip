@@ -58,7 +58,7 @@ export async function startTutor() {
 
 /** How it leans between right, almost and wrong, or null when there is no tutor. See judge.js. */
 export const askTutorToJudge = ({ hanzi }, { answer, meaning, scene }) =>
-  tutor.ask({ isJudging: true, hanzi, answer, meaning, scene }, { patienceMs: 8000 });
+  tutor.ask({ isJudging: true, hanzi, answer, meaning, scene }, { patienceMs: 4000 });
 
 /** What it wrote so far, without a half sentence at the end when `isDone`. */
 function tidy(text, isDone) {
