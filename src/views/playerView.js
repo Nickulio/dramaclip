@@ -1010,6 +1010,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       syncValueBtn.textContent = `${sign}${subtitleSyncOffset.toFixed(1)}s`;
     }
 
+    shellEl.classList.toggle('has-en-cc', englishCCEnabled);
+
     // Popover English CC row
     toggleEnCCBtn.setAttribute('aria-checked', String(englishCCEnabled));
     enCCStateEl.textContent = englishCCEnabled ? 'ON' : 'OFF';
