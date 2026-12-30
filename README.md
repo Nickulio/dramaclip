@@ -34,8 +34,13 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
 - **Pause Quiz & Teach Card**
   - Automatically pauses right *after* each chosen subtitle line finishes so you hear the word in context first.
   - **"What does this mean?"** paper flashcard shows large serif hanzi (pinyin hidden by default behind **Show pinyin**), **Replay line** (seeks back to the start of that line and replays it before returning to the card), **I don't know**, and an English answer box compatible with **Apple Pencil Scribble**, keyboard dictation, and optional **Web Speech API** voice input (`webkitSpeechRecognition`, `en-US`, shown when supported).
-  - Answers are checked on the device ([`src/grader.js`](src/grader.js)): instantly, offline, and without any request to Gemini, however many people watch. `public/data/answers.json` holds right answers, almost right ones and typical mix-ups for every phrase, and typos and other forms of a word count too. Every other answer goes to a small AI on the same device ([`src/smallAi.js`](src/smallAi.js), a sentence comparison model of about 90 MB that is downloaded once and then works offline). The learner can overrule it. Until it is there, the learner compares the answer with the meaning and picks **I missed it**, **Almost** or **I had it**.
-  - In Listening mode the small AI checks the guess against the English of the scene, when the episode has it.
+  - Answers are checked on the device ([`src/answerCheck.js`](src/answerCheck.js)), without any request to Gemini, however many people watch:
+    1. Typos are repaired against the words of the phrase and an English word list ([`src/spelling.js`](src/spelling.js)).
+    2. `public/data/answers.json` holds right answers for every phrase, so those count at once ([`src/grader.js`](src/grader.js)).
+    3. Every other answer goes to the **small AI** ([`src/smallAi.js`](src/smallAi.js)), a sentence comparison model of about 90 MB that is downloaded once and then works offline. What its replies add up to was learned from marked answers, see [How the Answer Check Was Taught](#how-the-answer-check-was-taught).
+    4. Viewers can turn on **the tutor** ([`src/tutor.js`](src/tutor.js)) under a checked answer or in Settings: a language model of about 470 MB that is a second judge and writes a short comment on every answer. It needs a graphics chip that the browser can use (WebGPU).
+  - When the check could go either way, or the small AI is still downloading, the learner compares the answer with the meaning and picks **I missed it**, **Almost** or **I had it**. A verdict can always be overruled.
+  - In Listening mode the same two check the guess against the English of the scene, when the episode has it.
   - **Teach Card** shows the verdict, tone-marked pinyin over large hanzi, CC-CEDICT meaning, the highlighted subtitle line with its English translation, **Replay line**, and—for 1–2 character words—**Practice writing**.
 - **Apple Pencil Handwriting Practice (田字格)**
   - Uses `hanzi-writer` in quiz mode on a 300–340px red-bordered practice notebook 田字格 (`touch-action: none`, Safari scroll/zoom blocked while writing).
@@ -73,6 +78,14 @@ When Dramaclip analyzes an episode transcript ([`src/analyzer.js`](src/analyzer.
    - Each stop's pause timestamp is placed **right after the chosen subtitle line finishes** (`lineEnd + 0.2s`, or just before the next line if that comes sooner), sorted chronologically across the episode.
 
 ---
+
+## How the Answer Check Was Taught
+
+The small AI only says how likely it is that one English sentence follows from another, or contradicts it. For an answer it compares a handful of such pairs: with the meaning, with right answers and with a typical mix-up. [`src/judge.js`](src/judge.js) turns the replies into a few numbers, and a tiny network turns those into right, almost or wrong. Its weights ([`src/judgeWeights.js`](src/judgeWeights.js)) were learned from about 8,000 answers that were written and marked for this app. That material is on the branch `lab/local-ai`.
+
+Measured on phrases and scenes that were left out while learning ("flipped" means that a right answer was called wrong, or the other way round):
+
+RESULTS
 
 ## Add a Season
 

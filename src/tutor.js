@@ -1,6 +1,7 @@
 /**
- * The tutor: a bigger AI on the device that writes a short comment on an answer. It is a download of about
- * 470 MB and needs a graphics chip, so it is only there for people who turn it on.
+ * The tutor: a bigger AI on the device. It is a second judge next to the small AI, and writes a short comment
+ * on every answer. It is a download of about 470 MB and needs a graphics chip, so it is only there for people
+ * who turn it on.
  */
 import { createAi } from './aiWorker.js';
 import { getSetting, setSetting } from './db.js';
@@ -54,6 +55,10 @@ export async function startTutor() {
   } catch {}
   tutor.start();
 }
+
+/** How it leans between right, almost and wrong, or null when there is no tutor. See judge.js. */
+export const askTutorToJudge = ({ hanzi }, { answer, meaning, scene }) =>
+  tutor.ask({ isJudging: true, hanzi, answer, meaning, scene }, { patienceMs: 8000 });
 
 /** What it wrote so far, without a half sentence at the end when `isDone`. */
 function tidy(text, isDone) {

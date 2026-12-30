@@ -1,25 +1,27 @@
-import { MEANING, SCENE } from './judgeWeights.js';
+import { MEANING, MEANING_TOGETHER, SCENE, SCENE_TOGETHER } from './judgeWeights.js';
 
 /**
  * What the small AI is asked about an answer, and what its replies add up to. The AI only says how likely it
- * is that one English sentence follows from another, or contradicts it. See smallAi.worker.js.
+ * is that one English sentence follows from another, or contradicts it (see smallAi.worker.js). What that
+ * means for a verdict was learned from 8,000 answers that were written and marked for this app.
  */
 const quoted = (text) => `It means "${text}".`;
 const tidy = (text) => String(text || '').toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').replace(/[.!\s]+$/, '').trim();
 
-const splitMeaning = (meaning) =>
-  String(meaning || '')
-    .replace(/\([^)]*\)/g, ' ')
-    .split(/[;/]/)
-    .map(tidy)
-    .filter(Boolean);
+const split = (text) => text.split(/[;/]/).map(tidy).filter(Boolean);
+/** The meanings in "a; b (note)", without the notes unless there is nothing else. */
+function splitMeaning(meaning) {
+  const text = String(meaning || '');
+  const main = split(text.replace(/\([^)]*\)/g, ' '));
+  return main.length ? main : split(text.replace(/[()]/g, ' '));
+}
 
 /** The pairs of sentences to compare for an answer in Reading mode. */
 export function meaningPairs({ answer, meaning, list }) {
   const said = tidy(answer);
-  const glosses = splitMeaning(meaning).slice(0, 3);
-  const right = (list?.right || []).filter((entry) => !glosses.includes(entry)).slice(0, 4);
-  const wrong = (list?.wrong || []).slice(0, 3);
+  const glosses = splitMeaning(meaning).slice(0, 2);
+  const right = (list?.right || []).filter((entry) => !glosses.includes(entry)).slice(0, 2);
+  const wrong = (list?.wrong || []).slice(0, 1);
   const both = (kind, text, wrap) => [
     { kind: `${kind}>`, texts: [wrap(said), wrap(text)] },
     { kind: `${kind}<`, texts: [wrap(text), wrap(said)] },
@@ -82,16 +84,31 @@ export function features(question, pairs, replies) {
   ];
 }
 
+const add = (values, weights, start) => values.reduce((sum, value, k) => sum + value * weights[k], start);
+const rowsOf = (weights, width) => (_, i) => weights.slice(i * width, (i + 1) * width);
+
+/** Runs numbers through learned weights. Gives the chances of 'correct', 'close' and 'incorrect'. */
+function weigh(numbers, { mean, sd, a, b, c, d }) {
+  const inputs = numbers.map((value, k) => (value - mean[k]) / sd[k]);
+  const hidden = b ? b.map(rowsOf(a, inputs.length)).map((row, i) => Math.tanh(add(inputs, row, b[i]))) : inputs;
+  const scores = d.map(rowsOf(c, hidden.length)).map((row, i) => add(hidden, row, d[i]));
+  const top = Math.max(...scores);
+  const sizes = scores.map((score) => Math.exp(score - top));
+  const total = add(sizes, [1, 1, 1], 0);
+  return sizes.map((size) => size / total);
+}
+
+/** What the small AI thinks of an answer. */
+export const judge = (question, numbers) => weigh(numbers, question.scene ? SCENE : MEANING);
+
+/** Together with the tutor, who makes other mistakes. `lean` is how it leans between the three words. */
+export const judgeTogether = (question, chances, lean) =>
+  weigh([...chances.map((chance) => Math.log(chance + 0.01)), ...lean], question.scene ? SCENE_TOGETHER : MEANING_TOGETHER);
+
 const VERDICTS = ['correct', 'close', 'incorrect'];
 
-/**
- * 'correct', 'close' or 'incorrect'. How much each number counts was learned from 8,000 answers that were
- * written and marked for this app, see judgeWeights.js.
- */
-export function judge(question, numbers) {
-  const { mean, sd, a, b, c, d } = question.scene ? SCENE : MEANING;
-  const inputs = numbers.map((value, k) => (value - mean[k]) / sd[k]);
-  const hidden = b.map((start, i) => Math.tanh(inputs.reduce((sum, x, k) => sum + a[i * inputs.length + k] * x, start)));
-  const scores = d.map((start, i) => hidden.reduce((sum, x, k) => sum + c[i * hidden.length + k] * x, start));
-  return VERDICTS[scores.indexOf(Math.max(...scores))];
+/** The verdict, or 'unsure' when it could just as well be another one. A scene has more than one good summary. */
+export function decide(chances, isScene = false) {
+  const best = Math.max(...chances);
+  return best < (isScene ? 0.5 : 0.55) ? 'unsure' : VERDICTS[chances.indexOf(best)];
 }
