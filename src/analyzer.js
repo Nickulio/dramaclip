@@ -1,4 +1,4 @@
-import { pinyin as computePinyin } from 'pinyin-pro';
+import { toPinyin } from './pinyin.js';
 import {
   COLLOQUIAL_MEANING_RE,
   CONVERSATIONAL_PHRASES,
@@ -128,7 +128,7 @@ function lookupEnhancedWord(word, lexicon) {
 
   return {
     word,
-    pinyin: conv?.[0] || base?.pinyin || computePinyin(word),
+    pinyin: conv?.[0] || base?.pinyin || toPinyin(word),
     meaning,
     isChengyu: Boolean(base?.isChengyu),
     isConversational: isColloquial,
@@ -241,7 +241,7 @@ function buildStopFromOccurrence(cand, occ, extra = {}) {
   return {
     id: `auto-${cand.word}-${Math.round(stopTimestamp * 10)}`,
     hanzi: cand.word,
-    pinyin: cand.info.pinyin || computePinyin(cand.word),
+    pinyin: cand.info.pinyin || toPinyin(cand.word),
     meaning: extra.meaning || cand.info.meaning,
     note: extra.note || '',
     hskLevel: cand.info.hskLevel,
@@ -665,7 +665,7 @@ export function buildStopsFromCuratedPicks({
       selectedStops.push({
         id: `auto-${word}-${Math.round(stopTimestamp * 10)}`,
         hanzi: word,
-        pinyin: info?.pinyin || computePinyin(word),
+        pinyin: info?.pinyin || toPinyin(word),
         meaning: pick.meaning || info?.meaning || '',
         note: pick.note || '',
         phraseLabel: pick.label || 'Spoken',

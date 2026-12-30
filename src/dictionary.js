@@ -1,4 +1,4 @@
-import { pinyin as computePinyin } from 'pinyin-pro';
+import { toPinyin } from './pinyin.js';
 import { getDictionaryCache, setDictionaryCache } from './db.js';
 
 const DATA_VERSION = 'v1';
@@ -96,7 +96,7 @@ export async function loadLexicalData(onProgress) {
       const [pinyinStr, meaning, idiomFlag] = entry;
       return {
         word: simp,
-        pinyin: pinyinStr || computePinyin(simp),
+        pinyin: pinyinStr || toPinyin(simp),
         meaning,
         isChengyu: Boolean(idiomFlag),
         hskLevel: hsk[simp] || null,

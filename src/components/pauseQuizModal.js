@@ -1,4 +1,4 @@
-import { pinyin as computePinyin } from 'pinyin-pro';
+import { pinyinItems } from '../pinyin.js';
 import { askTutor, tutor } from '../tutor.js';
 import {
   getDeckCard,
@@ -33,7 +33,7 @@ function highlightWord(sentence, word) {
 
 function renderLineWithPinyin(sentence, highlightTerm = '') {
   if (!sentence) return '';
-  const items = computePinyin(sentence, { type: 'all' });
+  const items = pinyinItems(sentence);
   const matchStart = highlightTerm ? sentence.indexOf(highlightTerm) : -1;
   const matchEnd = matchStart >= 0 ? matchStart + highlightTerm.length : -1;
 
