@@ -48,9 +48,10 @@ test('the English of a scene is what is mostly said within it', () => {
   const lines = [
     { start: 0, dur: 4, text: 'Before.' },
     { start: 5, dur: 2, text: 'Are you home?' },
-    { start: 8, dur: 3, text: 'Yes.' },
-    { start: 11, dur: 4, text: 'After.' },
+    { start: 8, dur: 3, text: '- Yes. - Yes.' },
+    { start: 11, dur: 4, text: '- After. - Later.' },
   ];
   assert.equal(textBetween(lines, 3, 11.5), 'Are you home? Yes.');
+  assert.equal(textBetween(lines, 11, 15), '- After. - Later.');
   assert.equal(textBetween(undefined, 0, 9), '');
 });

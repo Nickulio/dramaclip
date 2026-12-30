@@ -36,7 +36,7 @@ export function decodeSubtitleBytes(buffer) {
 export function textBetween(lines, from, to) {
   return (lines || [])
     .filter(({ start, dur }) => Math.min(start + dur, to) - Math.max(start, from) > 0.5 * dur)
-    .map(({ text }) => text)
+    .map(({ text }) => text.replace(/^- (.+) - \1$/, '$1')) // two people saying the same thing at once
     .join(' ');
 }
 
