@@ -23,6 +23,7 @@ const PHRASES = [
   phrase('便宜', 'cheap', '这儿的菜真便宜', 'The food here is really cheap.', 'costs a fortune', 'incorrect', 'That is the opposite. 便宜 means something costs very little.'),
   phrase('妈妈', 'mom; mother', '妈妈来了', 'Mom is here.', 'old hungry woman', 'incorrect', 'Ha, poor lady. 妈妈 just means mom.'),
   phrase('跑步', 'to run; to jog', '他每天跑步', 'He goes running every day.', 'to walk', 'close', 'Close, but faster. 跑步 is running, not walking.'),
+  phrase('苹果', 'apple', '我想吃苹果', 'I want to eat an apple.', 'some kind of food', 'close', 'Almost. 苹果 is food, but only one kind: an apple.'),
   phrase('迟到', 'to be late', '你又迟到了', 'You are late again.', 'showing up after it already started', 'correct', 'Exactly, that is being late.'),
   phrase('马上', 'right away; immediately', '我马上回来', 'I will be right back.', 'on a horse', 'incorrect', 'The characters look like that, but 马上 means right away.'),
 ];
