@@ -1,16 +1,19 @@
 import { pinyin as computePinyin } from 'pinyin-pro';
-import { getAnswerList, loadAnswerLists } from '../answerLists.js';
+import { loadAnswerLists } from '../answerLists.js';
+import { startSmallAi } from '../smallAi.js';
 import {
+  getDeckCard,
   getPhraseFeedback,
   getStarredPhrases,
   markWordKnown,
   recordClipQuizResult,
   recordDeckReview,
+  restoreDeckCard,
   setPhraseStar,
 } from '../db.js';
 import { clearPhraseFeedback, submitPhraseFeedback } from '../feedback.js';
 import { holdFocus } from '../focus.js';
-import { gradeAnswer } from '../grader.js';
+import { checkAnswer } from '../answerCheck.js';
 import { icon } from '../icons.js';
 import { listen } from '../listen.js';
 import { formatDueLabel } from '../sm2.js';
@@ -135,6 +138,7 @@ export function openPauseQuizModal({
   let hasReplayedWithCC = false;
   let lastUserAnswer = '';
   let lastResult = null; // { verdict, feedback, nextDueLabel, rating }
+  let cardBefore = null; // the review card before this answer, to take a verdict back
   let isReplaying = false;
   let isGrading = false;
   let isListening = false;
@@ -319,8 +323,33 @@ export function openPauseQuizModal({
     return lastResult?.verdict === 'unsure' && !isCheckpoint;
   }
 
+  /** The check can be wrong too, and then the learner has the last word. */
+  function canAppeal() {
+    return ['incorrect', 'close'].includes(lastResult?.verdict) && Boolean(lastUserAnswer);
+  }
+
+  async function appeal() {
+    if (closed || isReplaying || isGrading) return;
+    isGrading = true;
+    lastResult = { verdict: 'correct', feedback: 'Counted as right.' };
+    if (!isCheckpoint) {
+      const before = cardBefore;
+      await restoreDeckCard(clip.hanzi, before).catch(() => {});
+      showSchedule(await saveResult('correct'));
+    }
+    isGrading = false;
+    render();
+  }
+
+  function showSchedule(card) {
+    if (!card) return;
+    lastResult.rating = card.lastRating;
+    lastResult.nextDueLabel = formatDueLabel(card.dueAt);
+  }
+
   async function saveResult(verdict) {
     const grade = verdict === 'correct' ? 'perfect' : verdict === 'close' ? 'okay' : 'missed';
+    cardBefore = await getDeckCard(clip.hanzi).catch(() => null);
     // A storage hiccup must never strand the learner on the question
     const [updated, deckUpdated] = await Promise.all([
       clip.id ? recordClipQuizResult(clip.id, grade).catch(() => null) : null,
@@ -347,10 +376,7 @@ export function openPauseQuizModal({
     isStarred = Boolean(starred?.[clip.hanzi]);
     feedbackRating = existingFeedback?.rating || null;
     feedbackNote = feedbackRating ? 'Noted' : '';
-    if (deckUpdated) {
-      lastResult.rating = deckUpdated.lastRating;
-      lastResult.nextDueLabel = formatDueLabel(deckUpdated.dueAt);
-    }
+    showSchedule(deckUpdated);
 
     if (closed) return;
     if (!isReplaying && !activeHandwritingModal) render();
@@ -699,16 +725,13 @@ export function openPauseQuizModal({
 
       isGrading = true;
       try {
-        const { verdict, feedback } = gradeAnswer({
-          userAnswer: typed,
-          meaning: clip.meaning,
-          sentenceTranslation: clip.sentenceTranslation,
-          quizMode: studyMode,
-          list: isListeningMode ? null : await getAnswerList(clip.hanzi),
-        });
+        checkBtn.disabled = true;
+        const { verdict, feedback } = await checkAnswer(typed, clip, { isListening: isListeningMode });
+        if (closed || isReplaying) return;
         await enterTeachCard({ userAnswer: typed, verdict, feedback });
       } finally {
         isGrading = false;
+        checkBtn.disabled = false;
       }
     });
 
@@ -794,6 +817,11 @@ export function openPauseQuizModal({
           ${
             lastResult?.feedback
               ? `<div class="teach-feedback">${escapeHtml(lastResult.feedback)}</div>`
+              : ''
+          }
+          ${
+            canAppeal()
+              ? '<button type="button" id="teach-appeal-btn" class="teach-appeal">No, I had it right</button>'
               : ''
           }
           ${
@@ -952,6 +980,7 @@ export function openPauseQuizModal({
       </div>
     `;
 
+    overlay.querySelector('#teach-appeal-btn')?.addEventListener('click', appeal);
     overlay.querySelector('#btn-teach-replay')?.addEventListener('click', () => {
       if (closed || isReplaying || activeHandwritingModal) return;
       startReplay({ withCC: false });
@@ -1051,7 +1080,9 @@ export function openPauseQuizModal({
     if (!overlay.contains(document.activeElement)) overlay.focus({ preventScroll: true });
   }
 
-  loadAnswerLists(); // there by the time somebody has typed an answer
+  // Both are there by the time somebody has typed an answer
+  loadAnswerLists();
+  startSmallAi();
   // Attach first: an input that is not on the page yet cannot take focus
   document.body.appendChild(overlay);
   bindSayButtons(overlay);

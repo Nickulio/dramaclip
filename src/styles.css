@@ -2903,6 +2903,23 @@ button {
   gap: 10px;
 }
 
+.teach-appeal {
+  margin-top: 6px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 0.86rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.teach-appeal:hover {
+  color: var(--ink);
+}
+
 .self-check-actions {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

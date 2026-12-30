@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dramaclip-shell-v60';
+const CACHE_NAME = 'dramaclip-shell-v61';
 const SLOW_NETWORK_MS = 3000;
 const APP_SHELL = [
   '/',
@@ -27,7 +27,8 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          // The small AI keeps its files in a cache of its own, and those are not to be downloaded again
+          .filter((key) => key.startsWith('dramaclip-shell-') && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       )
     )
