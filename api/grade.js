@@ -149,9 +149,9 @@ export default async function handler(req, res) {
         responseMimeType: 'application/json',
       },
       disableThinking: true,
-      busyRetries: 2,
-      perAttemptTimeoutMs: 12000,
-      maxTotalMs: 22000,
+      // An answer takes about a second and the app waits 14, so a model that hangs has to make room soon
+      perAttemptTimeoutMs: 6000,
+      maxTotalMs: 20000,
     });
 
     const cleaned = rawText
