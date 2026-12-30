@@ -18,6 +18,7 @@ import { icon } from '../icons.js';
 import { stopTiming } from '../retimeStops.js';
 import { mergeOcrLines } from '../ocrLines.js';
 import { openIfReady } from '../series.js';
+import { textBetween } from '../subtitles.js';
 import { keepImprovingTiming } from '../timing.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { escapeHtml, formatTime, gradeLabel } from '../utils.js';
@@ -278,6 +279,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let listeningStops = [];
   let listeningGapSeconds = 45;
   let transcriptLines = [];
+  let englishLines = []; // of the same scenes, when the series comes with them
   let displaySubtitleSegments = [];
   let transcriptSource = null;
   let introWindows = [];
@@ -1341,6 +1343,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function applyTranscript(record) {
     transcriptLines = record?.lines || [];
+    englishLines = record?.english || [];
     transcriptSource = record?.source || null;
     const isBurnedIn = transcriptSource === 'gemini-ocr';
     // Lines Gemini had to time by eye can hold several cards or overlap
@@ -1551,6 +1554,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     let contextPrevLineStart = null;
     let sceneLines = [];
     let sceneStart = null;
+    let sceneEnglish = '';
     if (transcriptLines.length > 0 && (clip.lineStart != null || clip.timestamp > 0)) {
       const targetStart = clip.lineStart != null ? clip.lineStart : clip.timestamp - 3;
       const targetEnd = clip.lineEnd != null ? clip.lineEnd : clip.timestamp;
@@ -1590,6 +1594,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         if (collected.length > 0) {
           sceneLines = collected.map((c) => c.text);
           sceneStart = collected[0].start;
+          sceneEnglish = textBetween(englishLines, sceneStart, targetEnd);
         }
       }
     }
@@ -1597,7 +1602,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const enrichedClip = {
       ...clip,
       ...(contextPrevLine ? { contextPrevLine, contextPrevLineStart } : {}),
-      ...(sceneLines.length >= 2 ? { sceneLines, sceneStart } : {}),
+      ...(sceneLines.length >= 2 ? { sceneLines, sceneStart, sceneEnglish } : {}),
     };
 
     const interruptedAt = ytController?.isReady?.() ? ytController.getCurrentTime() : null;
@@ -2347,11 +2352,12 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   });
 
   async function init() {
-    // Somebody who opens a shared link has nothing to watch with yet, so there it is worth a wait
-    const setup = openIfReady(videoId).catch(() => {});
-    if (!(await getTranscript(videoId).catch(() => null))?.lines?.length) {
-      await Promise.race([setup, new Promise((resolve) => window.setTimeout(resolve, 8000))]);
-    }
+    // Somebody who opens a shared link has nothing to watch with yet, so there it is worth a longer wait
+    const hasLines = (await getTranscript(videoId).catch(() => null))?.lines?.length > 0;
+    await Promise.race([
+      openIfReady(videoId).catch(() => {}),
+      new Promise((resolve) => window.setTimeout(resolve, hasLines ? 2500 : 8000)),
+    ]);
     if (destroyed) return;
     const [
       savedVideo,

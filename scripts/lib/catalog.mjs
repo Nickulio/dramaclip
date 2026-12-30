@@ -1,4 +1,5 @@
 /** public/data/series/index.json: what the app knows about every series before an episode is opened. */
+import { createHash } from 'node:crypto';
 
 const SAMPLES = 12; // phrases to show on the page of a series
 
@@ -24,6 +25,10 @@ function pickSamples(episodes) {
   return inTurns.filter((stop) => stop && !seen.has(stop.hanzi) && seen.add(stop.hanzi)).slice(0, SAMPLES);
 }
 
+/** Changes with anything in the episode, so devices that have it already know to get it again. */
+const editionOf = ({ lines, stops, english, timingVersion }) =>
+  createHash('sha1').update(JSON.stringify([lines, stops, english || [], timingVersion])).digest('hex').slice(0, 8);
+
 /** The catalog with this season in it, or in the place of an earlier version of it. */
 export function addToCatalog(catalog, plan, episodes, now = new Date().toISOString()) {
   const others = (catalog?.series || []).filter(({ id }) => id !== plan.id);
@@ -39,13 +44,13 @@ export function addToCatalog(catalog, plan, episodes, now = new Date().toISOStri
     playlistUrl,
     addedAt: before?.addedAt || now,
     updatedAt: hasNews ? now : before.updatedAt,
-    episodes: episodes.map(({ videoId, num, title, duration, stops, timingVersion }) => ({
-      videoId,
-      num,
-      title,
-      duration,
-      phraseCount: stops.length,
-      timingVersion,
+    episodes: episodes.map((episode) => ({
+      videoId: episode.videoId,
+      num: episode.num,
+      title: episode.title,
+      duration: episode.duration,
+      phraseCount: episode.stops.length,
+      edition: editionOf(episode),
     })),
     phrases: pickSamples(episodes),
   };

@@ -183,6 +183,8 @@ export async function saveTranscript(record) {
     source: record.source || 'youtube',
     timingVersion: Number(record.timingVersion) || 0,
     hasPrintedEnglish: Boolean(record.hasPrintedEnglish),
+    english: Array.isArray(record.english) ? record.english : [],
+    edition: record.edition || '',
     fetchedAt: Date.now(),
   };
   await db.put('transcripts', payload);
@@ -323,32 +325,6 @@ export async function upgradeEpisodeTiming(videoId, improve) {
   }
   await tx.done;
   return Boolean(better);
-}
-
-export async function saveClipTranslation(clipId, sentenceTranslation) {
-  const clean = String(sentenceTranslation || '').trim();
-  if (!clipId || !clean) return null;
-  const db = await getDB();
-  // Runs alongside the grade and schedule writes for the same answer, so read and write in one step
-  const tx = db.transaction(['clips', 'reviewDeck'], 'readwrite');
-  const existing = await tx.objectStore('clips').get(clipId);
-  let updated = null;
-  if (existing) {
-    updated = { ...existing, sentenceTranslation: clean, updatedAt: Date.now() };
-    await tx.objectStore('clips').put(updated);
-
-    // Also keep matching reviewDeck card translation up to date
-    const deckCard = existing.hanzi ? await tx.objectStore('reviewDeck').get(existing.hanzi) : null;
-    if (deckCard) {
-      await tx.objectStore('reviewDeck').put({
-        ...deckCard,
-        sentenceTranslation: clean,
-        updatedAt: Date.now(),
-      });
-    }
-  }
-  await tx.done;
-  return updated;
 }
 
 export async function recordClipQuizResult(clipId, grade) {

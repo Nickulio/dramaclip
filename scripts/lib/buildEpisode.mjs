@@ -1,6 +1,7 @@
 /** Gets one episode ready to watch: its subtitles, their exact times, its phrases and their translations. */
 import { CLOSE_LOOK_TIMING_VERSION, planLooks, replaceRange, timeCards } from '../../src/closeLook.js';
 import { CAPTION_TIMING_VERSION, fetchCaptions } from '../../src/episodeReader.js';
+import { withoutEmDashes } from '../../api/_text.js';
 import { askGemini } from '../../src/gemini.js';
 import { pickPhrases } from '../../src/phrasePicker.js';
 import { readEpisode } from '../../src/readEpisode.js';
@@ -39,6 +40,16 @@ async function readSubtitles(videoId, { draft, save, report, probe, captionsOnly
   return result.record;
 }
 
+/** The video's own English lines, for comparing in Listening mode. Null when YouTube does not answer. */
+async function fetchEnglish(videoId) {
+  const { status, english } = await (await fetch(`/api/transcript?videoId=${videoId}&english=1`)).json();
+  if (status !== 'ok') return null;
+  const round = (seconds) => Number(seconds.toFixed(2));
+  return english
+    .map(({ start, dur, text }) => ({ start: round(start), dur: round(dur), text: withoutEmDashes(text.replace(/\s+/g, ' ')) }))
+    .filter(({ text }) => /[a-z]/i.test(text) && !/[♪♫♬]/.test(text));
+}
+
 /** Every line gets a close look at the picture. Without that they are off by half a second and more. */
 async function timeSubtitles(videoId, { draft, save, report }) {
   const look = async (moments) => (await askGemini(videoId, { mode: 'time', moments }, { signal })).texts;
@@ -60,13 +71,15 @@ async function timeSubtitles(videoId, { draft, save, report }) {
  * `draft` holds what an earlier run got done, and `save` keeps more of it. Throws when Gemini has to rest
  * (see describeFailure in src/gemini.js), or with `isUnusable` when this video is no good.
  */
-export async function buildEpisode(videoId, { draft, save, report, probe, lexicon, seenWords, translate, title, captionsOnly }) {
+export async function buildEpisode(videoId, options) {
+  const { draft, save, report, probe, lexicon, seenWords, excludeWords, translate, title, captionsOnly } = options;
   if (!draft.lines) {
     const record = await readSubtitles(videoId, { draft, save, report, probe, captionsOnly });
     save({ ...record, resume: undefined });
   }
   const isRough = draft.source === 'gemini-ocr' && !(draft.timingVersion >= CLOSE_LOOK_TIMING_VERSION);
   if (isRough) {
+    save({ isReady: false });
     await timeSubtitles(videoId, { draft, save, report });
     save({ timingVersion: CLOSE_LOOK_TIMING_VERSION, untimed: undefined });
   }
@@ -80,6 +93,7 @@ export async function buildEpisode(videoId, { draft, save, report, probe, lexico
       targetCount: PHRASES,
       minSpacingSeconds: SPACING_SECONDS,
       seenWords,
+      excludeWords,
     });
     if (curatedCount === 0) throw { message: 'Gemini did not pick any phrases.', isGuess: true };
     save({ stops });
@@ -93,6 +107,10 @@ export async function buildEpisode(videoId, { draft, save, report, probe, lexico
     }
     untranslated.forEach((stop, i) => (stop.sentenceTranslation = translations[i] || ''));
     save({ stops: draft.stops });
+  }
+  if (!draft.english) {
+    const english = await fetchEnglish(videoId).catch(() => null);
+    if (english) save({ english });
   }
   if (!draft.duration) save({ duration: Math.round((await probe()).durationSeconds) || 0 });
 }

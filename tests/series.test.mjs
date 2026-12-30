@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readLists, wordsToAvoid } from '../scripts/lib/answers.mjs';
 import { addToCatalog } from '../scripts/lib/catalog.mjs';
 import { guessEpisode, makeId, planSeason } from '../scripts/lib/plan.mjs';
 import { findVideos } from '../scripts/lib/youtube.mjs';
 import { isReadingOff } from '../api/_gemini.js';
-import { gradeAnswer } from '../src/grader.js';
 import { pickPhrases } from '../src/phrasePicker.js';
 import { findEpisode } from '../src/series.js';
 
@@ -73,6 +73,31 @@ test('the catalog holds a season once, and only new episodes make it news', () =
   assert.equal(findEpisode(more.series, 'other'), null);
 });
 
+test('an episode gets another edition when something in it changes', () => {
+  const editionOf = (ep) => addToCatalog(null, { id: 'a' }, [ep]).series[0].episodes[0].edition;
+  const before = editionOf(episode(1, [stop('放弃')]));
+  assert.equal(editionOf(episode(1, [stop('放弃')])), before);
+  assert.notEqual(editionOf(episode(1, [stop('反正')])), before);
+  assert.notEqual(editionOf({ ...episode(1, [stop('放弃')]), english: [{ start: 1, dur: 1, text: 'Hi' }] }), before);
+});
+
+test('a phrase comes back once at most, and not too soon', () => {
+  const uses = new Map([['放弃', [1]], ['反正', [1, 9]], ['同志', [8]]]);
+  assert.deepEqual([...wordsToAvoid(uses, 5)], ['放弃', '反正', '同志']);
+  assert.deepEqual([...wordsToAvoid(uses, 10)], ['反正', '同志']);
+});
+
+test('lists of answers never contradict themselves', () => {
+  const phrases = [{ hanzi: '放弃', meaning: 'give up' }, { hanzi: '反正', meaning: 'anyway' }];
+  const written = {
+    lists: [{ n: 1, right: ['Give up', 'quit', 'abandon', '放弃'], almost: ['stop', 'giving up'], wrong: ['to quit', 'keep going', 'renounce'] }],
+  };
+  const lookUp = () => ({ meaning: 'to renounce; to abandon' });
+  assert.deepEqual(readLists('```json\n' + JSON.stringify(written) + '\n```', phrases, lookUp), {
+    放弃: { right: ['give up', 'quit', 'abandon'], almost: ['stop'], wrong: ['keep going'] },
+  });
+});
+
 test('episodes are only read outside the live site', () => {
   const before = { ...process.env };
   process.env.VERCEL_ENV = 'production';
@@ -80,25 +105,6 @@ test('episodes are only read outside the live site', () => {
   process.env.VERCEL_ENV = 'preview';
   assert.equal(isReadingOff(), false);
   process.env = before;
-});
-
-test('Gemini only hears about answers that are not clearly right', async () => {
-  const realFetch = globalThis.fetch;
-  let asked = 0;
-  globalThis.fetch = async () => {
-    asked += 1;
-    return new Response(JSON.stringify({ correct: false, feedback: 'No.', sentenceTranslation: '' }));
-  };
-  try {
-    const card = { word: '放弃', meaning: 'give up; abandon', sentence: '永不放弃' };
-    assert.equal((await gradeAnswer({ ...card, userAnswer: 'to give up' })).verdict, 'correct');
-    assert.equal(asked, 0);
-    assert.equal((await gradeAnswer({ ...card, userAnswer: 'keep going' })).verdict, 'incorrect');
-    assert.equal((await gradeAnswer({ ...card, userAnswer: 'give up', quizMode: 'listening' })).verdict, 'incorrect');
-    assert.equal(asked, 2);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
 });
 
 test('phrases that were picked before are used again without asking', async () => {

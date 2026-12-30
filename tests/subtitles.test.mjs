@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decodeSubtitleBytes, parseSrtOrVtt } from '../src/subtitles.js';
+import { decodeSubtitleBytes, parseSrtOrVtt, textBetween } from '../src/subtitles.js';
 
 const two = [
   { start: 1, dur: 1, text: '你好' },
@@ -42,4 +42,15 @@ test('reads Chinese files that are not UTF-8', () => {
   assert.equal(decodeSubtitleBytes(bytes(`${head}a741abe7bbf2a47ea8d3b0da20a7daa4a3ac4fac47b74eaaba0a`)), srt('你怎麼才來啊 我不是故意的'));
   assert.equal(decodeSubtitleBytes(Uint8Array.from(Buffer.from(`\uFEFF${srt('你好')}`, 'utf16le')).buffer), srt('你好'));
   assert.equal(decodeSubtitleBytes(new TextEncoder().encode(srt('你好')).buffer), srt('你好'));
+});
+
+test('the English of a scene is what is mostly said within it', () => {
+  const lines = [
+    { start: 0, dur: 4, text: 'Before.' },
+    { start: 5, dur: 2, text: 'Are you home?' },
+    { start: 8, dur: 3, text: 'Yes.' },
+    { start: 11, dur: 4, text: 'After.' },
+  ];
+  assert.equal(textBetween(lines, 3, 11.5), 'Are you home? Yes.');
+  assert.equal(textBetween(undefined, 0, 9), '');
 });

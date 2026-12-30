@@ -34,7 +34,8 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
 - **Pause Quiz & Teach Card**
   - Automatically pauses right *after* each chosen subtitle line finishes so you hear the word in context first.
   - **"What does this mean?"** paper flashcard shows large serif hanzi (pinyin hidden by default behind **Show pinyin**), **Replay line** (seeks back to the start of that line and replays it before returning to the card), **I don't know**, and an English answer box compatible with **Apple Pencil Scribble**, keyboard dictation, and optional **Web Speech API** voice input (`webkitSpeechRecognition`, `en-US`, shown when supported).
-  - An answer that clearly matches the meaning is checked on the device. For the others `/api/grade` asks the **Gemini API** (`GEMINI_API_KEY`), using the word, pinyin, CC-CEDICT meanings, and full subtitle line, returning `{ correct: true | false | "close", feedback, sentenceTranslation }`. Automatically falls back to local CC-CEDICT fuzzy matching if offline or unconfigured.
+  - Answers are checked on the device ([`src/grader.js`](src/grader.js)): instantly, offline, and without any request to Gemini, however many people watch. `public/data/answers.json` holds right answers, almost right ones and typical mix-ups for every phrase, and typos and other forms of a word count too. An answer that is none of these is never called wrong: the learner compares it with the meaning and picks **I missed it**, **Almost** or **I had it**.
+  - In Listening mode the learner always compares, with the Chinese lines of the scene and their English when the episode has it.
   - **Teach Card** shows the verdict, tone-marked pinyin over large hanzi, CC-CEDICT meaning, the highlighted subtitle line with its English translation, **Replay line**, and—for 1–2 character words—**Practice writing**.
 - **Apple Pencil Handwriting Practice (田字格)**
   - Uses `hanzi-writer` in quiz mode on a 300–340px red-bordered practice notebook 田字格 (`touch-action: none`, Safari scroll/zoom blocked while writing).
@@ -82,14 +83,16 @@ npm install
 npm run add-series -- "<YouTube playlist link>" --name "Hidden Love" --push
 ```
 
-It finds the episodes in the playlist, leaves out trailers, reads and times every episode, picks its phrases and translates their lines. Then it puts the whole season in the app at once, and `--push` sends it to the live site.
+It finds the episodes in the playlist, leaves out trailers, reads and times every episode, picks its phrases, translates their lines and writes the answers to compare with. A phrase comes up at most twice in a season, at least eight episodes apart. Then it puts the whole season in the app at once, and `--push` sends it to the live site.
 
 - It can take more than a day. When Gemini's free limit is used up it waits for the next day, and it can be stopped at any time. `npm run add-series -- hidden-love --push` carries on where it was.
 - The plan of a season is in `scripts/series/<id>.json`. Add the Chinese title (`hanzi`), the `cast` and a `note` there, or fix an episode. `--prepare` only writes this file.
-- Many official channels print English in the picture and have real Chinese captions. Add `--captions` for those: an episode then takes two requests to Gemini instead of about 300. Set `"hasPrintedEnglish": true` in the plan to keep YouTube's English captions from doubling it.
+- Many official channels print English in the picture and have real Chinese captions. Add `--captions` for those: an episode then takes three requests to Gemini instead of about 300. Set `"hasPrintedEnglish": true` in the plan to keep YouTube's English captions from doubling it.
 - `--ready` adds the episodes that are finished without waiting for the rest.
 
-Finished episodes are in `public/data/series/`, one file each, and `index.json` lists them. Work in progress is in `.series/`, which is not in git.
+Running it again for a finished season keeps everything that is there and only adds what is missing, such as the English lines of the video for Listening mode.
+
+Finished episodes are in `public/data/series/`, one file each, and `index.json` lists them. Their `edition` changes with the file, so devices that have an episode already get the new one the next time it is opened. Work in progress is in `.series/`, which is not in git.
 
 ---
 
@@ -99,7 +102,7 @@ Finished episodes are in `public/data/series/`, one file each, and `index.json` 
 - **Backend (Vercel Serverless Functions):**
   - `api/transcript.js`: a video's own captions, as subtitle times plus its Chinese track
   - `api/ocr-subs.js`: Gemini reading Chinese off the screen (or by ear), off on the live site
-  - `api/grade.js`: Gemini API answer grader & contextual sentence translator
+  - `api/curate-phrases.js`: Gemini picking the most useful phrases, off on the live site
 - **Offline / PWA:** `public/manifest.json`, `public/sw.js`, IndexedDB caching for videos, transcripts, bundled dictionaries, stroke data, review deck, and known words
 
 ---
@@ -114,14 +117,14 @@ npm test
 
 To test on your iPad on the same Wi-Fi network, Vite binds with `host: true`—open the printed **Network** URL (`http://<your-mac-ip>:5173`) in Safari.
 
-### Optional: Enable Gemini Grading Locally
+### Optional: Let Gemini Read Episodes Locally
 
 1. Get a free API key at [Google AI Studio](https://aistudio.google.com/apikey).
 2. Create `.env.local` in the project root:
    ```env
    GEMINI_API_KEY=your_key_here
    ```
-3. Restart `npm run dev`. Without a key, Dramaclip automatically falls back to local CC-CEDICT fuzzy matching.
+3. Restart `npm run dev`. The key is only for reading new episodes, here or with `npm run add-series`.
 
 ---
 
@@ -129,10 +132,7 @@ To test on your iPad on the same Wi-Fi network, Vite binds with `host: true`—o
 
 1. Push this repository to GitHub.
 2. Go to [vercel.com/new](https://vercel.com/new), import the `dramaclip` repository, and keep the default **Vite** preset (`Build Command: npm run build`, `Output Directory: dist`).
-3. Open **Environment Variables** and add:
-   - **Key:** `GEMINI_API_KEY`
-   - **Value:** your Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey)
-4. Click **Deploy**.
+3. Click **Deploy**. The live site never asks Gemini anything, so it needs no key.
 
 ## Install on iPad (Home Screen PWA)
 

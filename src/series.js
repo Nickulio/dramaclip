@@ -53,27 +53,34 @@ export function pageOfEpisode(videoId) {
   return found ? pageOfSeries(found.series) : '#/';
 }
 
-/** The learner's own file with subtitles, and lines that are timed just as well, stay as they are. */
+/** `edition` changes whenever anything in the episode does. The learner's own subtitles stay as they are. */
 function needsUpdate(saved, episode) {
   if (!saved?.lines?.length) return true;
   if (['upload', 'paste'].includes(saved.source)) return false;
-  return (Number(saved.timingVersion) || 0) < (Number(episode.timingVersion) || 0);
+  return Boolean(episode.edition) && saved.edition !== episode.edition;
 }
 
-/** Puts an episode on this device, or a better version of the one that is here already. */
+async function download(videoId) {
+  const resp = await fetch(`/data/series/${videoId}.json`, { signal: AbortSignal.timeout(20000) });
+  if (!resp.ok) throw new Error('This episode could not be loaded.');
+  return resp.json();
+}
+
+/** Puts an episode on this device, or the latest edition of the one that is here already. */
 export async function openEpisode({ series, episode }) {
-  const { videoId } = episode;
+  const { videoId, edition } = episode;
   const saved = await getTranscript(videoId);
   if (!needsUpdate(saved, episode)) return;
 
-  const resp = await fetch(`/data/series/${videoId}.json`, { signal: AbortSignal.timeout(20000) });
-  if (!resp.ok) throw new Error('This episode could not be loaded.');
-  const ready = await resp.json();
-  const { lines, stops, source, languageCode, trackName, timingVersion, duration, hasPrintedEnglish } = ready;
-  // The same lines with better times: everything learned from them moves along
-  if (saved?.lines?.length && saved.source === source) {
+  const ready = await download(videoId).catch((err) => {
+    if (saved?.lines?.length) return null; // the one from last time is fine too
+    throw err;
+  });
+  if (!ready) return;
+  const { lines, stops, timingVersion, duration } = ready;
+  // The same lines with better times: review cards from this episode move along
+  if (saved?.source === ready.source && (saved.timingVersion || 0) < timingVersion) {
     await upgradeEpisodeTiming(videoId, () => ({ lines, timingVersion, untimed: undefined }));
-    return;
   }
   const [video, knownWords] = await Promise.all([getVideo(videoId), getKnownWordsSet()]);
   await saveVideo({
@@ -84,8 +91,8 @@ export async function openEpisode({ series, episode }) {
   const unknown = stops.filter((stop) => !knownWords.has(stop.hanzi));
   // The same phrase can be in many episodes, and every one of them is a stop of its own
   await replaceAutoClipsForVideo(videoId, unknown.map((stop) => ({ ...stop, id: `${videoId}-${stop.id}` })));
-  // Saved last: it marks the episode as set up, so an interrupted first visit simply runs again
-  await saveTranscript({ videoId, lines, source, languageCode, trackName, timingVersion, hasPrintedEnglish });
+  // Saved last: it marks the episode as set up, so an interrupted visit simply runs again
+  await saveTranscript({ ...ready, videoId, edition });
 }
 
 /** For an episode that is opened by its link. Says whether it belongs to a series. */

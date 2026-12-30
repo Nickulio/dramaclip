@@ -38,7 +38,7 @@ function buildCuratePrompt({
     '- Every picked "word" MUST appear verbatim (exact simplified characters) inside one of the candidate lines or sample dialogue lines.',
     '- STRONGLY PREFER phrases that natives say out loud all the time: sharp reactions, natural verb patterns, emotional/relationship words, idioms, slang, and everyday connectors.',
     alreadySeenWords.length > 0
-      ? `- AVOID repeating phrases already in the learner's notebook whenever fresh options exist: ${alreadySeenWords.slice(0, 40).join('、')}`
+      ? `- AVOID repeating phrases already in the learner's notebook whenever fresh options exist: ${alreadySeenWords.join('、')}`
       : '',
     '- AVOID: character names, surnames, places, historical/plot-only jargon, dry single textbook nouns (table, door, water, colleague), Day-1 greetings, and stiff written terms.',
     '- Length sweet spot: 2–5 characters (only pick a 1-character word if it is unusually expressive in speech).',
@@ -112,7 +112,7 @@ export default async function handler(req, res) {
 
   const alreadySeenWords = rawSeen
     .filter((w) => typeof w === 'string' && w.trim())
-    .slice(0, 80)
+    .slice(0, 120)
     .map((w) => w.trim().slice(0, 16));
 
   if (candidates.length === 0 && sampleLines.length === 0) {

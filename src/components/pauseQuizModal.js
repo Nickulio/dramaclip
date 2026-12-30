@@ -1,16 +1,16 @@
 import { pinyin as computePinyin } from 'pinyin-pro';
+import { getAnswerList, loadAnswerLists } from '../answerLists.js';
 import {
   getPhraseFeedback,
   getStarredPhrases,
   markWordKnown,
   recordClipQuizResult,
   recordDeckReview,
-  saveClipTranslation,
   setPhraseStar,
 } from '../db.js';
 import { clearPhraseFeedback, submitPhraseFeedback } from '../feedback.js';
 import { holdFocus } from '../focus.js';
-import { fetchSentenceTranslation, gradeAnswer } from '../grader.js';
+import { gradeAnswer } from '../grader.js';
 import { icon } from '../icons.js';
 import { listen } from '../listen.js';
 import { formatDueLabel } from '../sm2.js';
@@ -134,7 +134,7 @@ export function openPauseQuizModal({
   let lineVisible = true;
   let hasReplayedWithCC = false;
   let lastUserAnswer = '';
-  let lastResult = null; // { verdict, feedback, translation, source, nextDueLabel, rating }
+  let lastResult = null; // { verdict, feedback, nextDueLabel, rating }
   let isReplaying = false;
   let isGrading = false;
   let isListening = false;
@@ -321,7 +321,7 @@ export function openPauseQuizModal({
 
   async function saveResult(verdict) {
     const grade = verdict === 'correct' ? 'perfect' : verdict === 'close' ? 'okay' : 'missed';
-    // A storage hiccup must never strand the learner on "Checking…"
+    // A storage hiccup must never strand the learner on the question
     const [updated, deckUpdated] = await Promise.all([
       clip.id ? recordClipQuizResult(clip.id, grade).catch(() => null) : null,
       recordDeckReview(clip, verdict).catch(() => null),
@@ -330,27 +330,12 @@ export function openPauseQuizModal({
     return deckUpdated;
   }
 
-  async function enterTeachCard({
-    userAnswer = '',
-    verdict = 'unknown',
-    feedback = '',
-    translation = '',
-    source = 'fuzzy',
-  }) {
+  async function enterTeachCard({ userAnswer = '', verdict = 'unknown', feedback = '' }) {
     if (closed || isReplaying || stage === 'teach') return;
     stopVoiceRecognition();
     lastUserAnswer = userAnswer;
-    const effectiveTranslation = translation || clip.sentenceTranslation || '';
-    lastResult = { verdict, feedback, translation: effectiveTranslation, source };
+    lastResult = { verdict, feedback };
     stage = 'teach';
-
-    // In Listening mode it sums up the whole scene, so show it but never save it for this one line
-    if (translation && !isListeningMode && translation !== clip.sentenceTranslation) {
-      clip.sentenceTranslation = translation;
-      if (!isCheckpoint && clip.id) {
-        saveClipTranslation(clip.id, translation).catch(() => {});
-      }
-    }
 
     const [deckUpdated, existingFeedback, starred] = isCheckpoint
       ? [null, null, null]
@@ -369,26 +354,6 @@ export function openPauseQuizModal({
 
     if (closed) return;
     if (!isReplaying && !activeHandwritingModal) render();
-
-    // If user clicked "I don't know" and we don't yet have a sentence translation, fetch one in the background
-    if (!effectiveTranslation && clip.sentence && verdict !== 'unsure') {
-      fetchSentenceTranslation({
-        word: clip.hanzi,
-        pinyin: clip.pinyin,
-        meaning: clip.meaning,
-        sentence: clip.sentence,
-      }).then((fetched) => {
-        if (!fetched || closed || stage !== 'teach') return;
-        clip.sentenceTranslation = fetched;
-        lastResult.translation = fetched;
-        saveClipTranslation(clip.id, fetched).catch(() => {});
-        const slot = overlay.querySelector('#teach-sentence-en');
-        if (slot) {
-          slot.textContent = fetched;
-          slot.hidden = false;
-        }
-      });
-    }
   }
 
   function openHandwritingPractice() {
@@ -714,7 +679,6 @@ export function openPauseQuizModal({
         userAnswer: '',
         verdict: 'unknown',
         feedback: 'Take a quick look at the meaning and how it sounded in the line.',
-        source: 'unknown',
       });
     });
 
@@ -729,46 +693,22 @@ export function openPauseQuizModal({
           userAnswer: '',
           verdict: 'unknown',
           feedback: 'Take a quick look at the meaning and how it sounded in the line.',
-          source: 'unknown',
         });
         return;
       }
 
       isGrading = true;
-      checkBtn.disabled = true;
-      dontKnowBtn.disabled = true;
-      if (micBtn) micBtn.disabled = true;
-      checkBtn.innerHTML = '<span>Checking…</span>';
-
       try {
-        const graded = await gradeAnswer({
-          word: clip.hanzi,
-          pinyin: clip.pinyin,
+        const { verdict, feedback } = gradeAnswer({
+          userAnswer: typed,
           meaning: clip.meaning,
-          sentence: clip.sentence,
-          contextPrevLine: clip.contextPrevLine || '',
-          sceneLines: isListeningMode && Array.isArray(clip.sceneLines) ? clip.sceneLines : [],
-          sentenceTranslation: clip.sentenceTranslation || '',
+          sentenceTranslation: clip.sentenceTranslation,
           quizMode: studyMode,
-          userAnswer: typed,
+          list: isListeningMode ? null : await getAnswerList(clip.hanzi),
         });
-
-        if (closed || isReplaying) return;
-        await enterTeachCard({
-          userAnswer: typed,
-          verdict: graded.verdict,
-          feedback: graded.feedback,
-          translation: graded.sentenceTranslation,
-          source: graded.source,
-        });
+        await enterTeachCard({ userAnswer: typed, verdict, feedback });
       } finally {
         isGrading = false;
-        if (!closed && !isReplaying && !activeHandwritingModal && stage === 'quiz') {
-          checkBtn.disabled = false;
-          dontKnowBtn.disabled = false;
-          if (micBtn) micBtn.disabled = false;
-          checkBtn.innerHTML = `<span>Check Answer</span>${icon('arrow-right', 17)}`;
-        }
       }
     });
 
@@ -794,7 +734,9 @@ export function openPauseQuizModal({
           : verdict === 'incorrect'
             ? 'Not quite'
             : verdict === 'unsure'
-              ? 'Check it yourself'
+              ? isListeningMode
+                ? "Here's what they said"
+                : 'Check it yourself'
               : isListeningMode
                 ? "No problem, here's what they said"
                 : "No problem, here's the meaning";
@@ -810,7 +752,7 @@ export function openPauseQuizModal({
 
     const hasLineTiming = hasLineTimingAvailable();
     const canReplayWithCC = Boolean(isListeningMode && hasLineTiming && onReplayWithCC);
-    const contextTranslation = lastResult?.translation || clip.sentenceTranslation || '';
+    const contextTranslation = (isListeningMode && clip.sceneEnglish) || clip.sentenceTranslation || '';
 
     overlay.innerHTML = `
       <div class="paper-sheet flashcard-sheet teach-card">
@@ -890,9 +832,7 @@ export function openPauseQuizModal({
                 <div class="teach-sentence has-pinyin" lang="zh-CN">
                   ${buildContextLinesHtml(clip, true, { fullScene: isListeningMode })}
                 </div>
-                <div id="teach-sentence-en" class="teach-sentence-en" aria-live="polite" ${contextTranslation ? '' : 'hidden'}>
-                  ${escapeHtml(contextTranslation)}
-                </div>
+                ${contextTranslation ? `<div class="teach-sentence-en">${escapeHtml(contextTranslation)}</div>` : ''}
                 ${
                   clip.note && clip.note !== contextTranslation
                     ? `
@@ -963,8 +903,9 @@ export function openPauseQuizModal({
 
           ${
             needsSelfCheck()
-              ? `<div class="pause-quiz-actions">
+              ? `<div class="self-check-actions" role="group" aria-label="Did you have it?">
                   <button type="button" class="btn btn-secondary btn-lg" data-self-check="incorrect"><span>I missed it</span></button>
+                  <button type="button" class="btn btn-secondary btn-lg" data-self-check="close"><span>Almost</span></button>
                   <button type="button" class="btn btn-primary btn-lg" data-self-check="correct"><span>I had it</span></button>
                 </div>`
               : `<button type="button" id="btn-teach-continue" class="btn btn-primary btn-lg btn-block">
@@ -1110,6 +1051,7 @@ export function openPauseQuizModal({
     if (!overlay.contains(document.activeElement)) overlay.focus({ preventScroll: true });
   }
 
+  loadAnswerLists(); // there by the time somebody has typed an answer
   // Attach first: an input that is not on the page yet cannot take focus
   document.body.appendChild(overlay);
   bindSayButtons(overlay);

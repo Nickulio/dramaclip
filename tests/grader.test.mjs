@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { test } from 'node:test';
+import { gradeAnswer } from '../src/grader.js';
+
+const lists = JSON.parse(fs.readFileSync(new URL('../public/data/answers.json', import.meta.url), 'utf8'));
+const check = (hanzi, userAnswer, meaning = '') => gradeAnswer({ userAnswer, meaning, list: lists[hanzi] }).verdict;
+
+test('every written answer gets the verdict it was written for', () => {
+  const verdicts = { right: 'correct', almost: 'close', wrong: 'incorrect' };
+  for (const [hanzi, list] of Object.entries(lists)) {
+    for (const [kind, verdict] of Object.entries(verdicts)) {
+      for (const answer of list[kind]) assert.equal(check(hanzi, answer), verdict, `${hanzi}: ${answer}`);
+    }
+  }
+});
+
+test('every phrase of a season has its answers', () => {
+  const folder = new URL('../public/data/series/', import.meta.url);
+  const { series } = JSON.parse(fs.readFileSync(new URL('index.json', folder), 'utf8'));
+  for (const { videoId } of series.flatMap(({ episodes }) => episodes)) {
+    const { stops } = JSON.parse(fs.readFileSync(new URL(`${videoId}.json`, folder), 'utf8'));
+    for (const { hanzi } of stops) assert.ok(lists[hanzi], hanzi);
+  }
+});
+
+test('the way people really type it', () => {
+  const cases = {
+    correct: [
+      ['放弃', 'He gave up!'], ['放弃', 'giving up on something'], ['放弃', 'to abondon'], ['放心', "don't worry about it"],
+      ['不好意思', 'embarassed'], ['来不及', "there isn't enough time"], ['不行', "it's not ok"], ['结婚', 'getting married to someone'],
+      ['拍马屁', "to kiss someone's ass"], ['没错', 'not wrong'], ['邻居', 'nieghbour'], ['请假', 'taking time off from work'],
+      ['算了', 'whatever / never mind'], ['不然', 'or else'], ['要是', 'if it were'], ['有道理', 'that makes a lot of sense'],
+    ],
+    close: [['万一', 'if'], ['怀疑', 'to not believe'], ['放弃', 'let go'], ['放弃', 'give in']],
+    incorrect: [
+      ['放弃', "don't give up"], ['放心', 'worry'], ['没错', 'wrong'], ['以后', 'before'], ['有道理', "it doesn't make sense"],
+      ['离婚', 'get married'], ['确定', 'not sure'], ['不在乎', 'care'], ['放弃', 'give'],
+    ],
+    unsure: [['放弃', 'keep walking'], ['机会', 'change'], ['突然', 'no idea'], ['突然', '?'], ['钥匙', 'monkey']],
+  };
+  for (const [verdict, answers] of Object.entries(cases)) {
+    for (const [hanzi, answer] of answers) assert.equal(check(hanzi, answer), verdict, `${hanzi}: ${answer}`);
+  }
+});
+
+test('without a list nobody is told they are wrong', () => {
+  const card = { meaning: 'to give up; to abandon', sentenceTranslation: 'We really can not give up on him now.' };
+  assert.equal(gradeAnswer({ ...card, userAnswer: 'abandoning' }).verdict, 'correct');
+  assert.equal(gradeAnswer({ ...card, userAnswer: "we really can't give up on him now" }).verdict, 'correct');
+  assert.equal(gradeAnswer({ ...card, userAnswer: 'keep going' }).verdict, 'unsure');
+  assert.equal(gradeAnswer({ ...card, userAnswer: "don't give up" }).verdict, 'unsure');
+});
+
+test('in Listening mode the learner always compares', () => {
+  assert.equal(gradeAnswer({ userAnswer: 'give up', meaning: 'give up', quizMode: 'listening' }).verdict, 'unsure');
+});

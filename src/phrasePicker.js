@@ -37,7 +37,9 @@ export async function pickPhrases({
     picks = await askForPicks({
       videoTitle,
       targetCount,
-      alreadySeenWords: [...seenWords, ...excludeWords].slice(0, 60),
+      alreadySeenWords: [...excludeWords, ...seenWords]
+        .filter((word) => lines.some(({ text }) => text.includes(word)))
+        .slice(0, 120),
       candidates: result.candidates.map(({ _raw, ...c }) => c),
       sampleLines: result.sampleLines || [],
     });

@@ -32,6 +32,14 @@ export function decodeSubtitleBytes(buffer) {
   }
 }
 
+/** What is being said between two moments, from subtitles that are not split up like the Chinese ones. */
+export function textBetween(lines, from, to) {
+  return (lines || [])
+    .filter(({ start, dur }) => Math.min(start + dur, to) - Math.max(start, from) > 0.5 * dur)
+    .map(({ text }) => text)
+    .join(' ');
+}
+
 function parseClock(raw) {
   const parts = String(raw).replace(',', '.').split(':').map(Number);
   return parts.reduce((total, n) => total * 60 + n, 0);

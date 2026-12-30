@@ -23,6 +23,7 @@ import { callGeminiGenerate } from '../api/_gemini.js';
 import { withoutEmDashes } from '../api/_text.js';
 import { fetchVideoInfo } from '../api/_youtube.js';
 import { loadLexicalData } from '../src/dictionary.js';
+import { readLists, wordsToAvoid, writePrompt } from './lib/answers.mjs';
 import { buildEpisode } from './lib/buildEpisode.mjs';
 import { addToCatalog } from './lib/catalog.mjs';
 import { answerLocally } from './lib/localApi.mjs';
@@ -69,6 +70,30 @@ function pauseAfter(err, failures) {
   return err.isGuess ? untilReset() : null;
 }
 
+async function askForJson(prompt, maxOutputTokens) {
+  const { rawText } = await callGeminiGenerate({
+    apiKey: process.env.GEMINI_API_KEY,
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: { maxOutputTokens, responseMimeType: 'application/json' },
+    disableThinking: true,
+    busyRetries: 3,
+    perAttemptTimeoutMs: 40000,
+    maxTotalMs: 120000,
+  });
+  return rawText;
+}
+
+/** The answers for these phrases with one request. See src/grader.js for what they are good for. */
+async function writeAnswers(phrases, lexicon) {
+  const lists = await askForJson(writePrompt(phrases), 8000)
+    .then((rawText) => readLists(rawText, phrases, lexicon.lookupWord))
+    .catch(() => ({}));
+  if (Object.keys(lists).length < phrases.length * 0.8) {
+    throw { message: 'Gemini did not write the answers.', isGuess: true };
+  }
+  return lists;
+}
+
 /** All lines of an episode with one request. */
 async function translate(phrases) {
   const prompt = [
@@ -81,15 +106,7 @@ async function translate(phrases) {
     'Keep each translation concise, and accurate to how the word is used in it.',
   ].join('\n');
   try {
-    const { rawText } = await callGeminiGenerate({
-      apiKey: process.env.GEMINI_API_KEY,
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { maxOutputTokens: 4000, responseMimeType: 'application/json' },
-      disableThinking: true,
-      busyRetries: 3,
-      perAttemptTimeoutMs: 20000,
-      maxTotalMs: 60000,
-    });
+    const rawText = await askForJson(prompt, 4000);
     const { translations = [] } = JSON.parse(rawText.replace(/^```(?:json)?\s*|```\s*$/gi, ''));
     return phrases.map((_, i) => withoutEmDashes(translations.find((row) => Number(row?.n) === i + 1)?.english));
   } catch {
@@ -143,14 +160,19 @@ async function main() {
   const lexicon = await loadLexicalData();
 
   const ready = [];
-  const seenWords = new Set();
+  const uses = new Map(); // phrase -> the episodes it is in
+  const answersFile = at('public/data/answers.json');
+  const answers = { ...readJson(at('.series/answers.json')), ...readJson(answersFile) };
   let isOutOfQuota = false;
   for (const episode of plan.episodes) {
     const { videoId, num } = episode;
     const label = `EP${String(num).padStart(2, '0')}`;
     const draftFile = at('.series', `${videoId}.json`);
     const finished = readJson(readyFile(videoId));
-    const draft = readJson(draftFile) || finished || {};
+    const started = readJson(draftFile);
+    // What is in the app counts, unless an earlier run was still working on something better
+    const isAhead = started && finished && (!started.isReady || started.timingVersion > finished.timingVersion);
+    const draft = (finished && !isAhead ? finished : started) || {};
     const save = (changes) => {
       Object.assign(draft, changes);
       writeJson(draftFile, draft);
@@ -169,7 +191,8 @@ async function main() {
           save,
           report,
           lexicon,
-          seenWords,
+          seenWords: new Set(uses.keys()),
+          excludeWords: wordsToAvoid(uses, num),
           translate,
           title: `${plan.name} ${label}`,
           captionsOnly: plan.useCaptions && !finished,
@@ -180,6 +203,12 @@ async function main() {
         });
         // Said in the plan, for videos that come with English subtitles in the picture
         if (plan.hasPrintedEnglish && draft.source === 'youtube') save({ hasPrintedEnglish: true });
+        const unanswered = draft.stops.filter(({ hanzi }) => !answers[hanzi]);
+        if (unanswered.length > 0) {
+          report('writing answers');
+          Object.assign(answers, await writeAnswers(unanswered, lexicon));
+          writeJson(at('.series/answers.json'), answers);
+        }
         save({ isReady: true });
         report('');
         say(`${process.stdout.isTTY ? '\r\x1b[K' : ''}  ${label} ready: ${draft.lines.length} subtitles, ${draft.stops.length} phrases`);
@@ -200,7 +229,7 @@ async function main() {
     }
     if (!draft.isReady && !finished) continue;
     ready.push({ ...episode, ...draft });
-    draft.stops.forEach((stop) => seenWords.add(stop.hanzi));
+    draft.stops.forEach(({ hanzi }) => uses.set(hanzi, [...(uses.get(hanzi) || []), num]));
   }
 
   const missing = plan.episodes.length - ready.length;
@@ -209,14 +238,17 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  for (const { videoId, lines, stops, source, languageCode, trackName, timingVersion, duration, hasPrintedEnglish } of ready) {
-    writeJson(readyFile(videoId), { lines, stops, source, languageCode, trackName, timingVersion, duration, hasPrintedEnglish });
+  for (const episode of ready) {
+    const { lines, stops, source, languageCode, trackName, timingVersion, duration, hasPrintedEnglish, english } = episode;
+    const kept = { lines, stops, source, languageCode, trackName, timingVersion, duration, hasPrintedEnglish, english };
+    writeJson(readyFile(episode.videoId), kept);
   }
+  writeJson(answersFile, answers);
   const catalogFile = at('public/data/series/index.json');
   writeJson(catalogFile, addToCatalog(readJson(catalogFile), plan, ready), 1);
   say(`\n${plan.name} is in the app now, with ${ready.length} episodes.`);
 
-  const files = ['public/data/series', 'scripts/series'];
+  const files = ['public/data/series', 'public/data/answers.json', 'scripts/series'];
   if (options.push) {
     const git = (...args) => execFileSync('git', args, { cwd: ROOT, stdio: 'inherit' });
     git('add', ...files);

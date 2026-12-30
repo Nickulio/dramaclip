@@ -31,6 +31,7 @@ function scoreTranslation(track) {
  *   chinese  its Chinese track, if there is one. It may be a machine translation, so the app checks
  *            it against the picture before trusting it
  *   status   why there may be nothing: see fetchVideoInfo
+ *   english  the lines of its English track, only with &english=1
  */
 export default async function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
@@ -64,7 +65,9 @@ export default async function handler(req, res) {
         ? 'public, s-maxage=3600'
         : 'no-store'
   );
+  const wantsEnglish = url.searchParams.get('english') === '1';
   return res.status(200).json({
+    ...(wantsEnglish && { english: scoreTranslation(translation) > 0 ? translatedLines : [] }),
     videoId,
     title: info.title,
     durationSeconds: info.durationSeconds,

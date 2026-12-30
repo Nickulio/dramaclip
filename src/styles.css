@@ -2903,6 +2903,16 @@ button {
   gap: 10px;
 }
 
+.self-check-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.self-check-actions .btn {
+  padding-inline: 8px;
+}
+
 /* Teach Card */
 
 .teach-verdict {
