@@ -1,3 +1,5 @@
+import { MEANING, SCENE } from './judgeWeights.js';
+
 /**
  * What the small AI is asked about an answer, and what its replies add up to. The AI only says how likely it
  * is that one English sentence follows from another, or contradicts it. See smallAi.worker.js.
@@ -41,8 +43,12 @@ export function scenePairs({ answer, scene }) {
   ];
 }
 
-/** `replies` are [follows, contradicts] for each pair. The features put them into a few numbers. */
-export function features(pairs, replies) {
+const countWords = (text) => text.toLowerCase().split(/\s+/).filter(Boolean).length;
+const saysNot = (text) =>
+  /\b(not|no|never|without|nothing|nobody|isn'?t|don'?t|doesn'?t|didn'?t|can'?t|cannot|won'?t|wasn'?t|aren'?t)\b/i.test(text) ? 1 : 0;
+
+/** Puts `replies`, which are [follows, contradicts] for each pair, into a few numbers. */
+function sumUp(pairs, replies) {
   const of = (kind) => replies.filter((_, i) => pairs[i].kind === kind);
   const best = (kind, side) => Math.max(0, ...of(kind).map((reply) => reply[side]));
   const alike = (kind) => {
@@ -58,13 +64,34 @@ export function features(pairs, replies) {
       ];
 }
 
-/** 'correct', 'close' or 'incorrect'. */
-export function judgeMeaning([meaning, plain]) {
-  const alike = (meaning + plain) / 2;
-  return alike >= -0.36 ? 'correct' : alike >= -0.5 ? 'close' : 'incorrect';
+/** All the numbers a verdict is made of. `known` is what the prepared lists say about the answer. */
+export function features(question, pairs, replies) {
+  const sums = sumUp(pairs, replies);
+  const { answer, meaning, known, scene } = question;
+  if (scene) return [...sums, sums[0] - sums[1], Math.min(1, countWords(answer) / 15), saysNot(answer)];
+  const isNegated = [saysNot(answer), saysNot(meaning)];
+  return [
+    ...sums,
+    sums[0] + sums[1],
+    sums[2] - sums[3],
+    known === 'close' ? 1 : 0,
+    known === 'incorrect' ? 1 : 0,
+    Math.min(1, countWords(answer) / 10),
+    ...isNegated,
+    isNegated[0] === isNegated[1] ? 0 : 1,
+  ];
 }
 
-export function judgeScene([follows, contradicts]) {
-  const fits = follows - contradicts;
-  return fits >= 0.2 ? 'correct' : fits >= -0.05 ? 'close' : 'incorrect';
+const VERDICTS = ['correct', 'close', 'incorrect'];
+
+/**
+ * 'correct', 'close' or 'incorrect'. How much each number counts was learned from 8,000 answers that were
+ * written and marked for this app, see judgeWeights.js.
+ */
+export function judge(question, numbers) {
+  const { mean, sd, a, b, c, d } = question.scene ? SCENE : MEANING;
+  const inputs = numbers.map((value, k) => (value - mean[k]) / sd[k]);
+  const hidden = b.map((start, i) => Math.tanh(inputs.reduce((sum, x, k) => sum + a[i * inputs.length + k] * x, start)));
+  const scores = d.map((start, i) => hidden.reduce((sum, x, k) => sum + c[i * hidden.length + k] * x, start));
+  return VERDICTS[scores.indexOf(Math.max(...scores))];
 }

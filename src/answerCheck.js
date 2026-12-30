@@ -30,7 +30,7 @@ export async function checkAnswer(answer, clip, { isListening = false } = {}) {
   const list = await getAnswerList(clip.hanzi);
   const { meaning, sentenceTranslation } = clip;
   const known = gradeAnswer({ userAnswer: answer, meaning, sentenceTranslation, list });
-  if (known.verdict !== 'unsure') return known;
-  const verdict = await askSmallAi({ answer, meaning, list });
+  if (known.verdict === 'correct') return known;
+  const verdict = await askSmallAi({ answer, meaning, list, known: known.verdict });
   return verdict ? { verdict, feedback: READING[verdict] } : { ...known, feedback: whyNot() + known.feedback };
 }

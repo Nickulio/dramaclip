@@ -18,6 +18,16 @@
           document.querySelector('meta[name="theme-color"]').setAttribute('content', '#1A1917');
         }
       } catch {}
+      // A new version can come out in the very second somebody opens the app, and then the old files are gone.
+      // Opening it again gets the new ones. Once a minute at most, so it can never go in circles
+      window.addEventListener('error', function (event) {
+        if (String(event.target.src || '').indexOf(location.origin + '/assets/') !== 0) return;
+        try {
+          if (Date.now() - Number(sessionStorage.getItem('dramaclip-opened-again')) < 60000) return;
+          sessionStorage.setItem('dramaclip-opened-again', Date.now());
+          location.reload();
+        } catch {}
+      }, true);
       // On a weak signal, open the app without waiting for Google Fonts; they swap in when they arrive
       setTimeout(function () {
         var fonts = document.querySelector('link[href*="fonts.googleapis.com/css2"]');

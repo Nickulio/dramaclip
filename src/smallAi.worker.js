@@ -1,6 +1,6 @@
 /** Runs the small AI next to the app, so nothing on screen has to wait for it. */
 import { AutoModelForSequenceClassification, AutoTokenizer, env } from '@huggingface/transformers';
-import { features, judgeMeaning, judgeScene, meaningPairs, scenePairs } from './judge.js';
+import { features, judge, meaningPairs, scenePairs } from './judge.js';
 
 const MODEL = 'Xenova/nli-deberta-v3-xsmall';
 const REVISION = '2a4f614a701367a02d51389039afc998faeda637';
@@ -50,8 +50,7 @@ onmessage = async ({ data: { id, question } }) => {
   try {
     const ai = await ready;
     const pairs = question.scene ? scenePairs(question) : meaningPairs(question);
-    const numbers = features(pairs, await compare(ai, pairs));
-    postMessage({ id, verdict: question.scene ? judgeScene(numbers) : judgeMeaning(numbers) });
+    postMessage({ id, verdict: judge(question, features(question, pairs, await compare(ai, pairs))) });
   } catch (err) {
     postMessage({ id, error: String(err?.message || err) });
   }
