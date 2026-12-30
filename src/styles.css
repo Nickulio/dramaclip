@@ -3059,13 +3059,6 @@ button {
   min-width: auto;
 }
 
-.teach-sm2-meta {
-  margin-top: 6px;
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-secondary);
-}
-
 /* iPad landscape, laptops and phones: trim the air so Continue stays on screen without scrolling */
 @media (max-height: 900px) {
   .teach-card {

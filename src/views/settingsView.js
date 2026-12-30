@@ -19,7 +19,7 @@ import { loadLexicalData } from '../dictionary.js';
 import { clearPhraseFeedback } from '../feedback.js';
 import { icon } from '../icons.js';
 import { smallAi } from '../smallAi.js';
-import { canHaveTutor, isTutorOn, turnTutor, tutor } from '../tutor.js';
+import { canHaveTutor, tutor } from '../tutor.js';
 import { escapeHtml } from '../utils.js';
 
 const GAP_OPTIONS = [
@@ -217,11 +217,9 @@ export function renderSettingsView(container, { onNavigate }) {
             <div class="settings-row">
               <div>
                 <span class="settings-label">Tutor</span>
-                <p id="tutor-about" class="muted-small">A sharper check, with a comment on what you wrote (470 MB, once). Best on a laptop or a recent iPad.</p>
+                <p id="tutor-about" class="muted-small">Checks more sharply and comments on what you wrote. Comes by itself with your first quiz too (470 MB, once).</p>
               </div>
-              <button type="button" id="setting-tutor" class="settings-switch" role="switch" aria-checked="false" aria-label="Tutor">
-                <span id="setting-tutor-label">OFF</span>
-              </button>
+              <span id="tutor-status" class="muted-count"></span>
             </div>
           </div>
         </section>
@@ -632,31 +630,21 @@ export function renderSettingsView(container, { onNavigate }) {
     });
   });
 
-  const tutorBtn = container.querySelector('#setting-tutor');
-  const tutorLabel = container.querySelector('#setting-tutor-label');
   const stateLabel = ({ state, progress }) =>
     ({ loading: `Downloading ${progress}%`, ready: 'Ready', failed: 'Could not be loaded' })[state] || '';
   const stopStatuses = [
     smallAi.onStatus((status) => {
       container.querySelector('#small-ai-status').textContent = stateLabel(status);
     }),
-    tutor.onStatus(showTutor),
+    tutor.onStatus((status) => {
+      container.querySelector('#tutor-status').textContent = stateLabel(status);
+    }),
   ];
 
-  async function showTutor() {
-    const [isOn, isPossible] = await Promise.all([isTutorOn(), canHaveTutor()]);
-    if (destroyed) return;
-    const { state, progress } = tutor.status();
-    tutorBtn.disabled = !isPossible;
-    tutorBtn.classList.toggle('is-on', isOn);
-    tutorBtn.setAttribute('aria-checked', String(isOn));
-    tutorLabel.textContent = !isOn ? 'OFF' : state === 'loading' ? `${progress}%` : 'ON';
-    if (!isPossible) container.querySelector('#tutor-about').textContent = 'Needs a newer browser or a stronger device than this one.';
-  }
-
-  tutorBtn.addEventListener('click', async () => {
-    await turnTutor(!(await isTutorOn()));
-    showTutor();
+  canHaveTutor().then((isPossible) => {
+    if (isPossible || destroyed) return;
+    container.querySelector('#tutor-about').textContent =
+      'Comments on what you wrote. Only on laptops and tablets that are strong enough for it.';
   });
 
   ipadModeBtn.addEventListener('click', async () => {

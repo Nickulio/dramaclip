@@ -22,11 +22,12 @@ const UNSURE = { verdict: 'unsure', feedback: 'Compare your answer with the mean
 const loadWords = () => import('./englishWords.js').then((words) => words.default);
 
 /** Everything a check needs, so that it is there by the time somebody has typed an answer. */
-export function prepareAnswerCheck() {
+export async function prepareAnswerCheck({ isQuiz = false } = {}) {
   loadWords().catch(() => {});
   loadAnswerLists();
   smallAi.start();
-  startTutor();
+  await smallAi.settled(); // every check needs the small AI, so the big download does not slow it down
+  startTutor({ mayDownload: isQuiz });
 }
 
 async function repair(answer, hints) {

@@ -79,8 +79,13 @@ async function load() {
     }),
   ]);
   const ai = { tokenizer, model };
-  // The first question takes many seconds, because the graphics chip gets set up for it. So ask one now
-  await lean(ai, { hanzi: '你好', meaning: 'hello', answer: 'hi' });
+  // The first question takes many seconds, because the graphics chip gets set up for it. So ask one now,
+  // and another one to see whether this device is fast enough for people to wait for it
+  const question = { hanzi: '你好', meaning: 'hello', answer: 'hi' };
+  await lean(ai, question);
+  const start = performance.now();
+  await lean(ai, question);
+  if (performance.now() - start > 3500) throw new Error('This device is too slow for the tutor.');
   return ai;
 }
 

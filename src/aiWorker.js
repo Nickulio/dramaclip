@@ -72,6 +72,17 @@ export function createAi(makeWorker) {
     stop: () => stop('off'),
     ask,
     status: () => status,
+    /** Waits until it is ready, or will not be for now. */
+    settled: () =>
+      new Promise((resolve) => {
+        const check = ({ state }) => {
+          if (state === 'loading') return;
+          listeners.delete(check);
+          resolve();
+        };
+        listeners.add(check);
+        check(status);
+      }),
     /** Calls `listener` now and with every change. Gives back a function that stops it. */
     onStatus(listener) {
       listeners.add(listener);

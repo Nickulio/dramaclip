@@ -1,5 +1,5 @@
 import { pinyin as computePinyin } from 'pinyin-pro';
-import { askTutor, canHaveTutor, isTutorOn, turnTutor, tutor } from '../tutor.js';
+import { askTutor, tutor } from '../tutor.js';
 import {
   getDeckCard,
   getPhraseFeedback,
@@ -15,7 +15,6 @@ import { holdFocus } from '../focus.js';
 import { checkAnswer, prepareAnswerCheck } from '../answerCheck.js';
 import { icon } from '../icons.js';
 import { listen } from '../listen.js';
-import { formatDueLabel } from '../sm2.js';
 import { bindSayButtons, sayButton, stopSpeaking } from '../speak.js';
 import { escapeHtml, extractHanziChars, formatTime } from '../utils.js';
 import { openQuizModal } from './quizModal.js';
@@ -136,8 +135,7 @@ export function openPauseQuizModal({
   let lineVisible = true;
   let hasReplayedWithCC = false;
   let lastUserAnswer = '';
-  let lastResult = null; // { verdict, feedback, nextDueLabel, rating }
-  let canOfferTutor = false;
+  let lastResult = null; // { verdict, feedback }
   let stopTutorStatus = () => {};
   let cardBefore = null; // the review card before this answer, to take a verdict back
   let isReplaying = false;
@@ -337,16 +335,10 @@ export function openPauseQuizModal({
     if (!isCheckpoint) {
       const before = cardBefore;
       await restoreDeckCard(clip.hanzi, before).catch(() => {});
-      showSchedule(await saveResult('correct'));
+      await saveResult('correct');
     }
     isGrading = false;
     render();
-  }
-
-  function showSchedule(card) {
-    if (!card) return;
-    lastResult.rating = card.lastRating;
-    lastResult.nextDueLabel = formatDueLabel(card.dueAt);
   }
 
   async function saveResult(verdict) {
@@ -358,7 +350,6 @@ export function openPauseQuizModal({
       recordDeckReview(clip, verdict).catch(() => null),
     ]);
     if (updated || deckUpdated) onGraded?.(updated || deckUpdated, deckUpdated);
-    return deckUpdated;
   }
 
   async function enterTeachCard({ userAnswer = '', verdict = 'unknown', feedback = '' }) {
@@ -368,17 +359,16 @@ export function openPauseQuizModal({
     lastResult = { verdict, feedback };
     stage = 'teach';
 
-    const [deckUpdated, existingFeedback, starred] = isCheckpoint
-      ? [null, null, null]
+    const [existingFeedback, starred] = isCheckpoint
+      ? [null, null]
       : await Promise.all([
-          verdict === 'unsure' ? null : saveResult(verdict),
           getPhraseFeedback(clip.hanzi).catch(() => null),
           getStarredPhrases().catch(() => ({})),
+          verdict === 'unsure' ? null : saveResult(verdict),
         ]);
     isStarred = Boolean(starred?.[clip.hanzi]);
     feedbackRating = existingFeedback?.rating || null;
     feedbackNote = feedbackRating ? 'Noted' : '';
-    showSchedule(deckUpdated);
 
     if (closed) return;
     if (!isReplaying && !activeHandwritingModal) render();
@@ -399,9 +389,7 @@ export function openPauseQuizModal({
 
   function tutorNote() {
     const { state, progress } = tutor.status();
-    if (state === 'loading') return `<span class="muted-small">Your tutor is on the way (${progress}%)</span>`;
-    if (state !== 'off' || !canOfferTutor || !lastUserAnswer) return '';
-    return '<button type="button" id="teach-tutor-btn" class="teach-appeal">Get a sharper check with comments (470 MB, once)</button>';
+    return state === 'loading' ? `<span class="muted-small">Your tutor is on the way (${progress}%)</span>` : '';
   }
 
   function showTutorNote() {
@@ -851,11 +839,6 @@ export function openPauseQuizModal({
               ? '<button type="button" id="teach-appeal-btn" class="teach-appeal">No, I had it right</button>'
               : ''
           }
-          ${
-            lastResult?.rating
-              ? `<div class="teach-sm2-meta">Next review: ${escapeHtml((lastResult.nextDueLabel || 'Due now').toLowerCase())}</div>`
-              : ''
-          }
           <div id="teach-tutor-note">${tutorNote()}</div>
         </div>
 
@@ -1009,9 +992,6 @@ export function openPauseQuizModal({
     `;
 
     overlay.querySelector('#teach-appeal-btn')?.addEventListener('click', appeal);
-    overlay.querySelector('#teach-tutor-note').addEventListener('click', (e) => {
-      if (e.target.closest('#teach-tutor-btn')) turnTutor(true);
-    });
     overlay.querySelector('#btn-teach-replay')?.addEventListener('click', () => {
       if (closed || isReplaying || activeHandwritingModal) return;
       startReplay({ withCC: false });
@@ -1111,11 +1091,8 @@ export function openPauseQuizModal({
     if (!overlay.contains(document.activeElement)) overlay.focus({ preventScroll: true });
   }
 
-  prepareAnswerCheck();
-  Promise.all([canHaveTutor(), isTutorOn()]).then(([isPossible, isOn]) => {
-    canOfferTutor = isPossible && !isOn;
-    if (!closed) stopTutorStatus = tutor.onStatus(showTutorNote);
-  });
+  prepareAnswerCheck({ isQuiz: true });
+  stopTutorStatus = tutor.onStatus(showTutorNote);
   // Attach first: an input that is not on the page yet cannot take focus
   document.body.appendChild(overlay);
   bindSayButtons(overlay);
