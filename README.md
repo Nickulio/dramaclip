@@ -91,8 +91,8 @@ Measured on phrases and scenes that were left out while learning ("flipped" mean
 | The same with the tutor | 93% | 3% | 6% |
 | Unlisted synonyms and near misses, small AI | 66% | 5% | 25% |
 | The same with the tutor | 72% | 5% | 16% |
-| Listening mode, small AI | 82% | 7% | 10% |
-| The same with the tutor | 87% | 5% | 12% |
+| Listening mode, small AI | 85% | 6% | 15% |
+| The same with the tutor | 86% | 4% | 19% |
 
 Right answers that are in the lists do not count here, since those are never wrong.
 

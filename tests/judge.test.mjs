@@ -10,7 +10,7 @@ const question = { answer: 'Throw in the towel.', meaning: 'to give up; to quit 
 function verdict(asked, says) {
   const pairs = asked.scene ? scenePairs(asked) : meaningPairs(asked);
   const replies = pairs.map(({ kind }) => says[kind.replace(/[<>]/, '')] || [0, 0]);
-  return decide(judge(asked, features(asked, pairs, replies)));
+  return decide(judge(asked, features(asked, pairs, replies)), Boolean(asked.scene));
 }
 
 test('the small AI gets a handful of pairs, both ways round', () => {
@@ -31,8 +31,9 @@ test('what the small AI says decides the verdict', () => {
   assert.equal(verdict(question, { meaning: yes, plain: yes, right: yes, wrong: no }), 'correct');
   assert.equal(verdict(question, { meaning: no, plain: no, right: no, wrong: yes }), 'incorrect');
   const scene = 'Have you eaten? Not yet. Come on. Noodles are on me.';
-  assert.equal(verdict({ answer: 'he buys her noodles', scene }, { scene: yes, piece: yes }), 'correct');
-  assert.equal(verdict({ answer: 'she is mad at him', scene }, { scene: no, piece: no }), 'incorrect');
+  const kinds = (reply) => ({ scene: reply, piece: reply, sentence: reply });
+  assert.equal(verdict({ answer: 'he buys her noodles', scene }, kinds(yes)), 'correct');
+  assert.equal(verdict({ answer: 'she is mad at him', scene }, kinds(no)), 'incorrect');
 });
 
 test('the tutor can tip a verdict', () => {
@@ -45,6 +46,8 @@ test('the tutor can tip a verdict', () => {
 test('a toss-up is left to the learner', () => {
   assert.equal(decide([0.4, 0.2, 0.4]), 'unsure');
   assert.equal(decide([0.1, 0.8, 0.1]), 'close');
+  assert.equal(decide([0.3, 0.12, 0.58]), 'incorrect');
+  assert.equal(decide([0.3, 0.12, 0.58], true), 'unsure'); // there are many good ways to sum up a scene
 });
 
 test('the learned numbers fit together', () => {

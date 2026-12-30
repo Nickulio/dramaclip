@@ -34,7 +34,7 @@ export function meaningPairs({ answer, meaning, list }) {
   ];
 }
 
-/** For Listening mode: the whole scene, and every two sentences of it. */
+/** For Listening mode: the whole scene, every two sentences of it, and every sentence. */
 export function scenePairs({ answer, scene }) {
   const said = tidy(answer);
   const sentences = scene.match(/[^.!?]+[.!?]*/g)?.map((part) => part.trim()).filter(Boolean) || [scene];
@@ -42,6 +42,7 @@ export function scenePairs({ answer, scene }) {
   return [
     { kind: 'scene', texts: [scene, said] },
     ...pieces.map((piece) => ({ kind: 'piece', texts: [piece, said] })),
+    ...sentences.filter((text) => text.length > 3).slice(0, 8).map((text) => ({ kind: 'sentence', texts: [text, said] })),
   ];
 }
 
@@ -53,6 +54,26 @@ const saysNot = (text) =>
 const isVague = (text) =>
   /\b(some|something|someone|somebody|somewhere|somehow|stuff|things?)\b|\b(talk|talks|talking|chat|chatting|conversation|discuss|discussing|argue|arguing) (about|over)\b|\bit'?s about\b/i.test(text) ? 1 : 0;
 
+const SMALL_WORDS = new Set(
+  ('a an the is are was were be been am to of in on at for and or but so it its he she they him her them his their i you we me ' +
+    'my your our us this that these those with as by from up out do does did done has have had will would can could should ' +
+    'not no just very too really there here what who how when where why im hes shes theyre dont doesnt isnt someone ' +
+    'something some thing things about get gets got one if into than then').split(' ')
+);
+const mainWords = (text) =>
+  text
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word && !SMALL_WORDS.has(word))
+    .map((word) => word.replace(/(ing|ed|es|s|er|ly)$/, '').replace(/(.)\1$/, '$1'));
+/** Which part of the words that matter in `text` is also in `scene`. */
+function shareIn(scene, text) {
+  const words = mainWords(text);
+  const all = new Set(mainWords(scene));
+  return words.length ? words.filter((word) => all.has(word)).length / words.length : 0;
+}
+
 /** Puts `replies`, which are [follows, contradicts] for each pair, into a few numbers. */
 function sumUp(pairs, replies) {
   const of = (kind) => replies.filter((_, i) => pairs[i].kind === kind);
@@ -62,8 +83,9 @@ function sumUp(pairs, replies) {
     const scores = of(`${kind}>`).map(([yes, no], i) => (yes + back[i][0] - no - back[i][1]) / 2);
     return Math.max(-1, ...scores);
   };
+  const least = (kind) => Math.min(1, ...of(kind).map((reply) => reply[1]));
   return pairs[0].kind === 'scene'
-    ? [best('scene', 0), best('scene', 1), best('piece', 0), Math.min(1, ...of('piece').map((reply) => reply[1]))]
+    ? [best('scene', 0), best('scene', 1), best('piece', 0), least('piece'), best('sentence', 0), least('sentence')]
     : [
         ...['meaning', 'plain', 'right', 'wrong'].map(alike),
         ...['meaning', 'plain', 'right', 'wrong'].flatMap((kind) => [best(`${kind}>`, 0), best(`${kind}<`, 0)]),
@@ -75,7 +97,9 @@ export function features(question, pairs, replies) {
   const sums = sumUp(pairs, replies);
   const { answer, meaning, known, scene } = question;
   if (scene) {
-    return [...sums, sums[0] - sums[1], Math.min(1, countWords(answer) / 15), saysNot(answer), isVague(answer)];
+    const [follows, contradicts, , , ...sentences] = sums;
+    const ways = [Math.min(1, countWords(answer) / 15), saysNot(answer), isVague(answer)];
+    return [...sums.slice(0, 4), follows - contradicts, ...ways, ...sentences, shareIn(scene, answer)];
   }
   const isNegated = [saysNot(answer), saysNot(meaning)];
   return [
@@ -113,8 +137,13 @@ export const judgeTogether = (question, chances, lean) =>
 
 const VERDICTS = ['correct', 'close', 'incorrect'];
 
-/** The verdict, or 'unsure' when it could just as well be another one. A scene has more than one good summary. */
+/**
+ * The verdict, or 'unsure' when it could just as well be another one. There are many good ways to sum up a
+ * scene, so it takes more to call one of those wrong.
+ */
 export function decide(chances, isScene = false) {
   const best = Math.max(...chances);
-  return best < (isScene ? 0.5 : 0.55) ? 'unsure' : VERDICTS[chances.indexOf(best)];
+  const verdict = VERDICTS[chances.indexOf(best)];
+  const enough = isScene ? (verdict === 'incorrect' ? 0.6 : 0.5) : 0.55;
+  return best < enough ? 'unsure' : verdict;
 }
