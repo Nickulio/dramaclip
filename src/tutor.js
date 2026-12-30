@@ -1,6 +1,6 @@
 /**
  * The tutor: a bigger AI on the device. It is a second judge next to the small AI, and writes a short comment
- * on every answer. It is a download of about 470 MB and needs a graphics chip, so it is only there for people
+ * on answers in Reading mode. It is a download of about 470 MB and needs a graphics chip, so it is only there for people
  * who turn it on.
  */
 import { createAi } from './aiWorker.js';
@@ -66,13 +66,13 @@ function tidy(text, isDone) {
   return isDone && !/[.!?")]$/.test(plain) ? plain.replace(/[^.!?]*$/, '').trim() : plain;
 }
 
-/** A comment on an answer that was checked, or '' when there is no tutor. `onText` gets it as it is written. */
-export async function askTutor(answer, verdict, clip, { isListening = false, onText = () => {} } = {}) {
-  if (isListening && !clip.sceneEnglish) return '';
+/**
+ * A comment on a checked answer in Reading mode, or '' when there is no tutor. `onText` gets it as it is
+ * written. There are none on scenes in Listening mode, because it made things up about them.
+ */
+export async function askTutor(answer, verdict, clip, onText) {
   const { hanzi, meaning, sentence, sentenceTranslation: translation } = clip;
-  const question = isListening
-    ? { answer, verdict, scene: clip.sceneEnglish }
-    : { answer, verdict, hanzi, meaning, sentence, translation };
+  const question = { answer, verdict, hanzi, meaning, sentence, translation };
   const text = await tutor.ask(question, { patienceMs: 45000, onText: (part) => onText(tidy(part, false)) });
   return tidy(text || '', true);
 }

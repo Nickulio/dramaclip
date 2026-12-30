@@ -217,7 +217,7 @@ export function renderSettingsView(container, { onNavigate }) {
             <div class="settings-row">
               <div>
                 <span class="settings-label">Tutor</span>
-                <p id="tutor-about" class="muted-small">Writes a short comment on every answer (470 MB, once). Best on a laptop or a recent iPad.</p>
+                <p id="tutor-about" class="muted-small">A sharper check, with a comment on what you wrote (470 MB, once). Best on a laptop or a recent iPad.</p>
               </div>
               <button type="button" id="setting-tutor" class="settings-switch" role="switch" aria-checked="false" aria-label="Tutor">
                 <span id="setting-tutor-label">OFF</span>

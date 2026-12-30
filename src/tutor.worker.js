@@ -13,9 +13,6 @@ const TASK =
 const askAboutPhrase = ({ hanzi, meaning, sentence, translation, answer, verdict }) =>
   `Phrase: ${hanzi}\nMeaning: ${meaning}\nLine: ${sentence} (${translation})\nStudent's answer: "${answer}"\nVerdict: ${VERDICTS[verdict]}\n\nOne short comment for the student:`;
 
-const askAboutScene = ({ scene, answer, verdict }) =>
-  `What was said in the scene: ${scene}\nThe student only listened and says: "${answer}"\nVerdict: ${VERDICTS[verdict]}\n\nOne short comment for the student:`;
-
 // It writes the way these examples are written
 const phrase = (hanzi, meaning, sentence, translation, answer, verdict, comment) => [
   askAboutPhrase({ hanzi, meaning, sentence, translation, answer, verdict }),
@@ -26,15 +23,8 @@ const PHRASES = [
   phrase('便宜', 'cheap', '这儿的菜真便宜', 'The food here is really cheap.', 'costs a fortune', 'incorrect', 'That is the opposite. 便宜 means something costs very little.'),
   phrase('妈妈', 'mom; mother', '妈妈来了', 'Mom is here.', 'old hungry woman', 'incorrect', 'Ha, poor lady. 妈妈 just means mom.'),
   phrase('跑步', 'to run; to jog', '他每天跑步', 'He goes running every day.', 'to walk', 'close', 'Close, but faster. 跑步 is running, not walking.'),
-  phrase('迟到', 'to be late', '你又迟到了', 'You are late again.', 'showing up after it already started', 'correct', 'Exactly, that is being late, and he does it all the time.'),
+  phrase('迟到', 'to be late', '你又迟到了', 'You are late again.', 'showing up after it already started', 'correct', 'Exactly, that is being late.'),
   phrase('马上', 'right away; immediately', '我马上回来', 'I will be right back.', 'on a horse', 'incorrect', 'The characters look like that, but 马上 means right away.'),
-];
-const NOODLES = 'Have you eaten? Not yet. Come on. Noodles are on me.';
-const BIKE = 'How much is this bike? 300. Too expensive. Make it cheaper.';
-const SCENES = [
-  [askAboutScene({ scene: NOODLES, answer: 'he takes her out for food', verdict: 'correct' }), 'Yes, and he is even paying for the noodles.'],
-  [askAboutScene({ scene: BIKE, answer: 'something about money', verdict: 'close' }), 'It is about money, more exactly the price of a bike that one of them finds too high.'],
-  [askAboutScene({ scene: NOODLES, answer: 'she is mad at him', verdict: 'incorrect' }), 'Nobody is mad here. One of them has not eaten yet, so the other offers noodles.'],
 ];
 
 // As a judge it only has to say one of three words
@@ -42,6 +32,8 @@ const judgePhrase = (hanzi, meaning, answer) =>
   `Chinese phrase: ${hanzi}\nMeaning: ${meaning}\nStudent's answer: "${answer}"\n\nDoes the answer show that the student knows the meaning? Answer Right, Almost or Wrong.`;
 const judgeScene = (scene, answer) =>
   `What was said in a scene of a TV show: ${scene}\nThe student only listened and says: "${answer}"\n\nDid the student understand the scene? Answer Right, Almost or Wrong.`;
+const NOODLES = 'Have you eaten? Not yet. Come on. Noodles are on me.';
+const BIKE = 'How much is this bike? 300. Too expensive. Make it cheaper.';
 const DOCTOR = 'What did the doctor say? It is nothing. A few days of rest.';
 const JUDGED_PHRASES = [
   [judgePhrase('高兴', 'happy; glad', 'over the moon'), 'Right'],
@@ -116,7 +108,6 @@ async function lean({ tokenizer, model }, { hanzi, meaning, answer, scene }) {
 }
 
 async function comment({ tokenizer, model }, question, onText) {
-  const messages = question.scene ? chat(SCENES, askAboutScene(question)) : chat(PHRASES, askAboutPhrase(question));
   let text = '';
   const streamer = new TextStreamer(tokenizer, {
     skip_prompt: true,
@@ -126,7 +117,7 @@ async function comment({ tokenizer, model }, question, onText) {
       onText(text);
     },
   });
-  const inputs = write(tokenizer, [{ role: 'system', content: TASK }, ...messages]);
+  const inputs = write(tokenizer, [{ role: 'system', content: TASK }, ...chat(PHRASES, askAboutPhrase(question))]);
   await model.generate({ ...inputs, max_new_tokens: 60, do_sample: false, streamer });
   return text.trim();
 }

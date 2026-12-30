@@ -38,7 +38,7 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
     1. Typos are repaired against the words of the phrase and an English word list ([`src/spelling.js`](src/spelling.js)).
     2. `public/data/answers.json` holds right answers for every phrase, so those count at once ([`src/grader.js`](src/grader.js)).
     3. Every other answer goes to the **small AI** ([`src/smallAi.js`](src/smallAi.js)), a sentence comparison model of about 90 MB that is downloaded once and then works offline. What its replies add up to was learned from marked answers, see [How the Answer Check Was Taught](#how-the-answer-check-was-taught).
-    4. Viewers can turn on **the tutor** ([`src/tutor.js`](src/tutor.js)) under a checked answer or in Settings: a language model of about 470 MB that is a second judge and writes a short comment on every answer. It needs a graphics chip that the browser can use (WebGPU).
+    4. Viewers can turn on **the tutor** ([`src/tutor.js`](src/tutor.js)) under a checked answer or in Settings: a language model of about 470 MB that is a second judge and writes a short comment on answers in Reading mode. It needs a graphics chip that the browser can use (WebGPU).
   - When the check could go either way, or the small AI is still downloading, the learner compares the answer with the meaning and picks **I missed it**, **Almost** or **I had it**. A verdict can always be overruled.
   - In Listening mode the same two check the guess against the English of the scene, when the episode has it.
   - **Teach Card** shows the verdict, tone-marked pinyin over large hanzi, CC-CEDICT meaning, the highlighted subtitle line with its English translation, **Replay line**, and—for 1–2 character words—**Practice writing**.

@@ -387,21 +387,21 @@ export function openPauseQuizModal({
 
   /** The tutor's words take the place of the standard ones while it writes. */
   async function addComment(result) {
-    if (!lastUserAnswer || !['correct', 'close', 'incorrect'].includes(result.verdict)) return;
+    if (isListeningMode || !lastUserAnswer || !['correct', 'close', 'incorrect'].includes(result.verdict)) return;
     const show = (text) => {
       if (closed || lastResult !== result || !text) return;
       result.feedback = text;
       const slot = overlay.querySelector('.teach-feedback');
       if (slot) slot.textContent = text;
     };
-    show(await askTutor(lastUserAnswer, result.verdict, clip, { isListening: isListeningMode, onText: show }));
+    show(await askTutor(lastUserAnswer, result.verdict, clip, show));
   }
 
   function tutorNote() {
     const { state, progress } = tutor.status();
     if (state === 'loading') return `<span class="muted-small">Your tutor is on the way (${progress}%)</span>`;
     if (state !== 'off' || !canOfferTutor || !lastUserAnswer) return '';
-    return '<button type="button" id="teach-tutor-btn" class="teach-appeal">Get a comment on every answer (470 MB, once)</button>';
+    return '<button type="button" id="teach-tutor-btn" class="teach-appeal">Get a sharper check with comments (470 MB, once)</button>';
   }
 
   function showTutorNote() {
