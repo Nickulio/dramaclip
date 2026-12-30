@@ -1927,8 +1927,6 @@ button {
   /* Where floating things may start: the edge of a bar, or of the screen when that bar is away */
   --clear-t: var(--stage-t);
   --clear-b: var(--stage-b);
-  /* How far the picture slides up to keep YouTube's English captions out from under the bottom bar */
-  --lift: 0px;
   position: fixed;
   inset: 0;
   width: 100%;
@@ -1954,12 +1952,6 @@ button {
   --clear-b: var(--bar-b, 0px);
 }
 
-/* YouTube prints them along the bottom of its picture. Only the part of the bar that reaches past the
-   black space below the picture counts, so on many screens this is a few pixels or nothing. */
-.immersive-shell.is-fullscreen.has-en-cc:is(.show-bottombar, .is-uncovered) {
-  --lift: max(0px, calc(var(--bar-b, 0px) + 4px - (var(--stage-h) - var(--video-h)) / 2));
-}
-
 .immersive-video-stage {
   position: absolute;
   inset: var(--stage-t) 0 var(--stage-b);
@@ -1977,8 +1969,6 @@ button {
   height: var(--video-h);
   overflow: hidden;
   overflow: clip; /* unlike hidden, this can never be scrolled */
-  transform: translateY(calc(-1 * var(--lift)));
-  transition: transform var(--motion);
 }
 
 /* The picture stays centred while everything YouTube pins to its corners falls outside the frame */
@@ -2601,7 +2591,7 @@ button {
 .immersive-shell[data-sub-pos="center"] .subtitle-overlay {
   /* 76% down the video: directly above the Chinese printed in the picture (78% to 82%) */
   top: auto;
-  bottom: calc(var(--stage-b) + var(--stage-h) / 2 - var(--video-h) * 0.26 + var(--lift));
+  bottom: calc(var(--stage-b) + var(--stage-h) / 2 - var(--video-h) * 0.26);
 }
 
 .immersive-shell[data-sub-pos="top"] .subtitle-overlay {
