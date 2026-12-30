@@ -44,6 +44,19 @@ test('the way people really type it', () => {
   }
 });
 
+test('a right word among others is not a right answer', () => {
+  const cases = [
+    ['小伙子', 'big fat man'], ['大哥', 'fat man'], ['老婆', 'fat wife'], ['麻烦', 'big fat problem'], ['医院', 'smelly hospital'],
+    ['本来', 'go to the moon'], ['生产', 'make a big mess'], ['暂时', 'pizza time'], ['做梦', 'bad dream about fish'],
+  ];
+  for (const [hanzi, answer] of cases) assert.equal(check(hanzi, answer), 'unsure', `${hanzi}: ${answer}`);
+  const fine = [
+    ['聪明', 'very smart'], ['可惜', 'such a shame'], ['建议', 'to give advice'], ['老婆', 'I think it means wife'],
+    ['浪费', 'wasting time'], ['收拾', 'to clean up the room'], ['拍马屁', 'sucking up to the boss'],
+  ];
+  for (const [hanzi, answer] of fine) assert.equal(check(hanzi, answer), 'correct', `${hanzi}: ${answer}`);
+});
+
 test('without a list nobody is told they are wrong', () => {
   const card = { meaning: 'to give up; to abandon', sentenceTranslation: 'We really can not give up on him now.' };
   assert.equal(gradeAnswer({ ...card, userAnswer: 'abandoning' }).verdict, 'correct');

@@ -14,7 +14,7 @@ const EXPRESSIONS = [
   'no wonder', 'all right', 'so so', 'each other', 'one another', 'how come', 'what for', 'from now on',
   'or else', 'no way', 'come on', 'on earth', 'in front', 'used to', 'have to', 'even if', 'even though',
   'for now', 'as well', 'only if', 'a lot', 'all the time', 'more or less', 'believe it or not', 'whether or not',
-  'rhyme or reason', 'how about', 'what if', 'give in',
+  'rhyme or reason', 'how about', 'what if', 'give in', 'going to',
 ];
 
 /** Words that hardly change what an answer means. */
@@ -27,6 +27,11 @@ const FILLER = new Set(
 /** With one of these too many, an answer means something else: "give up" is not "give". */
 const PARTICLES = new Set('up down out off over away back by through around along under'.split(' '));
 const CHANGERS = new Set('stop quit avoid less lack fail hardly refuse half ex'.split(' '));
+/** Words that can come on top without changing what is meant: "very smart" is "smart", but "fat man" is not "man". */
+const SOFTENERS = new Set(
+  `very really so too quite just please now then also much totally super kind sort bit actually still even again all
+  such give make take have mean means think guess maybe probably`.split(/\s+/)
+);
 const NEGATIONS = new Set('not no never without nothing none nobody neither'.split(' '));
 
 const KEEP_ENDING = new Set(
@@ -135,7 +140,9 @@ function compare(answer, entry) {
   if (!hasAll) return { score: 0 };
   const extra = answer.words.filter((word) => !entry.words.some((other) => isSameWord(word, other)));
   if (extra.some(({ word, stem: base }) => PARTICLES.has(word) || CHANGERS.has(base))) return { score: 0 };
-  if (extra.length > Math.max(2, entry.words.length)) return { score: 0 };
+  // In a longer entry the rest still says it: "clean up the room" for "clean up"
+  const others = extra.filter(({ word }) => !SOFTENERS.has(word));
+  if (others.length > entry.words.length / 2 || extra.length > others.length + 2) return { score: 0 };
   if (answer.isNegative !== entry.isNegative) return { score: 0, isOpposite: extra.length === 0 };
   return { score: 0.98 - extra.length * 0.12 };
 }
