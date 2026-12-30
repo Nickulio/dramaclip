@@ -504,8 +504,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         <div class="episode-progress" id="episode-progress">
           <div class="episode-progress-track">
             <div class="episode-progress-fill" id="episode-progress-fill"></div>
+            <div id="quiz-marks" aria-hidden="true"></div>
           </div>
-          <div id="quiz-marks" aria-hidden="true"></div>
           <div class="episode-progress-thumb" id="episode-progress-thumb"></div>
           <span class="episode-progress-tip" id="episode-progress-tip" aria-hidden="true" hidden></span>
           <!-- For the keyboard and screen readers. The pointer is handled on the whole strip. -->
@@ -2039,6 +2039,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     e.preventDefault();
     progressEl.setPointerCapture(e.pointerId);
     isScrubbing = true;
+    progressEl.classList.add('is-scrubbing');
     previewScrub(readProgress(e.clientX));
   });
 
@@ -2060,6 +2061,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   progressEl.addEventListener('pointerup', (e) => {
     if (!isScrubbing) return;
     isScrubbing = false;
+    progressEl.classList.remove('is-scrubbing');
     if (e.pointerType === 'touch') progressTip.hidden = true;
     const { time, clip } = readProgress(e.clientX);
     if (clip && !activeReplay) {
@@ -2072,6 +2074,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   progressEl.addEventListener('pointercancel', () => {
     isScrubbing = false;
+    progressEl.classList.remove('is-scrubbing');
     progressTip.hidden = true;
     showTime(currentTimeDisplay);
   });

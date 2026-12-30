@@ -2102,37 +2102,68 @@ button {
   left: 0;
   right: 0;
   height: 4px;
+  overflow: hidden;
   border-radius: 1px;
   background: var(--border-strong);
+  transition: top var(--motion), height var(--motion);
 }
 
 .episode-progress-fill {
   width: 0;
   height: 100%;
-  border-radius: 1px;
   background: var(--accent);
 }
 
+/* A quiz is a short change of color in the bar itself */
 .quiz-mark {
   position: absolute;
-  top: 7px;
+  top: 0;
+  bottom: 0;
   width: 6px;
-  height: 12px;
   margin-left: -3px;
-  border-radius: 1px;
   background: var(--ink-secondary);
 }
 
 .episode-progress-thumb {
   position: absolute;
-  top: 6px;
+  top: 7px;
   left: 0;
-  width: 14px;
-  height: 14px;
-  margin-left: -7px;
-  border: 1.5px solid var(--border-ink);
-  border-radius: 2px;
-  background: var(--bg-surface);
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--motion);
+}
+
+.episode-progress.is-scrubbing .episode-progress-track,
+.episode-progress:has(input:focus-visible) .episode-progress-track {
+  top: 10px;
+  height: 6px;
+}
+
+.episode-progress.is-scrubbing .episode-progress-thumb,
+.episode-progress:has(input:focus-visible) .episode-progress-thumb {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .episode-progress:hover .episode-progress-track {
+    top: 10px;
+    height: 6px;
+  }
+
+  .episode-progress:hover .episode-progress-thumb {
+    opacity: 1;
+  }
+}
+
+/* Nothing to hover with, so the handle stays */
+@media (hover: none) {
+  .episode-progress-thumb {
+    opacity: 1;
+  }
 }
 
 .episode-progress-tip {
