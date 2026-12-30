@@ -729,10 +729,18 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     barTimer = window.setTimeout(() => {
       barTimer = null;
       if (destroyed) return;
-      if (ccMenuOpen || drawerOpen || isUsingBar()) hideBarsAfter(BAR_LEAVE_MS);
-      else shellEl.classList.remove('show-topbar', 'show-bottombar');
+      if (ccMenuOpen || drawerOpen || isUsingBar() || isPaused()) hideBarsAfter(BAR_LEAVE_MS);
+      else hideBars();
     }, ms);
   }
+
+  function hideBars() {
+    clearBarTimer();
+    shellEl.classList.remove('show-topbar', 'show-bottombar');
+  }
+
+  // Paused by you, not by a quiz: both bars open and stay until the video plays again
+  const isPaused = () => hasPlayed && !isPlayingState && !isCardOpen();
 
   function showBars({ top = false, bottom = false } = {}) {
     if (!isFullscreen) return;
@@ -748,9 +756,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (on === isFullscreen) return;
     isFullscreen = on;
     if (on) setCCMenuOpen(false);
-    clearBarTimer();
-    shellEl.classList.remove('show-topbar', 'show-bottombar');
+    hideBars();
     shellEl.classList.toggle('is-fullscreen', on);
+    if (on && isPaused()) showBars({ top: true, bottom: true });
     const label = on ? 'Exit full screen' : 'Full screen';
     fullscreenBtn.innerHTML = icon(on ? 'minimize' : 'maximize', 16);
     fullscreenBtn.setAttribute('aria-label', label);
@@ -885,7 +893,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     }
     // A finger has nothing to hover with, so in full screen a tap brings the bars in and another sends them away
     if (hasPlayed && isFullscreen && e.pointerType && e.pointerType !== 'mouse') {
-      if (barsShowing()) hideBarsAfter(0);
+      if (barsShowing()) hideBars();
       else showBars({ top: true, bottom: true });
       return;
     }
@@ -2461,9 +2469,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
           if (state === YT_STATE.PLAYING) {
             updatePlayPauseUI(true);
+            if (barsShowing()) hideBarsAfter(BAR_IDLE_MS);
             startSubtitleSyncLoop();
           } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
             updatePlayPauseUI(false);
+            if (isPaused()) showBars({ top: true, bottom: true });
             if (!activeReplay?.forceCC) {
               stopSubtitleSyncLoop();
             }
