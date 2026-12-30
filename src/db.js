@@ -388,6 +388,17 @@ export async function recordDeckReview(cardSource, verdictOrGrade) {
   return record;
 }
 
+export async function getDeckCard(word) {
+  const db = await getDB();
+  return (await db.get('reviewDeck', word)) || null;
+}
+
+/** Takes back what happened to a word since `card` was read. Without one it was not in the deck yet. */
+export async function restoreDeckCard(word, card) {
+  const db = await getDB();
+  await (card ? db.put('reviewDeck', card) : db.delete('reviewDeck', word));
+}
+
 /** Everything on a review card except its schedule. */
 function describeCard(cardSource, existing = null) {
   const word = String(cardSource.hanzi || cardSource.word).trim();
