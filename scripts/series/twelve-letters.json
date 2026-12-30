@@ -1,0 +1,22 @@
+{
+  "id": "twelve-letters",
+  "name": "Twelve Letters",
+  "hanzi": "十二封信",
+  "cast": "Zhou Yiran · Wang Yinglu",
+  "note": "A bittersweet love story told in letters between 1991 and 2026. Has some violence.",
+  "playlistUrl": "https://www.youtube.com/playlist?list=PLyX_50Z72L2xy9JZy0UjqbFF155KOYE14",
+  "episodes": [
+    {"num": 1, "videoId": "7PlTCbmFsZI", "title": ""},
+    {"num": 2, "videoId": "2DjpW55q-Ug", "title": ""},
+    {"num": 3, "videoId": "fZ_1WRBzjDw", "title": ""},
+    {"num": 4, "videoId": "bD4QVgsemhw", "title": ""},
+    {"num": 5, "videoId": "9EYpjeiwztc", "title": ""},
+    {"num": 6, "videoId": "v_8aE-785Io", "title": ""},
+    {"num": 7, "videoId": "0M3hFF2cZcs", "title": ""},
+    {"num": 8, "videoId": "9Aq9RIVslHk", "title": ""},
+    {"num": 9, "videoId": "NOuTYY-m_jk", "title": ""},
+    {"num": 10, "videoId": "Y9BYkwlpzYs", "title": ""},
+    {"num": 11, "videoId": "6XfG_NNrflQ", "title": ""},
+    {"num": 12, "videoId": "psz3VXAj5HM", "title": ""}
+  ]
+}

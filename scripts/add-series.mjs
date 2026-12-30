@@ -253,6 +253,7 @@ async function main() {
     const git = (...args) => execFileSync('git', args, { cwd: ROOT, stdio: 'inherit' });
     git('add', ...files);
     git('commit', '-m', `Add ${plan.name} (${ready.length} episodes)`, '--', ...files);
+    git('pull', '--rebase', '--autostash'); // a season can take days, and the app may have changed meanwhile
     git('push');
     say('Pushed. It is on the live site in about a minute.');
   } else {
