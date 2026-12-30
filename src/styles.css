@@ -2030,6 +2030,11 @@ button {
   fill: rgba(0, 0, 0, 0.35);
 }
 
+.center-state:not(.is-playing) .center-pause,
+.center-state.is-playing .center-play {
+  display: none;
+}
+
 .center-state path {
   fill: #FFFFFF;
   stroke: #FFFFFF;

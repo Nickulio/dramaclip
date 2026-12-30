@@ -30,6 +30,7 @@ const EDGE_ZONE_PX = 110; // full screen: how close to an edge brings its bar in
 const STALL_MS = 3000;
 const START_WAIT_MS = 4000;
 const YOUTUBE_ICON_MS = 4500;
+const CENTER_REACH_PX = 48;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
 const LISTENING_GAP_OPTIONS = [30, 45, 60, 90];
 const zhWordSegmenter =
@@ -336,7 +337,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         <!-- YouTube is far wider than this frame, so its title, share and logo land outside. The picture and captions stay. -->
         <div class="yt-frame">
           <div id="yt-player-mount" class="yt-player-mount"></div>
-          <svg id="center-state" class="center-state" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="12" /><path d="M8 6.7v10.6L18.1 12z" /></svg>
+          <svg id="center-state" class="center-state" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="12" /><path class="center-play" d="M8 6.7v10.6L18.1 12z" /><path class="center-pause" d="M7.8 6.8h2.6v10.4H7.8zM13.6 6.8h2.6v10.4h-2.6z" /></svg>
           <button type="button" id="video-poster" class="video-poster">
             <img id="video-poster-img" alt="" />
             <span class="btn btn-primary video-poster-cta">
@@ -737,6 +738,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   function hideBars() {
     clearBarTimer();
     shellEl.classList.remove('show-topbar', 'show-bottombar');
+    syncCenterIcon();
   }
 
   // Paused by you, not by a quiz: both bars open and stay until the video plays again
@@ -747,6 +749,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (top) shellEl.classList.add('show-topbar');
     if (bottom) shellEl.classList.add('show-bottombar');
     hideBarsAfter(BAR_IDLE_MS);
+    syncCenterIcon();
   }
 
   const barsShowing = () =>
@@ -813,7 +816,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let hasPlayed = false;
   let playWanted = false;
   let startTimer = null;
-  let lastStartAt = 0;
+  let youtubeShowsIcon = false;
+  let iconTimer = null;
+  let usesFinger = false;
 
   function setCovered(covered) {
     videoCovered = covered;
@@ -833,10 +838,38 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     centerStateEl.toggleAttribute('hidden', true);
   }
 
-  // For a few seconds after each start YouTube shows its own small white icon in the middle, and keeps it
-  // up if you pause right then. Later pauses show nothing, so ours fills in without ever doubling it.
-  function showPausedIcon() {
-    centerStateEl.toggleAttribute('hidden', Date.now() - lastStartAt < YOUTUBE_ICON_MS);
+  // YouTube shows its own icon in the middle for a few seconds after each start, and keeps it up if you
+  // pause right then. The rest of the time ours fills in, so there is always one and never two.
+  function onIconStart() {
+    youtubeShowsIcon = true;
+    window.clearTimeout(iconTimer);
+    iconTimer = window.setTimeout(() => {
+      youtubeShowsIcon = false;
+      syncCenterIcon();
+    }, YOUTUBE_ICON_MS);
+    syncCenterIcon();
+  }
+
+  function onIconPause() {
+    window.clearTimeout(iconTimer);
+    syncCenterIcon();
+  }
+
+  /** While paused, and while playing in full screen after a tap brought the bars in. */
+  function syncCenterIcon() {
+    const isWanted = !isPlayingState || (isFullscreen && usesFinger && barsShowing());
+    const isShown = hasPlayed && videoCovered && posterEl.hidden && !youtubeShowsIcon && isWanted;
+    centerStateEl.toggleAttribute('hidden', !isShown);
+    centerStateEl.classList.toggle('is-playing', isPlayingState);
+  }
+
+  /** A finger on the icon in the middle, ours or YouTube's. */
+  function isOnCenterIcon(e) {
+    if (isPlayingState && !youtubeShowsIcon && !barsShowing()) return false;
+    const box = centerStateEl.parentElement.getBoundingClientRect();
+    const dx = e.clientX - (box.left + box.width / 2);
+    const dy = e.clientY - (box.top + box.height / 2);
+    return Math.hypot(dx, dy) <= CENTER_REACH_PX;
   }
 
   function clearStartTimer() {
@@ -892,7 +925,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       return;
     }
     // A finger has nothing to hover with, so in full screen a tap brings the bars in and another sends them away
-    if (hasPlayed && isFullscreen && e.pointerType && e.pointerType !== 'mouse') {
+    usesFinger = Boolean(e.pointerType) && e.pointerType !== 'mouse';
+    if (hasPlayed && isFullscreen && usesFinger && !isOnCenterIcon(e)) {
       if (barsShowing()) hideBars();
       else showBars({ top: true, bottom: true });
       return;
@@ -2455,10 +2489,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           if (state === YT_STATE.PLAYING) {
             lastAdvanceAt = Date.now();
             onVideoRunning();
-            lastStartAt = Date.now();
-            centerStateEl.toggleAttribute('hidden', true);
-          } else if (state === YT_STATE.PAUSED && hasPlayed) {
-            showPausedIcon();
           } else if (state === YT_STATE.ENDED) {
             showPoster('Watch again');
           } else if (state === YT_STATE.UNSTARTED && hasPlayed) {
@@ -2469,10 +2499,12 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
           if (state === YT_STATE.PLAYING) {
             updatePlayPauseUI(true);
+            onIconStart();
             if (barsShowing()) hideBarsAfter(BAR_IDLE_MS);
             startSubtitleSyncLoop();
           } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
             updatePlayPauseUI(false);
+            onIconPause();
             if (isPaused()) showBars({ top: true, bottom: true });
             if (!activeReplay?.forceCC) {
               stopSubtitleSyncLoop();
@@ -2564,6 +2596,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       unsubTheme();
       clearBarTimer();
       clearStartTimer();
+      window.clearTimeout(iconTimer);
       barObserver.disconnect();
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       setFullscreen(false);
