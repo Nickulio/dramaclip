@@ -2509,8 +2509,13 @@ button {
   background: var(--bg-tint);
 }
 
-.immersive-bottombar .btn {
+/* One font, size and weight for every word and number in the bottom bar */
+.immersive-bottombar,
+.immersive-bottombar :is(.btn, .btn span, .time-readout, .time-readout span, .replay-label, .episode-progress-tip) {
+  font-family: var(--font-ui);
+  font-size: 0.88rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .immersive-bottombar .lucide-icon {
@@ -2518,6 +2523,11 @@ button {
 }
 
 .immersive-bottombar .time-readout {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding-block: 0;
+  line-height: 1;
   background: var(--bg-surface);
   border-color: var(--bar-line);
 }
@@ -5576,5 +5586,12 @@ body.drawer-open {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .immersive-bottombar .seek-step-btn {
+    gap: 4px;
+    padding: 0 6px;
   }
 }
