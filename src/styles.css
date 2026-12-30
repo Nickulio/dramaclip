@@ -1008,7 +1008,7 @@ button {
 }
 
 /* Auto margins centre the sheet but let a tall one start at the top and scroll */
-.modal-backdrop > .paper-sheet:not(.replay-bar) {
+.modal-backdrop > .paper-sheet {
   margin-block: auto;
 }
 
@@ -2457,13 +2457,60 @@ button {
   transform: translateY(6px);
 }
 
-/* While a line replays, only the volume and speed make sense */
-body.modal-open :is(.immersive-topbar, .immersive-bottombar) {
-  pointer-events: none;
+/* Everything in the bars carries the same weight: full ink, and in light mode a dark outline too */
+.immersive-shell {
+  --bar-line: #3A362F;
 }
 
-body.modal-open .immersive-bottombar :is(.volume-control, .speed-cycle-btn) {
-  pointer-events: auto;
+[data-theme="dark"] .immersive-shell {
+  --bar-line: var(--border-strong);
+}
+
+.immersive-bottombar .btn:not(.btn-primary, .is-active),
+.immersive-topbar :is(.btn-back, .icon-btn, #open-drawer-btn) {
+  background: var(--bg-surface);
+  border-color: var(--bar-line);
+  color: var(--ink);
+}
+
+.immersive-bottombar .btn:not(.btn-primary, .is-active):hover:not(:disabled),
+.immersive-topbar :is(.btn-back, .icon-btn, #open-drawer-btn):hover:not(:disabled) {
+  background: var(--bg-tint);
+}
+
+.immersive-bottombar .btn {
+  font-weight: 600;
+}
+
+.immersive-bottombar .lucide-icon {
+  stroke-width: 1.9;
+}
+
+.immersive-bottombar .time-readout {
+  background: var(--bg-surface);
+  border-color: var(--bar-line);
+}
+
+.immersive-bottombar :is(.time-total, .next-quiz-time) {
+  color: var(--ink);
+}
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.replay-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.is-replaying :is(#jump-next-quiz-btn, #quick-manual-clip-btn, .cc-mode-row) {
+  display: none;
 }
 
 .subtitle-line.is-pinyin-only {
@@ -2652,46 +2699,6 @@ body.modal-open .immersive-bottombar :is(.volume-control, .speed-cycle-btn) {
   .pause-quiz-backdrop > .paper-sheet {
     margin-bottom: 0;
   }
-}
-
-.pause-quiz-backdrop.is-replaying > .paper-sheet {
-  margin-top: 0;
-}
-
-.pause-quiz-backdrop.is-replaying {
-  background: transparent;
-  padding-top: calc(var(--bar-t, 0px) + 12px);
-  padding-bottom: 0;
-  pointer-events: none;
-}
-
-.replay-bar {
-  pointer-events: auto;
-  width: min(520px, calc(100vw - 24px));
-  max-width: 520px;
-  padding: 12px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-}
-
-.replay-bar-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  font-size: 0.92rem;
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.replay-bar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
 }
 
 .flashcard-sheet {
@@ -3721,7 +3728,7 @@ body.modal-open .immersive-bottombar :is(.volume-control, .speed-cycle-btn) {
     font-size: 0.84rem;
   }
 
-  .paper-sheet:not(.cc-popover, .replay-bar) {
+  .paper-sheet:not(.cc-popover) {
     padding: 20px 18px;
   }
 
@@ -3792,6 +3799,16 @@ body.modal-open .immersive-bottombar :is(.volume-control, .speed-cycle-btn) {
   .immersive-bottombar .status-right .btn {
     padding: 0 8px;
     white-space: nowrap;
+  }
+
+  .replay-controls {
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .immersive-bottombar .status-right .replay-controls .btn {
+    flex: 0 0 auto;
+    padding: 0 14px;
   }
 
   .immersive-bottombar .status-right .fullscreen-btn {

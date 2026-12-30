@@ -565,6 +565,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           <span class="time-readout"><span id="current-time-readout">0:00</span><span id="total-time-readout" class="time-total"></span></span>
         </div>
         <div class="status-right">
+          <div class="replay-controls" id="replay-controls" hidden>
+            <span id="replay-label" class="replay-label" aria-live="polite"></span>
+            <button type="button" id="replay-return-btn" class="btn btn-primary btn-sm">
+              ${icon('arrow-left', 15)}
+              <span>Back to card</span>
+            </button>
+          </div>
           <button type="button" id="jump-next-quiz-btn" class="btn btn-secondary btn-sm" hidden title="Jump straight to the next quiz line">
             ${icon('skip-forward', 14)}
             <span>Next quiz</span>
@@ -635,6 +642,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const topBarEl = container.querySelector('#immersive-topbar');
   const bottomBarEl = container.querySelector('#immersive-bottombar');
   const fullscreenBtn = container.querySelector('#fullscreen-btn');
+  const replayControlsEl = container.querySelector('#replay-controls');
+  const replayLabelEl = container.querySelector('#replay-label');
+  const replayReturnBtn = container.querySelector('#replay-return-btn');
   const videoCoverEl = container.querySelector('#video-cover');
   const centerStateEl = container.querySelector('#center-state');
   const posterEl = container.querySelector('#video-poster');
@@ -864,8 +874,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   setCovered(true);
   videoCoverEl.hidden = isAppleTouch;
 
+  // A quiz stays open behind a replay, but then the player is free to use
+  const isCardOpen = () => Boolean(activeModal) && !activeReplay;
+
   function handleVideoTap(e) {
-    if (activeModal) return;
+    if (isCardOpen()) return;
     if (ccMenuOpen) {
       setCCMenuOpen(false);
       return;
@@ -904,7 +917,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     drawerBackdropEl.hidden = !open;
     if (changed && open) releaseDrawerFocus = holdFocus(drawerBackdropEl);
     else if (changed) releaseDrawerFocus?.();
-    document.body.classList.toggle('modal-open', open || Boolean(activeModal));
+    document.body.classList.toggle('modal-open', open || isCardOpen());
     updateSkipIntroButton(currentTimeDisplay);
   }
 
@@ -1324,6 +1337,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   function restoreReplayState() {
     const replay = activeReplay;
     if (!replay) return;
+    hideReplayControls();
     const prev = replay.restoreState;
     replay.restoreState = null;
     replay.forceCC = false;
@@ -1397,38 +1411,58 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     if (hasRateOverride) {
       ytController?.setPlaybackRate?.(clampedOverride);
+      replay.rate = clampedOverride;
     }
+    showReplayControls();
 
     lastPolledTime = safeStart;
     pendingSeek = { target: safeStart, expiresAt: Date.now() + 1200 };
     ytController?.seekTo(safeStart, true);
     ytController?.play();
 
-    // Return cancel function in case user clicks "Back to card" early
     return () => {
-      if (activeReplay !== replay) return;
-      restoreReplayState();
-      activeReplay = null;
-      pendingSeek = null;
-      ytController?.pause();
-      if (ytController?.isReady?.()) {
-        const cur = ytController.getCurrentTime();
-        currentTimeDisplay = cur;
-        lastPolledTime = cur;
-        showTime(cur);
-      }
+      if (activeReplay === replay) endReplay();
     };
   }
 
-  function handleToggleReplayPause() {
-    if (!activeReplay || !ytController?.isReady?.()) return false;
-    if (ytController.isPlaying()) {
-      ytController.pause();
-      return true;
+  function endReplay() {
+    const done = activeReplay.onDone;
+    restoreReplayState();
+    activeReplay = null;
+    pendingSeek = null;
+    ytController?.pause();
+    if (ytController?.isReady?.()) {
+      const cur = ytController.getCurrentTime();
+      currentTimeDisplay = cur;
+      lastPolledTime = cur;
+      showTime(cur);
     }
-    ytController.play();
-    return false;
+    syncSpeedUI();
+    done?.();
   }
+
+  // While a line replays, "Back to card" takes the place of the buttons that would open something else
+  function showReplayControls() {
+    shellEl.classList.add('is-replaying');
+    replayControlsEl.hidden = false;
+    replayLabelEl.textContent = `Replaying ${formatTime(activeReplay.start)} to ${formatTime(activeReplay.end)}`;
+    openDrawerBtn.disabled = true;
+    quizToggleBtn.disabled = true;
+    syncSpeedUI();
+    showBars({ bottom: true });
+  }
+
+  function hideReplayControls() {
+    shellEl.classList.remove('is-replaying');
+    replayControlsEl.hidden = true;
+    openDrawerBtn.disabled = false;
+    quizToggleBtn.disabled = false;
+    setCCMenuOpen(false);
+  }
+
+  replayReturnBtn.addEventListener('click', () => {
+    if (activeReplay) endReplay();
+  });
 
   // --- Quiz Trigger ---
 
@@ -1532,7 +1566,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       studyMode,
       onReplayLine: (opts) => replay(opts, false),
       onReplayWithCC: (opts) => replay(opts, true),
-      onToggleReplayPause: handleToggleReplayPause,
       onGraded(updatedClip) {
         const idx = clips.findIndex((c) => c.id === updatedClip.id);
         if (idx >= 0) {
@@ -1647,14 +1680,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       }
       const graceExpired = nowMs - activeReplay.seekIssuedAt >= 1200;
       if ((activeReplay.seenBeforeEnd || graceExpired) && rawTime >= activeReplay.end && !pendingSeek) {
-        const done = activeReplay.onDone;
-        restoreReplayState();
-        activeReplay = null;
-        ytController.pause();
-        currentTimeDisplay = rawTime;
-        lastPolledTime = rawTime;
-        showTime(rawTime);
-        done?.();
+        endReplay();
         return;
       }
       lastPolledTime = nowTime;
@@ -1783,6 +1809,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   togglePySubsBtn?.addEventListener('click', async () => {
     if (transcriptLines.length === 0) return;
+    if (activeReplay) activeReplay.forceCC = true; // asked for, so show it
     pinyinSubsEnabled = !pinyinSubsEnabled;
     lastSubtitleText = '';
     updateCaptionsUI();
@@ -1799,6 +1826,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   toggleZhSubsBtn.addEventListener('click', async () => {
     if (transcriptLines.length === 0) return;
+    if (activeReplay) activeReplay.forceCC = true; // asked for, so show it
     chineseSubsEnabled = !chineseSubsEnabled;
     lastSubtitleText = '';
     updateCaptionsUI();
@@ -1898,16 +1926,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (e.key === 'Escape') {
       if (ccMenuOpen) setCCMenuOpen(false);
       else if (drawerOpen) setDrawerOpen(false);
+      else if (activeReplay) endReplay();
       else if (isFullscreen && !activeModal) setFullscreen(false);
       return;
     }
     if (e.key === 'Tab') {
-      if (!activeModal) showBars({ top: true, bottom: true }); // never tab through controls that are hidden
+      if (!isCardOpen()) showBars({ top: true, bottom: true }); // never tab through controls that are hidden
       return;
     }
     const active = document.activeElement;
     const isSlider = active?.type === 'range';
-    if ((/^(INPUT|TEXTAREA|SELECT)$/.test(active?.tagName) && !isSlider) || activeModal) return;
+    if ((/^(INPUT|TEXTAREA|SELECT)$/.test(active?.tagName) && !isSlider) || isCardOpen()) return;
     if (isSlider && active !== progressInput && e.key.startsWith('Arrow')) return;
     if (e.code === 'Space') {
       e.preventDefault();
@@ -1943,7 +1972,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const duration = getDuration();
     const target = Math.max(0, duration > 0 ? Math.min(duration, seconds) : seconds);
 
-    if (target < base) {
+    if (activeReplay) {
+      // Looking around during a replay says nothing about which quizzes have been passed
+    } else if (target < base) {
       recentlyCompletedClipId = null;
       for (const c of getActiveStops()) {
         if (c.timestamp > target - 0.5) {
@@ -2004,7 +2035,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   }
 
   progressEl.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || activeModal || getDuration() <= 0) return;
+    if (e.button !== 0 || isCardOpen() || getDuration() <= 0) return;
     e.preventDefault();
     progressEl.setPointerCapture(e.pointerId);
     isScrubbing = true;
@@ -2031,7 +2062,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     isScrubbing = false;
     if (e.pointerType === 'touch') progressTip.hidden = true;
     const { time, clip } = readProgress(e.clientX);
-    if (clip) {
+    if (clip && !activeReplay) {
       jumpToQuiz(clip);
       return;
     }
@@ -2169,18 +2200,24 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function syncSpeedUI() {
     if (!speedCycleBtn) return;
-    const label = `${playbackRatePref}×`;
+    const rate = activeReplay?.rate ?? playbackRatePref;
+    const label = `${rate}×`;
     if (speedCycleLabel) speedCycleLabel.textContent = label;
     else speedCycleBtn.textContent = label;
-    const isModified = playbackRatePref !== 1;
+    const isModified = rate !== 1;
     speedCycleBtn.classList.toggle('is-active', isModified);
     speedCycleBtn.setAttribute('aria-pressed', String(isModified));
     speedCycleBtn.setAttribute('aria-label', `Playback speed ${label}. Tap to cycle speed.`);
   }
 
   async function cyclePlaybackSpeed() {
-    const idx = SPEED_CYCLE.indexOf(playbackRatePref);
+    const idx = SPEED_CYCLE.indexOf(activeReplay?.rate ?? playbackRatePref);
     playbackRatePref = SPEED_CYCLE[(idx + 1) % SPEED_CYCLE.length];
+    if (activeReplay) {
+      // Picked by hand, so it stays after the replay
+      activeReplay.rate = null;
+      if (activeReplay.restoreState) activeReplay.restoreState.restoreRate = false;
+    }
     syncSpeedUI();
     ytController?.setPlaybackRate?.(playbackRatePref);
     await setSetting('playerPlaybackRate', playbackRatePref);

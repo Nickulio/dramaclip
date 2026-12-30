@@ -107,7 +107,6 @@ export function openPauseQuizModal({
   studyMode = 'reading',
   onReplayLine,
   onReplayWithCC,
-  onToggleReplayPause,
   onWatchMoment,
   onGraded,
   onMarkedKnown,
@@ -133,13 +132,12 @@ export function openPauseQuizModal({
   let lastUserAnswer = '';
   let lastResult = null; // { verdict, feedback, translation, source, nextDueLabel, rating }
   let isReplaying = false;
-  let replayPaused = false;
-  let activeReplayInfo = null; // { startSec, withCC, playbackRate }
   let isGrading = false;
   let isListening = false;
   let voiceStatusText = '';
   let recognition = null;
   let cancelReplayFn = null;
+  let releaseFocus = null;
   let activeHandwritingModal = null;
   let feedbackRating = null; // 'useful' | 'not_useful' | null
   let feedbackNote = '';
@@ -203,7 +201,8 @@ export function openPauseQuizModal({
 
   function onKeyDown(e) {
     // Safari reports the key that closes a Pinyin candidate list as 229 without isComposing
-    if (closed || activeHandwritingModal || e.isComposing || e.keyCode === 229) return;
+    // During a replay the keyboard belongs to the player
+    if (closed || isReplaying || activeHandwritingModal || e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -222,14 +221,8 @@ export function openPauseQuizModal({
       Boolean(target?.isContentEditable);
     if (isEditable) return;
 
-    if (e.code === 'Space' && isReplaying && onToggleReplayPause) {
-      e.preventDefault();
-      toggleReplayPauseUI();
-      return;
-    }
-
     if (e.key === 'r' || e.key === 'R') {
-      if (isReplaying || isGrading || !hasLineTimingAvailable()) return;
+      if (isGrading || !hasLineTimingAvailable()) return;
       if (stage === 'teach' && isListeningMode && onReplayWithCC) {
         e.preventDefault();
         startReplay({ withCC: true });
@@ -244,7 +237,7 @@ export function openPauseQuizModal({
       return;
     }
 
-    if (e.key === 'Enter' && stage === 'teach' && !isReplaying && !needsSelfCheck()) {
+    if (e.key === 'Enter' && stage === 'teach' && !needsSelfCheck()) {
       if (tag === 'BUTTON' || tag === 'A') return;
       e.preventDefault();
       cleanupAndClose(true);
@@ -276,6 +269,7 @@ export function openPauseQuizModal({
     return { start: replayStart, end: lineEnd };
   }
 
+  // The card steps aside completely, so the whole player works while a line replays
   function startReplay({ withCC = false, playbackRate = null } = {}) {
     if (closed || activeHandwritingModal || isReplaying) return;
     const effectiveWithCC = Boolean(withCC && onReplayWithCC);
@@ -283,96 +277,29 @@ export function openPauseQuizModal({
     if (!replayHandler) return;
     stopVoiceRecognition();
     isReplaying = true;
-    replayPaused = false;
     if (effectiveWithCC) {
       hasReplayedWithCC = true;
     }
-    overlay.classList.add('is-replaying');
-    const win = getReplayWindow();
-    activeReplayInfo = { startSec: win.start, withCC: effectiveWithCC, playbackRate };
-    renderReplayBanner(activeReplayInfo);
-
-    const payload = {
-      start: win.start,
-      end: win.end,
+    overlay.hidden = true;
+    document.body.classList.remove('modal-open');
+    releaseFocus();
+    cancelReplayFn = replayHandler({
+      ...getReplayWindow(),
       forceCC: effectiveWithCC,
-      onDone: () => {
-        isReplaying = false;
-        replayPaused = false;
-        activeReplayInfo = null;
-        cancelReplayFn = null;
-        overlay.classList.remove('is-replaying');
-        if (!closed && !activeHandwritingModal) render();
-      },
-    };
-    if (typeof playbackRate === 'number' && Number.isFinite(playbackRate)) {
-      payload.playbackRate = playbackRate;
-    }
-
-    const cancel = replayHandler(payload);
-    if (isReplaying && typeof cancel === 'function') {
-      cancelReplayFn = cancel;
-    }
+      playbackRate,
+      onDone: returnToCard,
+    });
   }
 
-  function stopReplayEarly() {
+  /** The line has played to its end, or "Back to card" was pressed. */
+  function returnToCard() {
     if (closed || !isReplaying) return;
-    if (cancelReplayFn) {
-      cancelReplayFn();
-      cancelReplayFn = null;
-    }
     isReplaying = false;
-    replayPaused = false;
-    activeReplayInfo = null;
-    overlay.classList.remove('is-replaying');
-    if (!activeHandwritingModal) render();
-  }
-
-  function toggleReplayPauseUI() {
-    if (closed || !isReplaying || !onToggleReplayPause) return;
-    replayPaused = Boolean(onToggleReplayPause());
-    renderReplayBanner(activeReplayInfo);
-  }
-
-  function renderReplayBanner(info = activeReplayInfo) {
-    const startSec = info?.startSec ?? getReplayWindow().start;
-    const withCC = Boolean(info?.withCC);
-    const rate = info?.playbackRate;
-    const speedLabel =
-      typeof rate === 'number' && Number.isFinite(rate) && rate < 1 ? ` at ${rate}×` : '';
-    const prefix = replayPaused
-      ? withCC
-        ? 'Paused with CC'
-        : 'Replay paused'
-      : withCC
-        ? 'Replaying with CC'
-        : 'Replaying scene';
-
-    overlay.innerHTML = `
-      <div class="replay-bar paper-sheet" aria-live="polite">
-        <div class="replay-bar-left">
-          ${icon(replayPaused ? 'pause' : withCC ? 'captions' : 'volume', 17)}
-          <span>${escapeHtml(
-            replayPaused ? `${prefix}${speedLabel}` : `${prefix}${speedLabel} from ${formatTime(startSec)}…`
-          )}</span>
-        </div>
-        <div class="replay-bar-actions">
-          ${
-            onToggleReplayPause
-              ? `<button type="button" id="replay-pause-btn" class="btn btn-secondary btn-sm" aria-pressed="${replayPaused ? 'true' : 'false'}">
-                  ${icon(replayPaused ? 'play' : 'pause', 14)}
-                  <span>${replayPaused ? 'Resume' : 'Pause'}</span>
-                </button>`
-              : ''
-          }
-          <button type="button" id="replay-return-btn" class="btn btn-secondary btn-sm">
-            <span>Back to card</span>
-          </button>
-        </div>
-      </div>
-    `;
-    overlay.querySelector('#replay-pause-btn')?.addEventListener('click', toggleReplayPauseUI);
-    overlay.querySelector('#replay-return-btn')?.addEventListener('click', stopReplayEarly);
+    cancelReplayFn = null;
+    overlay.hidden = false;
+    document.body.classList.add('modal-open');
+    releaseFocus = holdFocus(overlay);
+    render();
   }
 
   async function handleMarkKnown(btn) {
@@ -1181,9 +1108,7 @@ export function openPauseQuizModal({
 
   function render() {
     if (closed) return;
-    if (isReplaying) {
-      renderReplayBanner();
-    } else if (stage === 'teach') {
+    if (stage === 'teach') {
       renderTeachStage();
     } else {
       renderQuizStage();
@@ -1195,7 +1120,7 @@ export function openPauseQuizModal({
 
   // Attach first: an input that is not on the page yet cannot take focus
   document.body.appendChild(overlay);
-  const releaseFocus = holdFocus(overlay);
+  releaseFocus = holdFocus(overlay);
   render();
 
   return {
