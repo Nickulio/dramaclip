@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>Lab</title><h1>Lab: teaching the small AI</h1><pre id="out">starting</pre><pre id="weights"></pre>
+<script type="module">
+import { gradeAnswer } from './grader.js'; import { train, evaluate } from './mlp.js';
+const out = document.querySelector('#out'); const lines = []; const log = (t) => { lines.push(t); out.textContent = lines.join('\n'); }; const live = (t) => { out.textContent = [...lines, t].join('\n'); };
+const J = async (f) => (await fetch(f)).json(); const [D, X, SC, ANS] = await Promise.all([J('train.json'), J('exam2.json'), J('scenes.json'), J('/data/answers.json')]);
+const lib = (a, m, w) => gradeAnswer({ userAnswer: a, meaning: m, list: ANS[w] }).verdict;
+const mk = (s) => ([w, m, a, y]) => ({ s, w, y, a, lib: lib(a, m, w), q: { answer: a, meaning: m, list: ANS[w] } });
+const jobs = [...X.cases.map(mk('ea')), ...X.b.map(mk('eb')), ...SC.map(([, en, a, y]) => ({ s: 'es', w: en, y, a, q: { scene: en, answer: a } })), ...D.srows.map(([k, a, y]) => ({ s: 'ts', w: k, y, a, q: { scene: D.scenes[k], answer: a } })), ...D.rows.map((r, i) => [r, (i * 7919) % 6641]).sort((p, q) => p[1] - q[1]).map(([[w, a, y]]) => mk('t')([w, D.words[w], a, y]))];
+const N = +(new URLSearchParams(location.search).get('w') || Math.max(2, navigator.hardwareConcurrency - 1)); log(`${jobs.length} answers, ${N} workers, ${navigator.hardwareConcurrency} cores`);
+let next = 0, done = 0; const t0 = performance.now(); await new Promise((res) => { for (let k = 0; k < N; k++) { const wk = new Worker('feat.worker.js', { type: 'module' }); wk.onerror = (e) => log('worker error ' + e.message); const give = () => { if (next < jobs.length) { const i = next++; wk.postMessage({ i, q: jobs[i].q }); } };
+  wk.onmessage = ({ data }) => { if (data.ready) { give(); return; } if (data.err) return log(data.err); jobs[data.i].f = data.f; if (++done % 20 === 0) live(`${done}/${jobs.length} after ${((performance.now() - t0) / 1000) | 0}s`); done === jobs.length ? res() : give(); };
+  wk.postMessage({ init: { T: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.0/dist/transformers.min.js', judge: new URL('judge.js', location).href, id: 'Xenova/nli-deberta-v3-xsmall', revision: '2a4f614a701367a02d51389039afc998faeda637' } }); } });
+log(`features done in ${((performance.now() - t0) / 1000) | 0}s`);
+const { extra } = await import('./judge2.js'); for (const j of jobs) j.x = j.q.scene ? extra.scene(j.f, j.q) : extra.meaning(j.f, j.q, j.lib);
+for (const kind of ['reading', 'scene']) { const T = jobs.filter((j) => j.s === (kind === 'scene' ? 'ts' : 't')).filter((j) => kind === 'scene' || j.lib !== 'correct'); const words = [...new Set(T.map((j) => j.w))]; const held = new Set(words.filter((_, i) => i % 5 === 0)); const exams = kind === 'scene' ? { mine: jobs.filter((j) => j.s === 'es') } : { examA: jobs.filter((j) => j.s === 'ea' && j.lib !== 'correct'), examB: jobs.filter((j) => j.s === 'eb' && j.lib !== 'correct') };
+  const tr = T.filter((j) => !held.has(j.w)), te = T.filter((j) => held.has(j.w)); log(`\n== ${kind}: ${tr.length} to learn from, ${te.length} with phrases it never saw`);
+  for (const hidden of [0, 8, 24]) { const m = await train(tr, { hidden, epochs: 60 }); log(`hidden ${hidden}: learned ${evaluate(m, tr)} | unseen ${evaluate(m, te)} | ` + Object.entries(exams).map(([k, v]) => k + ' ' + evaluate(m, v)).join(' | ')); await new Promise((r) => setTimeout(r)); if (hidden === 24) { const p = await import('./mlp.js'); log('unseen mistakes: ' + p.mistakes(m, te, 40)); } }
+  const best = await train(T, { hidden: 24, epochs: 60 }); document.querySelector('#weights').textContent += JSON.stringify({ kind, ...best.export() }) + '\n'; }
+log('ALL DONE');
+</script>
