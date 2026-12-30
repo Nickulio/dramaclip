@@ -1,6 +1,248 @@
 {
  "series": [
   {
+   "id": "twelve-letters",
+   "name": "Twelve Letters",
+   "hanzi": "十二封信",
+   "cast": "Zhou Yiran · Wang Yinglu",
+   "note": "A bittersweet love story told in letters between 1991 and 2026. Has some violence.",
+   "playlistUrl": "https://www.youtube.com/playlist?list=PLyX_50Z72L2xy9JZy0UjqbFF155KOYE14",
+   "addedAt": "2026-12-30T20:55:02.394Z",
+   "updatedAt": "2026-12-30T20:55:02.394Z",
+   "episodes": [
+    {
+     "videoId": "7PlTCbmFsZI",
+     "num": 1,
+     "title": "",
+     "duration": 3294,
+     "phraseCount": 15,
+     "edition": "07e32b8e"
+    },
+    {
+     "videoId": "2DjpW55q-Ug",
+     "num": 2,
+     "title": "",
+     "duration": 2608,
+     "phraseCount": 15,
+     "edition": "904661c7"
+    },
+    {
+     "videoId": "fZ_1WRBzjDw",
+     "num": 3,
+     "title": "",
+     "duration": 2861,
+     "phraseCount": 15,
+     "edition": "6e7a98ba"
+    },
+    {
+     "videoId": "bD4QVgsemhw",
+     "num": 4,
+     "title": "",
+     "duration": 2885,
+     "phraseCount": 15,
+     "edition": "54a56d38"
+    },
+    {
+     "videoId": "9EYpjeiwztc",
+     "num": 5,
+     "title": "",
+     "duration": 2657,
+     "phraseCount": 15,
+     "edition": "8aef0ab6"
+    },
+    {
+     "videoId": "v_8aE-785Io",
+     "num": 6,
+     "title": "",
+     "duration": 3587,
+     "phraseCount": 15,
+     "edition": "74d330e4"
+    },
+    {
+     "videoId": "0M3hFF2cZcs",
+     "num": 7,
+     "title": "",
+     "duration": 3368,
+     "phraseCount": 15,
+     "edition": "015a8ac5"
+    },
+    {
+     "videoId": "9Aq9RIVslHk",
+     "num": 8,
+     "title": "",
+     "duration": 3897,
+     "phraseCount": 15,
+     "edition": "1de18d47"
+    },
+    {
+     "videoId": "NOuTYY-m_jk",
+     "num": 9,
+     "title": "",
+     "duration": 2926,
+     "phraseCount": 14,
+     "edition": "4ac1f0ae"
+    },
+    {
+     "videoId": "Y9BYkwlpzYs",
+     "num": 10,
+     "title": "",
+     "duration": 4122,
+     "phraseCount": 15,
+     "edition": "27603563"
+    },
+    {
+     "videoId": "6XfG_NNrflQ",
+     "num": 11,
+     "title": "",
+     "duration": 3163,
+     "phraseCount": 15,
+     "edition": "0c300703"
+    },
+    {
+     "videoId": "psz3VXAj5HM",
+     "num": 12,
+     "title": "",
+     "duration": 2988,
+     "phraseCount": 15,
+     "edition": "0db88a28"
+    }
+   ],
+   "phrases": [
+    {
+     "videoId": "7PlTCbmFsZI",
+     "epNum": 1,
+     "hanzi": "心疼",
+     "pinyin": "xīn téng",
+     "meaning": "feel deep affection and pity for",
+     "sentence": "你心疼心疼我行不",
+     "note": "Expresses a sharp emotional ache when seeing someone you care about suffer.",
+     "timestamp": 254.3,
+     "lineStart": 252.47
+    },
+    {
+     "videoId": "2DjpW55q-Ug",
+     "epNum": 2,
+     "hanzi": "实在",
+     "pinyin": "shí zài",
+     "meaning": "really; genuinely; honestly",
+     "sentence": "实在不行 我就把那钱还给她",
+     "note": "Placed before an action to emphasize a pragmatic or reluctantly honest choice.",
+     "timestamp": 512.63,
+     "lineStart": 510
+    },
+    {
+     "videoId": "fZ_1WRBzjDw",
+     "epNum": 3,
+     "hanzi": "冷静",
+     "pinyin": "lěng jìng",
+     "meaning": "calm down; cool-headed",
+     "sentence": "我怎么冷静",
+     "note": "The go-to verb/adjective when someone is panicking or losing their temper.",
+     "timestamp": 2.97,
+     "lineStart": 2.17
+    },
+    {
+     "videoId": "bD4QVgsemhw",
+     "epNum": 4,
+     "hanzi": "过分",
+     "pinyin": "guò fèn",
+     "meaning": "going too far; unreasonable",
+     "sentence": "不过分吧",
+     "note": "Use this when someone crosses the line or acts unreasonably in an argument.",
+     "timestamp": 44.2,
+     "lineStart": 42.8
+    },
+    {
+     "videoId": "9EYpjeiwztc",
+     "epNum": 5,
+     "hanzi": "骗子",
+     "pinyin": "piàn zi",
+     "meaning": "a fraud; a con artist",
+     "sentence": "是骗子窝点",
+     "note": "Commonly used in casual speech to call out someone being dishonest or suspicious.",
+     "timestamp": 469.27,
+     "lineStart": 467.87
+    },
+    {
+     "videoId": "v_8aE-785Io",
+     "epNum": 6,
+     "hanzi": "没事",
+     "pinyin": "méi shì",
+     "meaning": "it's okay / no problem / nothing",
+     "sentence": "谢谢鑫姐 没事",
+     "note": "The most versatile phrase in Chinese for brushing off an apology or minor issue.",
+     "timestamp": 23.07,
+     "lineStart": 22.13
+    },
+    {
+     "videoId": "0M3hFF2cZcs",
+     "epNum": 7,
+     "hanzi": "至于吗",
+     "pinyin": "zhì yú ma",
+     "meaning": "is it really that serious?",
+     "sentence": "给你们吓成这样至于吗",
+     "note": "Use this to call out someone for overreacting or being overly dramatic about a minor issue.",
+     "timestamp": 42.43,
+     "lineStart": 39.7
+    },
+    {
+     "videoId": "9Aq9RIVslHk",
+     "epNum": 8,
+     "hanzi": "放心",
+     "pinyin": "fàng xīn",
+     "meaning": "don't worry / rest assured",
+     "sentence": "你可以放心",
+     "note": "Native speakers constantly drop this to ease someone's anxiety on the spot.",
+     "timestamp": 39.3,
+     "lineStart": 37.9
+    },
+    {
+     "videoId": "NOuTYY-m_jk",
+     "epNum": 9,
+     "hanzi": "带来",
+     "pinyin": "dài lái",
+     "meaning": "to bring about; cause",
+     "sentence": "什么叫我会给你带来危险啊",
+     "note": "Used both for physical items and abstract things like trouble, danger, or good luck.",
+     "timestamp": 52.8,
+     "lineStart": 51.07
+    },
+    {
+     "videoId": "Y9BYkwlpzYs",
+     "epNum": 10,
+     "hanzi": "提起",
+     "pinyin": "tí qǐ",
+     "meaning": "to bring up; to mention",
+     "sentence": "她怎么会提起呢",
+     "note": "Natural verb used when someone resurrects an old topic or mentions a sensitive name.",
+     "timestamp": 257.7,
+     "lineStart": 256.07
+    },
+    {
+     "videoId": "6XfG_NNrflQ",
+     "epNum": 11,
+     "hanzi": "想象",
+     "pinyin": "xiǎng xiàng",
+     "meaning": "to imagine; imagination",
+     "sentence": "如果未来跟我们想象的不一样",
+     "note": "Essential verb when talking about future possibilities or hypothetical scenarios.",
+     "timestamp": 53.2,
+     "lineStart": 50.67
+    },
+    {
+     "videoId": "psz3VXAj5HM",
+     "epNum": 12,
+     "hanzi": "一切",
+     "pinyin": "yī qiè",
+     "meaning": "everything",
+     "sentence": "现在发生的一切",
+     "note": "Use this smooth, all-encompassing term instead of repeating 'all things' when talking about life.",
+     "timestamp": 2,
+     "lineStart": 0.43
+    }
+   ]
+  },
+  {
    "id": "love-story-in-the-1970s",
    "name": "Love Story in the 1970s",
    "hanzi": "纯真年代的爱情",
