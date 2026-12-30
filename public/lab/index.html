@@ -2,7 +2,7 @@
 <script type="module">
 import { gradeAnswer } from './grader.js'; import { train, evaluate } from './mlp.js';
 const out = document.querySelector('#out'); const lines = []; const log = (t) => { lines.push(t); out.textContent = lines.join('\n'); }; const live = (t) => { out.textContent = [...lines, t].join('\n'); };
-const J = async (f) => (await fetch(f)).json(); const [D, X, SC, ANS] = await Promise.all([J('train.json'), J('exam2.json'), J('scenes.json'), J('/data/answers.json')]);
+const J = async (f) => (await fetch(f)).json(); const [D, X, SC, ANS] = await Promise.all([J('train.json'), J('exam2.json'), J('scenes.json'), J('../data/answers.json')]);
 const lib = (a, m, w) => gradeAnswer({ userAnswer: a, meaning: m, list: ANS[w] }).verdict;
 const mk = (s) => ([w, m, a, y]) => ({ s, w, y, a, lib: lib(a, m, w), q: { answer: a, meaning: m, list: ANS[w] } });
 const jobs = [...X.cases.map(mk('ea')), ...X.b.map(mk('eb')), ...SC.map(([, en, a, y]) => ({ s: 'es', w: en, y, a, q: { scene: en, answer: a } })), ...D.srows.map(([k, a, y]) => ({ s: 'ts', w: k, y, a, q: { scene: D.scenes[k], answer: a } })), ...D.rows.map((r, i) => [r, (i * 7919) % 6641]).sort((p, q) => p[1] - q[1]).map(([[w, a, y]]) => mk('t')([w, D.words[w], a, y]))];
