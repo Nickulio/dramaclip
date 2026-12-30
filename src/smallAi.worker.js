@@ -50,7 +50,7 @@ onmessage = async ({ data: { id, question } }) => {
   try {
     const ai = await ready;
     const pairs = question.scene ? scenePairs(question) : meaningPairs(question);
-    postMessage({ id, verdict: judge(question, features(question, pairs, await compare(ai, pairs))) });
+    postMessage({ id, answer: judge(question, features(question, pairs, await compare(ai, pairs))) });
   } catch (err) {
     postMessage({ id, error: String(err?.message || err) });
   }

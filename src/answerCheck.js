@@ -1,7 +1,7 @@
 /** Checks an answer: first against what was written down for the phrase, then with the small AI. */
 import { getAnswerList } from './answerLists.js';
 import { gradeAnswer } from './grader.js';
-import { askSmallAi, smallAiStatus } from './smallAi.js';
+import { smallAi } from './smallAi.js';
 
 const READING = {
   correct: 'Right meaning.',
@@ -15,14 +15,14 @@ const LISTENING = {
 };
 
 function whyNot() {
-  const { state, progress } = smallAiStatus();
+  const { state, progress } = smallAi.status();
   return state === 'loading' && progress > 0 ? `The answer check is still downloading (${progress}%). ` : '';
 }
 
 /** Gives { verdict, feedback }. The verdict is 'unsure' when only the learner can tell. */
 export async function checkAnswer(answer, clip, { isListening = false } = {}) {
   if (isListening) {
-    const verdict = clip.sceneEnglish ? await askSmallAi({ answer, scene: clip.sceneEnglish }) : null;
+    const verdict = clip.sceneEnglish ? await smallAi.ask({ answer, scene: clip.sceneEnglish }) : null;
     if (verdict) return { verdict, feedback: LISTENING[verdict] };
     return { verdict: 'unsure', feedback: `${whyNot()}Compare your answer with the scene below.` };
   }
@@ -31,6 +31,6 @@ export async function checkAnswer(answer, clip, { isListening = false } = {}) {
   const { meaning, sentenceTranslation } = clip;
   const known = gradeAnswer({ userAnswer: answer, meaning, sentenceTranslation, list });
   if (known.verdict === 'correct') return known;
-  const verdict = await askSmallAi({ answer, meaning, list, known: known.verdict });
+  const verdict = await smallAi.ask({ answer, meaning, list, known: known.verdict });
   return verdict ? { verdict, feedback: READING[verdict] } : { ...known, feedback: whyNot() + known.feedback };
 }

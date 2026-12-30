@@ -1,6 +1,7 @@
 import { pinyin as computePinyin } from 'pinyin-pro';
 import { loadAnswerLists } from '../answerLists.js';
-import { startSmallAi } from '../smallAi.js';
+import { smallAi } from '../smallAi.js';
+import { askTutor, canHaveTutor, isTutorOn, startTutor, turnTutor, tutor } from '../tutor.js';
 import {
   getDeckCard,
   getPhraseFeedback,
@@ -138,6 +139,8 @@ export function openPauseQuizModal({
   let hasReplayedWithCC = false;
   let lastUserAnswer = '';
   let lastResult = null; // { verdict, feedback, nextDueLabel, rating }
+  let canOfferTutor = false;
+  let stopTutorStatus = () => {};
   let cardBefore = null; // the review card before this answer, to take a verdict back
   let isReplaying = false;
   let isGrading = false;
@@ -167,6 +170,7 @@ export function openPauseQuizModal({
     if (closed) return;
     closed = true;
     document.removeEventListener('keydown', onKeyDown);
+    stopTutorStatus();
     stopSpeaking();
     stopVoiceRecognition();
     if (cancelReplayFn) {
@@ -380,6 +384,31 @@ export function openPauseQuizModal({
 
     if (closed) return;
     if (!isReplaying && !activeHandwritingModal) render();
+    addComment(lastResult);
+  }
+
+  /** The tutor's words take the place of the standard ones while it writes. */
+  async function addComment(result) {
+    if (!lastUserAnswer || !['correct', 'close', 'incorrect'].includes(result.verdict)) return;
+    const show = (text) => {
+      if (closed || lastResult !== result || !text) return;
+      result.feedback = text;
+      const slot = overlay.querySelector('.teach-feedback');
+      if (slot) slot.textContent = text;
+    };
+    show(await askTutor(lastUserAnswer, result.verdict, clip, { isListening: isListeningMode, onText: show }));
+  }
+
+  function tutorNote() {
+    const { state, progress } = tutor.status();
+    if (state === 'loading') return `<span class="muted-small">Your tutor is on the way (${progress}%)</span>`;
+    if (state !== 'off' || !canOfferTutor || !lastUserAnswer) return '';
+    return '<button type="button" id="teach-tutor-btn" class="teach-appeal">Get a comment on every answer (470 MB, once)</button>';
+  }
+
+  function showTutorNote() {
+    const slot = overlay.querySelector('#teach-tutor-note');
+    if (slot) slot.innerHTML = tutorNote();
   }
 
   function openHandwritingPractice() {
@@ -829,6 +858,7 @@ export function openPauseQuizModal({
               ? `<div class="teach-sm2-meta">Next review: ${escapeHtml((lastResult.nextDueLabel || 'Due now').toLowerCase())}</div>`
               : ''
           }
+          <div id="teach-tutor-note">${tutorNote()}</div>
         </div>
 
         ${
@@ -981,6 +1011,9 @@ export function openPauseQuizModal({
     `;
 
     overlay.querySelector('#teach-appeal-btn')?.addEventListener('click', appeal);
+    overlay.querySelector('#teach-tutor-note').addEventListener('click', (e) => {
+      if (e.target.closest('#teach-tutor-btn')) turnTutor(true);
+    });
     overlay.querySelector('#btn-teach-replay')?.addEventListener('click', () => {
       if (closed || isReplaying || activeHandwritingModal) return;
       startReplay({ withCC: false });
@@ -1082,7 +1115,12 @@ export function openPauseQuizModal({
 
   // Both are there by the time somebody has typed an answer
   loadAnswerLists();
-  startSmallAi();
+  smallAi.start();
+  startTutor();
+  Promise.all([canHaveTutor(), isTutorOn()]).then(([isPossible, isOn]) => {
+    canOfferTutor = isPossible && !isOn;
+    if (!closed) stopTutorStatus = tutor.onStatus(showTutorNote);
+  });
   // Attach first: an input that is not on the page yet cannot take focus
   document.body.appendChild(overlay);
   bindSayButtons(overlay);

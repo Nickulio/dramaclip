@@ -18,6 +18,8 @@ import {
 import { loadLexicalData } from '../dictionary.js';
 import { clearPhraseFeedback } from '../feedback.js';
 import { icon } from '../icons.js';
+import { smallAi } from '../smallAi.js';
+import { canHaveTutor, isTutorOn, turnTutor, tutor } from '../tutor.js';
 import { escapeHtml } from '../utils.js';
 
 const GAP_OPTIONS = [
@@ -193,6 +195,33 @@ export function renderSettingsView(container, { onNavigate }) {
                 <button type="button" class="cc-pos-btn is-active" data-setting-sub-pos="center" aria-pressed="true">Center</button>
                 <button type="button" class="cc-pos-btn" data-setting-sub-pos="low" aria-pressed="false">Low</button>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <div class="section-header">
+            <h2 class="section-title">Answer Check</h2>
+          </div>
+          <p class="muted-small editorial-intro">
+            Your answers are checked by an AI on this device. Nothing you type is sent anywhere.
+          </p>
+          <div class="settings-rows">
+            <div class="settings-row">
+              <div>
+                <span class="settings-label">Checks your answers</span>
+                <p class="muted-small">Comes by itself with your first quiz (90 MB, once).</p>
+              </div>
+              <span id="small-ai-status" class="muted-count"></span>
+            </div>
+            <div class="settings-row">
+              <div>
+                <span class="settings-label">Tutor</span>
+                <p id="tutor-about" class="muted-small">Writes a short comment on every answer (470 MB, once). Best on a laptop or a recent iPad.</p>
+              </div>
+              <button type="button" id="setting-tutor" class="settings-switch" role="switch" aria-checked="false" aria-label="Tutor">
+                <span id="setting-tutor-label">OFF</span>
+              </button>
             </div>
           </div>
         </section>
@@ -603,6 +632,33 @@ export function renderSettingsView(container, { onNavigate }) {
     });
   });
 
+  const tutorBtn = container.querySelector('#setting-tutor');
+  const tutorLabel = container.querySelector('#setting-tutor-label');
+  const stateLabel = ({ state, progress }) =>
+    ({ loading: `Downloading ${progress}%`, ready: 'Ready', failed: 'Could not be loaded' })[state] || '';
+  const stopStatuses = [
+    smallAi.onStatus((status) => {
+      container.querySelector('#small-ai-status').textContent = stateLabel(status);
+    }),
+    tutor.onStatus(showTutor),
+  ];
+
+  async function showTutor() {
+    const [isOn, isPossible] = await Promise.all([isTutorOn(), canHaveTutor()]);
+    if (destroyed) return;
+    const { state, progress } = tutor.status();
+    tutorBtn.disabled = !isPossible;
+    tutorBtn.classList.toggle('is-on', isOn);
+    tutorBtn.setAttribute('aria-checked', String(isOn));
+    tutorLabel.textContent = !isOn ? 'OFF' : state === 'loading' ? `${progress}%` : 'ON';
+    if (!isPossible) container.querySelector('#tutor-about').textContent = 'Needs a newer browser or a stronger device than this one.';
+  }
+
+  tutorBtn.addEventListener('click', async () => {
+    await turnTutor(!(await isTutorOn()));
+    showTutor();
+  });
+
   ipadModeBtn.addEventListener('click', async () => {
     syncIpadUI(!ipadMode);
     await setSetting('ipadMode', ipadMode);
@@ -711,6 +767,7 @@ export function renderSettingsView(container, { onNavigate }) {
   return {
     destroy() {
       destroyed = true;
+      stopStatuses.forEach((stop) => stop());
       if (savedTimer) window.clearTimeout(savedTimer);
       if (knownStatusTimer) window.clearTimeout(knownStatusTimer);
       if (feedbackStatusTimer) window.clearTimeout(feedbackStatusTimer);
