@@ -3,7 +3,7 @@ import { MEANING, MEANING_TOGETHER, SCENE, SCENE_TOGETHER } from './judgeWeights
 /**
  * What the small AI is asked about an answer, and what its replies add up to. The AI only says how likely it
  * is that one English sentence follows from another, or contradicts it (see smallAi.worker.js). What that
- * means for a verdict was learned from 8,000 answers that were written and marked for this app.
+ * means for a verdict was learned from 10,000 answers that were written and marked for this app.
  */
 const quoted = (text) => `It means "${text}".`;
 const tidy = (text) => String(text || '').toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').replace(/[.!\s]+$/, '').trim();
@@ -49,6 +49,10 @@ const countWords = (text) => text.toLowerCase().split(/\s+/).filter(Boolean).len
 const saysNot = (text) =>
   /\b(not|no|never|without|nothing|nobody|isn'?t|don'?t|doesn'?t|didn'?t|can'?t|cannot|won'?t|wasn'?t|aren'?t)\b/i.test(text) ? 1 : 0;
 
+// "They talk about food" is true, but does not show much
+const isVague = (text) =>
+  /\b(some|something|someone|somebody|somewhere|somehow|stuff|things?)\b|\b(talk|talks|talking|chat|chatting|conversation|discuss|discussing|argue|arguing) (about|over)\b|\bit'?s about\b/i.test(text) ? 1 : 0;
+
 /** Puts `replies`, which are [follows, contradicts] for each pair, into a few numbers. */
 function sumUp(pairs, replies) {
   const of = (kind) => replies.filter((_, i) => pairs[i].kind === kind);
@@ -70,7 +74,9 @@ function sumUp(pairs, replies) {
 export function features(question, pairs, replies) {
   const sums = sumUp(pairs, replies);
   const { answer, meaning, known, scene } = question;
-  if (scene) return [...sums, sums[0] - sums[1], Math.min(1, countWords(answer) / 15), saysNot(answer)];
+  if (scene) {
+    return [...sums, sums[0] - sums[1], Math.min(1, countWords(answer) / 15), saysNot(answer), isVague(answer)];
+  }
   const isNegated = [saysNot(answer), saysNot(meaning)];
   return [
     ...sums,

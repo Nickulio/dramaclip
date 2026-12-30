@@ -81,11 +81,20 @@ When Dramaclip analyzes an episode transcript ([`src/analyzer.js`](src/analyzer.
 
 ## How the Answer Check Was Taught
 
-The small AI only says how likely it is that one English sentence follows from another, or contradicts it. For an answer it compares a handful of such pairs: with the meaning, with right answers and with a typical mix-up. [`src/judge.js`](src/judge.js) turns the replies into a few numbers, and a tiny network turns those into right, almost or wrong. Its weights ([`src/judgeWeights.js`](src/judgeWeights.js)) were learned from about 8,000 answers that were written and marked for this app. That material is on the branch `lab/local-ai`.
+The small AI only says how likely it is that one English sentence follows from another, or contradicts it. For an answer it compares a handful of such pairs: with the meaning, with right answers and with a typical mix-up. [`src/judge.js`](src/judge.js) turns the replies into a few numbers, and a tiny network turns those into right, almost or wrong. Its weights ([`src/judgeWeights.js`](src/judgeWeights.js)) were learned from about 10,000 answers that were written and marked for this app. That material is on the branch `lab/local-ai`.
 
 Measured on phrases and scenes that were left out while learning ("flipped" means that a right answer was called wrong, or the other way round):
 
-RESULTS
+| Answers | Right verdict | Flipped | Left to the learner |
+| --- | --- | --- | --- |
+| Hard answers in Reading mode, small AI | 88% | 6% | 9% |
+| The same with the tutor | 93% | 3% | 6% |
+| Unlisted synonyms and near misses, small AI | 66% | 5% | 25% |
+| The same with the tutor | 72% | 5% | 16% |
+| Listening mode, small AI | 82% | 7% | 10% |
+| The same with the tutor | 87% | 5% | 12% |
+
+Right answers that are in the lists do not count here, since those are never wrong.
 
 ## Add a Season
 
@@ -116,6 +125,7 @@ Finished episodes are in `public/data/series/`, one file each, and `index.json` 
   - `api/transcript.js`: a video's own captions, as subtitle times plus its Chinese track
   - `api/ocr-subs.js`: Gemini reading Chinese off the screen (or by ear), off on the live site
   - `api/curate-phrases.js`: Gemini picking the most useful phrases, off on the live site
+- **On the device:** [Transformers.js](https://github.com/huggingface/transformers.js) with `Xenova/nli-deberta-v3-xsmall` (small AI) and `onnx-community/Qwen3.5-0.8B-Text-ONNX` (tutor), both downloaded from Hugging Face when needed. English words from `an-array-of-english-words` (MIT), sorted with `wordfreq` (CC BY-SA 4.0)
 - **Offline / PWA:** `public/manifest.json`, `public/sw.js`, IndexedDB caching for videos, transcripts, bundled dictionaries, stroke data, review deck, and known words
 
 ---
