@@ -1,0 +1,174 @@
+{
+ "series": [
+  {
+   "id": "love-story-in-the-1970s",
+   "name": "Love Story in the 1970s",
+   "hanzi": "纯真年代的爱情",
+   "cast": "Chen Feiyu · Sun Qian",
+   "note": "My starter recommendation!",
+   "playlistUrl": "https://www.youtube.com/playlist?list=PLImlNw2DkPDk",
+   "addedAt": "2026-12-30T01:30:49.580Z",
+   "updatedAt": "2026-12-30T01:30:49.580Z",
+   "episodes": [
+    {
+     "videoId": "EGYAJh8Z8Pc",
+     "num": 1,
+     "title": "开年大戏！陈飞宇孙千春日必磕慢煮爱情",
+     "duration": 2740,
+     "phraseCount": 13,
+     "timingVersion": 3
+    },
+    {
+     "videoId": "SZdcB6TUgfo",
+     "num": 2,
+     "title": "陈飞宇孙千双向治愈老式浪漫",
+     "duration": 2740,
+     "phraseCount": 16,
+     "timingVersion": 3
+    },
+    {
+     "videoId": "6cOHRQd5lGw",
+     "num": 3,
+     "title": "费霓为方穆扬康复动用上学基金",
+     "duration": 2740,
+     "phraseCount": 15,
+     "timingVersion": 3
+    }
+   ],
+   "phrases": [
+    {
+     "videoId": "EGYAJh8Z8Pc",
+     "epNum": 1,
+     "hanzi": "放弃",
+     "pinyin": "fàng qì",
+     "meaning": "give up",
+     "sentence": "永不放弃",
+     "note": "Dramatic emotional word used when letting go of dreams, goals, or fights.",
+     "timestamp": 186.37,
+     "lineStart": 182.6
+    },
+    {
+     "videoId": "SZdcB6TUgfo",
+     "epNum": 2,
+     "hanzi": "反正",
+     "pinyin": "fǎn zhèng",
+     "meaning": "anyway; regardless",
+     "sentence": "反正他也吃不了",
+     "note": "Great for pivoting your point or dismissing minor details in conversation.",
+     "timestamp": 128.37,
+     "lineStart": 127.33
+    },
+    {
+     "videoId": "6cOHRQd5lGw",
+     "epNum": 3,
+     "hanzi": "到底",
+     "pinyin": "dào dǐ",
+     "meaning": "after all; on earth",
+     "sentence": "到底是对还是错",
+     "note": "Added to questions or statements to show strong curiosity, frustration, or final conclusion.",
+     "timestamp": 234.5,
+     "lineStart": 231.43
+    },
+    {
+     "videoId": "EGYAJh8Z8Pc",
+     "epNum": 1,
+     "hanzi": "主任",
+     "pinyin": "zhǔ rèn",
+     "meaning": "director; supervisor",
+     "sentence": "谢谢主任",
+     "note": "The standard workplace title for an immediate boss or committee head.",
+     "timestamp": 767.07,
+     "lineStart": 765.93
+    },
+    {
+     "videoId": "SZdcB6TUgfo",
+     "epNum": 2,
+     "hanzi": "木头",
+     "pinyin": "mù tou",
+     "meaning": "wood",
+     "sentence": "快摸摸木头 快摸摸木头",
+     "note": "摸木头 is \"touch wood\". People say it, and touch some, right after mentioning something unlucky.",
+     "timestamp": 221.23,
+     "lineStart": 218.93
+    },
+    {
+     "videoId": "6cOHRQd5lGw",
+     "epNum": 3,
+     "hanzi": "好不好",
+     "pinyin": "hǎo bu hǎo",
+     "meaning": "all right?; OK?",
+     "sentence": "我去跟她说好不好",
+     "note": "Added to the end of a sentence to seek agreement or soften a request.",
+     "timestamp": 492.93,
+     "lineStart": 491.9
+    },
+    {
+     "videoId": "EGYAJh8Z8Pc",
+     "epNum": 1,
+     "hanzi": "有道理",
+     "pinyin": "yǒu dào lǐ",
+     "meaning": "makes sense; you have a point",
+     "sentence": "小冯同志说得也不是没有道理",
+     "note": "The ultimate conversational agreement phrase when someone convinces you.",
+     "timestamp": 916.3,
+     "lineStart": 913.43
+    },
+    {
+     "videoId": "SZdcB6TUgfo",
+     "epNum": 2,
+     "hanzi": "万一",
+     "pinyin": "wàn yī",
+     "meaning": "just in case; what if",
+     "sentence": "万一他要是醒了",
+     "note": "Used constantly when talking about hypothetical risks or unexpected scenarios.",
+     "timestamp": 522.4,
+     "lineStart": 521.1
+    },
+    {
+     "videoId": "6cOHRQd5lGw",
+     "epNum": 3,
+     "hanzi": "竟然",
+     "pinyin": "jìng rán",
+     "meaning": "surprisingly; actually",
+     "sentence": "现在竟然成了英雄",
+     "note": "Great for expressing unexpected astonishment at a turn of events in conversation.",
+     "timestamp": 663.4,
+     "lineStart": 661.43
+    },
+    {
+     "videoId": "EGYAJh8Z8Pc",
+     "epNum": 1,
+     "hanzi": "赶紧",
+     "pinyin": "gǎn jǐn",
+     "meaning": "hurry up; right away",
+     "sentence": "赶紧的",
+     "note": "Natives use this constantly when urging someone to act fast, often doubled up for extra punch.",
+     "timestamp": 1063.7,
+     "lineStart": 1062.8
+    },
+    {
+     "videoId": "SZdcB6TUgfo",
+     "epNum": 2,
+     "hanzi": "大夫",
+     "pinyin": "dài fu",
+     "meaning": "doctor (everyday spoken term in northern China)",
+     "sentence": "跟梁大夫交流病情呢",
+     "note": "Very common casual word for doctor in northern China and period dramas.",
+     "timestamp": 726.73,
+     "lineStart": 725
+    },
+    {
+     "videoId": "6cOHRQd5lGw",
+     "epNum": 3,
+     "hanzi": "打扰",
+     "pinyin": "dǎ rǎo",
+     "meaning": "bother; disturb",
+     "sentence": "我就不打扰你了",
+     "note": "Polite way to apologize when interrupting someone or leaving their space.",
+     "timestamp": 946.93,
+     "lineStart": 945.43
+    }
+   ]
+  }
+ ]
+}

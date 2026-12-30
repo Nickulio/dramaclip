@@ -8,3 +8,4 @@ dist/
 *.log
 .vercel
 .env*
+.series/

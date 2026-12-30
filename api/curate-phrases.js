@@ -1,4 +1,4 @@
-import { callGeminiGenerate } from './_gemini.js';
+import { callGeminiGenerate, isReadingOff } from './_gemini.js';
 import { withoutEmDashes } from './_text.js';
 
 function parseBody(req) {
@@ -63,6 +63,8 @@ function buildCuratePrompt({
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+
+  if (isReadingOff()) return res.status(403).json({ error: 'Phrases are not picked on this site.', code: 'READING_OFF' });
 
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');

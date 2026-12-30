@@ -1,0 +1,96 @@
+/** Finished series: read, timed and given their phrases beforehand by scripts/add-series.mjs. */
+import {
+  getKnownWordsSet,
+  getSetting,
+  getTranscript,
+  getVideo,
+  replaceAutoClipsForVideo,
+  saveTranscript,
+  saveVideo,
+  setSetting,
+  upgradeEpisodeTiming,
+} from './db.js';
+
+const CATALOG_KEY = 'seriesCatalog';
+const KEEP_MS = 5 * 60 * 1000;
+const NEW_DAYS = 7;
+const DAY = 24 * 60 * 60 * 1000;
+
+let catalog = null; // { at, series }, as this session last heard
+
+export const isNew = (series) => Date.now() - Date.parse(series.updatedAt) < NEW_DAYS * DAY;
+export const pageOfSeries = ({ id }) => `#/show/${encodeURIComponent(id)}`;
+export const thumbnailOf = (videoId, size = 'hqdefault') => `https://img.youtube.com/vi/${videoId}/${size}.jpg`;
+export const episodeTag = ({ num }) => `EP${String(num).padStart(2, '0')}`;
+
+/** Every series, the one with the latest news first. Offline it is the list from last time. */
+export async function listSeries() {
+  if (catalog && Date.now() - catalog.at < KEEP_MS) return catalog.series;
+  try {
+    const resp = await fetch('/data/series/index.json', { signal: AbortSignal.timeout(8000) });
+    const { series } = await resp.json();
+    series.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    catalog = { at: Date.now(), series };
+    setSetting(CATALOG_KEY, series).catch(() => {});
+  } catch {
+    catalog ||= { at: 0, series: await getSetting(CATALOG_KEY, []).catch(() => []) };
+  }
+  return catalog.series;
+}
+
+/** The episode with this video, together with the series it is in. */
+export function findEpisode(list, videoId) {
+  for (const series of list) {
+    const episode = series.episodes.find((ep) => ep.videoId === videoId);
+    if (episode) return { series, episode };
+  }
+  return null;
+}
+
+/** Where to go back to from an episode: the page of its series, or the start. */
+export function pageOfEpisode(videoId) {
+  const found = findEpisode(catalog?.series || [], videoId);
+  return found ? pageOfSeries(found.series) : '#/';
+}
+
+/** The learner's own file with subtitles, and lines that are timed just as well, stay as they are. */
+function needsUpdate(saved, episode) {
+  if (!saved?.lines?.length) return true;
+  if (['upload', 'paste'].includes(saved.source)) return false;
+  return (Number(saved.timingVersion) || 0) < (Number(episode.timingVersion) || 0);
+}
+
+/** Puts an episode on this device, or a better version of the one that is here already. */
+export async function openEpisode({ series, episode }) {
+  const { videoId } = episode;
+  const saved = await getTranscript(videoId);
+  if (!needsUpdate(saved, episode)) return;
+
+  const resp = await fetch(`/data/series/${videoId}.json`, { signal: AbortSignal.timeout(20000) });
+  if (!resp.ok) throw new Error('This episode could not be loaded.');
+  const ready = await resp.json();
+  const { lines, stops, source, languageCode, trackName, timingVersion, duration, hasPrintedEnglish } = ready;
+  // The same lines with better times: everything learned from them moves along
+  if (saved?.lines?.length && saved.source === source) {
+    await upgradeEpisodeTiming(videoId, () => ({ lines, timingVersion, untimed: undefined }));
+    return;
+  }
+  const [video, knownWords] = await Promise.all([getVideo(videoId), getKnownWordsSet()]);
+  await saveVideo({
+    id: videoId,
+    title: `${series.name} · ${episodeTag(episode)}${episode.title ? ` · ${episode.title}` : ''}`,
+    duration: video?.duration || duration || 0,
+  });
+  const unknown = stops.filter((stop) => !knownWords.has(stop.hanzi));
+  // The same phrase can be in many episodes, and every one of them is a stop of its own
+  await replaceAutoClipsForVideo(videoId, unknown.map((stop) => ({ ...stop, id: `${videoId}-${stop.id}` })));
+  // Saved last: it marks the episode as set up, so an interrupted first visit simply runs again
+  await saveTranscript({ videoId, lines, source, languageCode, trackName, timingVersion, hasPrintedEnglish });
+}
+
+/** For an episode that is opened by its link. Says whether it belongs to a series. */
+export async function openIfReady(videoId) {
+  const found = findEpisode(await listSeries(), videoId);
+  if (found) await openEpisode(found);
+  return Boolean(found);
+}

@@ -1,4 +1,3 @@
-import { analyzeTranscript, buildStopsFromCuratedPicks } from '../analyzer.js';
 import { openQuizModal } from '../components/quizModal.js';
 import {
   getAlreadySeenWordsSet,
@@ -7,6 +6,7 @@ import {
   getSetting,
   getTranscript,
   getVideo,
+  listClipsForVideo,
   markWordKnown,
   replaceAutoClipsForVideo,
   saveTranscript,
@@ -14,18 +14,13 @@ import {
   setSetting,
 } from '../db.js';
 import { loadLexicalData } from '../dictionary.js';
+import { CAN_READ } from '../edition.js';
 import { CLOSE_LOOK_TIMING_VERSION } from '../closeLook.js';
-import {
-  CAPTION_TIMING_VERSION,
-  fetchCaptions,
-  joinParts,
-  judgePictures,
-  pickLongLines,
-  pickMoments,
-  planReading,
-} from '../episodeReader.js';
-import { askGemini } from '../gemini.js';
+import { CAPTION_TIMING_VERSION } from '../episodeReader.js';
 import { icon } from '../icons.js';
+import { pickPhrases } from '../phrasePicker.js';
+import { describeReading, readEpisode } from '../readEpisode.js';
+import { openIfReady } from '../series.js';
 import { buildCues } from '../captionClock.js';
 import { retimeStop } from '../retimeStops.js';
 import { decodeSubtitleBytes, hasChinese, parseSrtOrVtt } from '../subtitles.js';
@@ -33,8 +28,6 @@ import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { keepImprovingTiming } from '../timing.js';
 import { escapeHtml, formatTime } from '../utils.js';
 import { probeVideo } from '../youtube.js';
-
-const READERS = 3; // parts of an episode Gemini reads at the same time
 
 function highlightWordInSentence(sentence, word) {
   if (!sentence) return '';
@@ -70,7 +63,6 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let ocrResume = null; // { captions, verdict, total, parts, inUse } while an episode is only partly read
   let captions = null; // What the video's own captions told us, see fetchCaptions
   let ocrAbortController = null;
-  let ocrStopEarly = false;
   let ocrCollectedLines = [];
 
   const themeIcon = () => (getTheme() === 'dark' ? icon('sun', 18) : icon('moon', 18));
@@ -422,7 +414,6 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   }
 
   function cancelOcr() {
-    ocrStopEarly = true;
     if (ocrAbortController) {
       try {
         ocrAbortController.abort();
@@ -479,6 +470,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     uploadErrorMessageEl.textContent = message;
     useCaptionsBtn.hidden = !captions?.chinese;
     uploadParseErrorEl.hidden = true;
+    startGeminiOcrBtn.hidden = !CAN_READ;
     startGeminiOcrBtn.querySelector('span').textContent = ocrResume
       ? `Continue reading (${Object.keys(ocrResume.parts).length} of ${ocrResume.total} parts done)`
       : 'Read burned-in subtitles (Gemini)';
@@ -528,20 +520,41 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (!destroyed) showTitle();
   }
 
-  /**
-   * Read the episode's Chinese off the screen, from a pasted link to finished subtitles without
-   * any questions asked. Picks up where an earlier attempt stopped.
-   * `isBurnedIn` skips the quick look, for when it was wrong and the person says so.
-   */
-  async function readEpisode({ isBurnedIn = false } = {}) {
+  function showReading({ parts, lines, read, total, verdict, status }) {
+    ocrCollectedLines = lines;
+    ocrChunkStrip.innerHTML = parts
+      .map(
+        (part) =>
+          `<span class="ocr-chunk-cell is-${part.state}" title="${escapeHtml(formatTime(part.start))} to ${escapeHtml(formatTime(part.end))}"></span>`
+      )
+      .join('');
+    updateOcrProgressUI(
+      Math.max(4, (read / total) * 100),
+      verdict ? `${read} of ${total} parts read` : 'Checking the picture…',
+      status
+    );
+  }
+
+  function showPaused({ failure, read, total }) {
+    const left = total - read;
+    const { message, when = '' } = failure;
+    ocrErrorNote.textContent =
+      read > 0
+        ? `${message} Tap Continue${when} to read ${left === 1 ? 'the missing part' : `the other ${left} parts`}, or use the lines read so far.`
+        : `${message} Tap Retry${when}, or cancel to upload an .srt/.vtt file instead.`;
+    ocrErrorNote.hidden = false;
+    if (read > 0) ocrRetryBtn.querySelector('span').textContent = 'Continue';
+    ocrRetryBtn.hidden = false;
+  }
+
+  /** Read the episode and show how it goes. See readEpisode for `isBurnedIn`. */
+  async function startReading({ isBurnedIn = false } = {}) {
     closePracticeModal();
     cancelOcr();
     stopImproving?.();
     const myController = new AbortController();
     ocrAbortController = myController;
     const { signal } = myController;
-    const isStopped = () => destroyed || signal.aborted || ocrStopEarly;
-    ocrStopEarly = false;
     ocrCollectedLines = [];
 
     ocrErrorNote.hidden = true;
@@ -558,161 +571,39 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     updateOcrProgressUI(2, 'Getting ready…', 'Looking for the exact times of the subtitles in this video…');
 
     try {
-      const [found, probe] = await Promise.all([
-        // A partly read episode carries on with the plan it started with
-        ocrResume?.captions || captions || fetchCaptions(videoId, signal),
-        probeVideo(videoId),
-      ]);
-      if (isStopped()) return;
-      captions = found;
-      if (probe.isUnplayable) {
+      const result = await readEpisode(videoId, {
+        signal,
+        probe: () => probeVideo(videoId),
+        isBurnedIn,
+        captions,
+        resume: ocrResume,
+        fallbackSeconds: video.duration,
+        onFound: (found, title) => {
+          captions = found;
+          return rememberTitle(title);
+        },
+        onProgress: (progress) => {
+          if (!signal.aborted) showReading(progress);
+        },
+        onResume: async (resume) => {
+          ocrResume = resume;
+          await setSetting(ocrProgressKey, resume).catch(() => {});
+        },
+      });
+      if (!result || signal.aborted) return;
+      if (result.status === 'unplayable') {
         showUploadFallback(
           "YouTube won't play this video here. It may be blocked in your country, private, or not allowed outside YouTube. Try another upload of the same episode.",
           "This video can't be played here"
         );
         return;
       }
-      await rememberTitle(captions.title || probe.title);
-
-      const isExact = captions.cues.length > 0;
-      const plan = {
-        cues: captions.cues,
-        durationSeconds: captions.durationSeconds || probe.durationSeconds || video.duration || 2700,
-      };
-      const parts = planReading(plan);
-      const finished = { ...ocrResume?.parts };
-      const markRead = (part, lines) => {
-        part.state = lines.length > 0 ? 'done' : 'empty';
-        finished[part.start] = lines;
-        ocrCollectedLines.push(...lines);
-      };
-      for (const part of parts) {
-        part.state = 'pending';
-        if (finished[part.start]) markRead(part, finished[part.start]);
-      }
-      let verdict = ocrResume?.verdict || (isBurnedIn ? 'read' : null);
-
-      const isRead = (part) => part.state === 'done' || part.state === 'empty';
-      const readCount = () => parts.filter(isRead).length;
-      const showProgress = (status) => {
-        const read = readCount();
-        ocrChunkStrip.innerHTML = parts
-          .map(
-            (part) =>
-              `<span class="ocr-chunk-cell is-${part.state}" title="${escapeHtml(formatTime(part.start))} to ${escapeHtml(formatTime(part.end))}"></span>`
-          )
-          .join('');
-        updateOcrProgressUI(
-          Math.max(4, (read / parts.length) * 100),
-          verdict ? `${read} of ${parts.length} parts read` : 'Checking the picture…',
-          status
-        );
-      };
-      const onWait = (seconds) => showProgress(`Gemini needs a short break. Carrying on in ${seconds}s…`);
-      const keepProgress = async () => {
-        ocrResume = { ...ocrResume, captions, verdict, total: parts.length, parts: finished };
-        await setSetting(ocrProgressKey, ocrResume).catch(() => {});
-      };
-
-      const readPart = async (part, mode) => {
-        const range = isExact ? { cues: part.cues } : { startSeconds: part.start, endSeconds: part.end };
-        const { lines } = await askGemini(videoId, { mode, ...range }, { signal, onWait });
-        return lines;
-      };
-
-      let failure = null;
-      if (!verdict) {
-        // A quick look first: it shows whether there is Chinese to read, and whether it needs reading
-        const status = 'Taking a quick look at a few scenes to see which subtitles this video has…';
-        showProgress(status);
-        try {
-          // Without captions, some scenes have to be read before we know when a line is up at all
-          const scenes = isExact ? [] : [0.5, 0.35, 0.65, 0.2].map((at) => parts[Math.floor(parts.length * at)]);
-          const toSample = [...new Set(scenes)];
-          const sampledCards = () => parts.flatMap((part) => part.sample || []);
-          // Two at a time, until there are enough long lines to go by
-          while (toSample.length > 0 && pickLongLines(sampledCards()).length < 5) {
-            const pair = toSample.splice(0, 2);
-            pair.forEach((part) => (part.state = 'active'));
-            showProgress(status);
-            await Promise.all(pair.map(async (part) => (part.sample = await readPart(part, 'read'))));
-            if (isStopped()) return;
-            pair.forEach((part) => (part.state = 'pending'));
-          }
-          showProgress(status);
-          const cards = isExact ? null : sampledCards();
-          const moments = isExact ? pickMoments(captions.cues) : pickLongLines(cards);
-          const { texts } =
-            moments.length > 0 ? await askGemini(videoId, { mode: 'look', moments }, { signal, onWait }) : { texts: [] };
-          // Lines, but hardly a long one to go by? Nearly every drama has its Chinese burned in
-          const isUnclear = cards?.length > 0 && moments.length < 3;
-          verdict = isUnclear ? 'read' : judgePictures({ moments, texts, chinese: captions.chinese, cards });
-          await keepProgress();
-        } catch (err) {
-          if (isStopped() || err?.name === 'AbortError') return;
-          failure = err;
-          for (const part of parts) if (part.state === 'active') part.state = 'pending';
-        }
-      }
-      if (isStopped()) return;
-
-      const needsReading = verdict === 'read' || verdict === 'listen';
-      if (needsReading) {
-        const status = describeWork(verdict, isExact);
-        const queue = parts.filter((part) => !isRead(part));
-        let failuresInARow = 0;
-        let giveUp = false;
-        const reader = async () => {
-          while (queue.length > 0 && !giveUp && !isStopped()) {
-            const part = queue.shift();
-            part.state = 'active';
-            showProgress(status);
-            try {
-              const lines = (verdict === 'read' && part.sample) || (await readPart(part, verdict));
-              if (isStopped()) return;
-              failuresInARow = 0;
-              markRead(part, lines);
-              await keepProgress();
-            } catch (err) {
-              if (isStopped() || err?.name === 'AbortError') return;
-              part.state = 'error';
-              failure = failure || err;
-              failuresInARow += 1;
-              // Asking for more parts when they would all fail only wastes time and quota
-              giveUp = giveUp || err.isFinal || failuresInARow >= 3;
-            }
-            showProgress(status);
-          }
-        };
-        await Promise.all(Array.from({ length: READERS }, reader));
-        if (isStopped()) return;
-      }
-
-      if (failure && (!verdict || readCount() < parts.length)) {
-        const read = readCount();
-        const left = parts.length - read;
-        const { message, when = '' } = failure;
-        showProgress(read > 0 ? 'Paused. Everything read so far is saved on this device.' : 'Paused.');
-        ocrErrorNote.textContent =
-          read > 0
-            ? `${message} Tap Continue${when} to read ${left === 1 ? 'the missing part' : `the other ${left} parts`}, or use the lines read so far.`
-            : `${message} Tap Retry${when}, or cancel to upload an .srt/.vtt file instead.`;
-        ocrErrorNote.hidden = false;
-        if (read > 0) ocrRetryBtn.querySelector('span').textContent = 'Continue';
-        ocrRetryBtn.hidden = false;
+      if (result.status === 'paused') {
+        showPaused(result);
         return;
       }
 
-      const record = needsReading
-        ? describeReading(verdict, isExact)
-        : {
-            ...captions.chinese,
-            source: verdict === 'captions-on-screen' ? 'gemini-ocr' : 'youtube',
-            timingVersion: CAPTION_TIMING_VERSION,
-          };
-      if (isStopped()) return;
-
-      const savedTr = record.lines.length > 0 && (await saveTranscript({ videoId, ...record }));
+      const savedTr = result.status === 'read' && (await saveTranscript({ videoId, ...result.record }));
       ocrResume = null;
       await setSetting(ocrProgressKey, null);
       if (destroyed) return;
@@ -727,7 +618,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       resetProgressUI();
       await runAnalysisOnTranscript(savedTr);
     } catch (err) {
-      if (destroyed || err?.name === 'AbortError') return;
+      if (signal.aborted || err?.name === 'AbortError') return;
       ocrErrorNote.textContent = `Something went wrong while reading (${err?.message || 'unknown error'}). Parts already read are saved, so you can tap Retry.`;
       ocrErrorNote.hidden = false;
       ocrRetryBtn.hidden = false;
@@ -736,28 +627,6 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         ocrAbortController = null;
       }
     }
-  }
-
-  function describeWork(verdict, isExact) {
-    const work = verdict === 'listen' ? 'Writing down the Chinese by ear, as none is shown on screen.' : 'Reading the Chinese on screen.';
-    if (isExact) return `${work} This video's own captions give the exact times, so pinyin will land right with it.`;
-    if (verdict === 'read') return `${work} After that, each line gets timed to the picture while you watch.`;
-    if (captions.status === 'ok') {
-      return `${work} This video has no captions to take exact times from, so pinyin will be close but not perfect.`;
-    }
-    return `${work} YouTube isn't sharing this video's exact times right now, so pinyin will be close but not perfect.`;
-  }
-
-  /** Turn everything read so far into a transcript. */
-  function describeReading(verdict, isExact) {
-    return {
-      lines: joinParts(ocrCollectedLines, isExact),
-      languageCode: 'zh-Hans',
-      trackName: verdict === 'listen' ? 'Written down by ear' : 'Burned-in subtitles',
-      isAutoGenerated: verdict === 'listen',
-      source: verdict === 'listen' ? 'gemini-listen' : 'gemini-ocr',
-      timingVersion: isExact ? CAPTION_TIMING_VERSION : 0,
-    };
   }
 
   function describeTiming({ source, timingVersion }) {
@@ -807,7 +676,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         ? 'Read again'
         : 'Read burned-in subs';
     // Nothing to gain from reading it all again when it is timed well already
-    previewOcrBtn.hidden = !isPartial && transcript?.source === 'gemini-ocr' && transcript.timingVersion > 0;
+    previewOcrBtn.hidden = !CAN_READ || !isPartial && transcript?.source === 'gemini-ocr' && transcript.timingVersion > 0;
   }
 
   function renderPreviewList() {
@@ -1046,10 +915,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       setStepState('dictionary', 'done', 'Dictionary & spoken phrases ready');
 
       setStepState('segment', 'active', `Scanning ${tr.lines.length} lines of dialogue…`);
-      const [knownWords, seenWords, feedbackMap] = await Promise.all([
+      const [knownWords, seenWords, feedbackMap, savedStops] = await Promise.all([
         getKnownWordsSet(),
         getAlreadySeenWordsSet(videoId),
         getPhraseFeedbackMap(),
+        listClipsForVideo(videoId),
       ]);
       if (destroyed || myRun !== analysisRunId) return;
 
@@ -1057,68 +927,28 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       if (destroyed || myRun !== analysisRunId) return;
 
       setStepState('select', 'active', `Picking up to ${targetCount} fresh everyday phrases (≥${minSpacingSeconds}s apart)…`);
-      const result = analyzeTranscript({
+      const { stops: finalStops, stats, curatedCount } = await pickPhrases({
         lines: tr.lines,
         lexicon,
+        videoTitle: video?.title || '',
         knownWords,
         seenWords,
         excludeWords: sessionExcludedWords,
         feedbackMap,
         targetCount,
         minSpacingSeconds,
+        goodPicks: CAN_READ
+          ? null
+          : savedStops.filter((s) => s.autoGenerated).map(({ hanzi, meaning, note }) => ({ word: hanzi, meaning, note })),
+        onAskGemini: () =>
+          setStepState('select', 'active', 'Asking Gemini to hand-pick the most useful spoken phrases across the whole episode…'),
       });
-
-      let finalStops = result.stops;
-      let curatedCount = 0;
-
-      // Gemini full-episode conversational curator (sees BOTH top candidates AND full-episode dialogue lines!)
-      if (result.candidates?.length >= 3 || result.sampleLines?.length >= 6) {
-        setStepState('select', 'active', 'Asking Gemini to hand-pick the most useful spoken phrases across the whole episode…');
-        const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 24000);
-        try {
-          const resp = await fetch('/api/curate-phrases', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              videoTitle: video?.title || '',
-              targetCount,
-              alreadySeenWords: [...seenWords, ...sessionExcludedWords].slice(0, 60),
-              candidates: result.candidates.map(({ _raw, ...c }) => c),
-              sampleLines: result.sampleLines || [],
-            }),
-          });
-          if (resp.ok) {
-            const payload = await resp.json();
-            if (Array.isArray(payload?.picks) && payload.picks.length > 0) {
-              const merged = buildStopsFromCuratedPicks({
-                curatorPool: result.candidates,
-                parsedLines: result.parsedLines || [],
-                lexicon,
-                fallbackStops: result.stops,
-                picks: payload.picks,
-                targetCount,
-                minSpacingSeconds,
-              });
-              if (merged.length > 0) {
-                finalStops = merged;
-                curatedCount = merged.filter((s) => s.isCurated).length;
-              }
-            }
-          }
-        } catch {
-          // Offline or timeout, seamlessly keep upgraded local conversational ranking
-        } finally {
-          window.clearTimeout(timer);
-        }
-      }
 
       if (destroyed || myRun !== analysisRunId) return;
       previewStops = finalStops;
-      episodeStats = result.stats;
+      episodeStats = stats;
 
-      setStepState('segment', 'done', `Found ${result.stats.totalCandidates} candidate phrases`);
+      setStepState('segment', 'done', `Found ${stats.totalCandidates} candidate phrases`);
       setStepState(
         'select',
         'done',
@@ -1155,7 +985,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       captions = { status: 'ok', title: null, durationSeconds: 0, cues: buildCues(lines), chinese: null };
       ocrResume = null;
       await setSetting(ocrProgressKey, null);
-      await readEpisode();
+      await startReading();
       return;
     }
 
@@ -1195,7 +1025,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
   const readBurnedIn = () => {
     // The quick look found no Chinese on screen last time, and they are asking for it all the same
-    readEpisode({ isBurnedIn: transcript?.timingVersion > 0 && transcript.source !== 'gemini-ocr' });
+    startReading({ isBurnedIn: transcript?.timingVersion > 0 && transcript.source !== 'gemini-ocr' });
   };
   startGeminiOcrBtn.addEventListener('click', readBurnedIn);
   previewOcrBtn.addEventListener('click', readBurnedIn);
@@ -1211,9 +1041,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   });
 
   ocrUseSoFarBtn.addEventListener('click', async () => {
-    ocrStopEarly = true;
     cancelOcr();
-    const record = describeReading(ocrResume?.verdict, captions?.cues.length > 0);
+    const record = describeReading(ocrCollectedLines, ocrResume?.verdict, captions?.cues.length > 0);
     if (record.lines.length === 0) return;
     ocrUseSoFarBtn.disabled = true;
     try {
@@ -1473,11 +1302,15 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     };
     showTitle();
 
-    if (!savedTr?.lines?.length) {
-      await readEpisode();
-      return;
+    let readyTr = savedTr?.lines?.length > 0 ? savedTr : null;
+    if (!readyTr && (await openIfReady(videoId).catch(() => false))) {
+      [readyTr, video] = await Promise.all([getTranscript(videoId), getVideo(videoId)]);
+      if (!destroyed) showTitle();
     }
-    await runAnalysisOnTranscript(savedTr);
+    if (destroyed) return;
+    if (readyTr) await runAnalysisOnTranscript(readyTr);
+    else if (CAN_READ) await startReading();
+    else showUploadFallback('This episode is not in Dramaclip yet. If you have an .srt/.vtt file for it, you can add that here.', 'No subtitles yet');
   }
 
   init();

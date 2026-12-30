@@ -75,6 +75,12 @@ async function discoverFlashModels(apiKey) {
   return [];
 }
 
+/**
+ * Reading whole episodes is off on the live site, where every visitor would use the owner's free limit.
+ * It works in `npm run dev`, scripts/add-series.mjs and preview deployments.
+ */
+export const isReadingOff = () => process.env.VERCEL_ENV === 'production' && !process.env.ALLOW_READING;
+
 export function getConfiguredModelList() {
   const envModel = (process.env.GEMINI_MODEL || '').trim().replace(/^models\//, '');
   const list = [];

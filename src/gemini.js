@@ -3,8 +3,9 @@
 /** What to say when that fails, when to try again, and whether everything else would fail too. */
 function describeFailure(status, data) {
   if (data?.code === 'DAILY_QUOTA') {
-    return { message: "Gemini's free limit for today is used up.", when: ' tomorrow', isFinal: true };
+    return { message: "Gemini's free limit for today is used up.", when: ' tomorrow', isFinal: true, isDaily: true };
   }
+  if (data?.code === 'READING_OFF') return { message: data.error, when: '', isFinal: true };
   if (data?.code === 'NO_API_KEY') return { message: data.error, when: '', isFinal: true };
   if (status === 429) {
     return { message: 'Gemini needs a short break from us.', when: ' in a few minutes', isFinal: true, isShort: true };

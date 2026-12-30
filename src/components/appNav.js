@@ -1,4 +1,5 @@
 import { getDueReviewCount } from '../db.js';
+import { CAN_READ } from '../edition.js';
 import { icon } from '../icons.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { openAddVideoModal } from './addVideoModal.js';
@@ -23,7 +24,9 @@ export function renderAppHeader(activeTab, { onNavigate }) {
         </a>
 
         <nav class="main-nav" aria-label="Primary navigation">
-          <button
+          ${
+            CAN_READ
+              ? `<button
             type="button"
             id="nav-add-btn"
             class="nav-add-btn"
@@ -32,7 +35,9 @@ export function renderAppHeader(activeTab, { onNavigate }) {
           >
             ${icon('plus', 15)}
             <span>Add<span class="nav-add-long"> new series</span></span>
-          </button>
+          </button>`
+              : ''
+          }
           <button
             type="button"
             class="nav-tab ${activeTab === 'home' ? 'is-active' : ''}"

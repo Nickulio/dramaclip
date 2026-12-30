@@ -1,11 +1,13 @@
 import './styles.css';
 import { resetUserProgressForFreshStart } from './db.js';
+import { pageOfEpisode } from './series.js';
 import { initTheme } from './theme.js';
 import { renderAnalyzeView } from './views/analyzeView.js';
 import { renderHomeView } from './views/homeView.js';
 import { renderPlayerView } from './views/playerView.js';
 import { renderReviewView } from './views/reviewView.js';
 import { renderSettingsView } from './views/settingsView.js';
+import { renderShowView } from './views/showView.js';
 
 const CLIENT_EPOCH_KEY = 'dramaclip-client-epoch';
 const CURRENT_CLIENT_EPOCH = 'fresh_start_2026_12_28_v1';
@@ -29,13 +31,14 @@ function mountRoute() {
   const params = new URLSearchParams(hashQuery);
 
   const analyzeMatch = hashPath.match(/^#\/video\/([a-zA-Z0-9_-]{11})\/analyze$/);
+  const showMatch = hashPath.match(/^#\/show\/([^/]+)$/);
   const videoMatch = hashPath.match(/^#\/video\/([a-zA-Z0-9_-]{11})$/);
 
   if (analyzeMatch) {
     const videoId = analyzeMatch[1];
     activeView = renderAnalyzeView(appRoot, {
       videoId,
-      onBack: () => navigate('#/'),
+      onBack: () => navigate(pageOfEpisode(videoId)),
       onStartWatching: (id) => navigate(`#/video/${id}`),
     });
   } else if (videoMatch) {
@@ -45,7 +48,7 @@ function mountRoute() {
     activeView = renderPlayerView(appRoot, {
       videoId,
       initialTime: Number.isFinite(initialTime) ? initialTime : null,
-      onBack: () => navigate('#/'),
+      onBack: () => navigate(pageOfEpisode(videoId)),
       onAnalyze: () => navigate(`#/video/${videoId}/analyze`),
     });
   } else if (hashPath === '#/review') {
@@ -61,11 +64,14 @@ function mountRoute() {
       onNavigate: navigate,
     });
   } else {
-    activeView = renderHomeView(appRoot, {
+    const actions = {
       onNavigate: navigate,
       onOpenVideo: (videoId) => navigate(`#/video/${videoId}`),
       onAnalyzeVideo: (videoId) => navigate(`#/video/${videoId}/analyze`),
-    });
+    };
+    activeView = showMatch
+      ? renderShowView(appRoot, { showId: decodeURIComponent(showMatch[1]), ...actions })
+      : renderHomeView(appRoot, actions);
   }
 }
 

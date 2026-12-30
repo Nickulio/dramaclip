@@ -5680,3 +5680,49 @@ body.drawer-open {
     white-space: nowrap;
   }
 }
+
+/* ---------- Shows ---------- */
+
+.show-list {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.show-back-row {
+  margin-bottom: 18px;
+}
+
+.show-hanzi {
+  margin: 0;
+  font-family: var(--font-hanzi);
+  font-size: 1.3rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.show-name {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  color: var(--ink-secondary);
+}
+
+.show-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+}
+
+.mode-chooser-status {
+  margin: 14px 0 0;
+}
+
+.empty-state .btn {
+  margin-top: 18px;
+}

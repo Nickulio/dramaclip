@@ -11,6 +11,7 @@ import {
 } from './closeLook.js';
 import { getSetting, getTranscript, setSetting, upgradeEpisodeTiming } from './db.js';
 import { fetchCaptions } from './episodeReader.js';
+import { CAN_READ } from './edition.js';
 import { askGemini, sleep } from './gemini.js';
 import { mergeOcrLines } from './ocrLines.js';
 
@@ -105,6 +106,7 @@ let job = null;
  * player takes over from the analyze view, the work simply goes on.
  */
 export function keepImprovingTiming(videoId, { getPosition, onImproved }) {
+  if (!CAN_READ) return () => {};
   if (job?.videoId !== videoId || job.isOver) {
     job?.controller.abort();
     const mine = { videoId, controller: new AbortController(), getPosition, onImproved };

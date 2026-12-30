@@ -4,7 +4,11 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
 
 ## Features
 
+- **Pick a Show, Then an Episode**
+  - The start page lists every show, the one with the latest news first. A show has its own page with its episodes and a few phrases from it ([`src/views/showView.js`](src/views/showView.js)).
+  - Everything in it was read, timed and given its phrases beforehand, so an episode opens right away and costs nothing, for any number of people. New seasons come from one command, see [Add a Season](#add-a-season).
 - **Automatic Episode Analysis**
+  - Only in the owner's own copy (`npm run dev`) and in `npm run add-series`. On the live site it is off, or every visitor would use up the owner's free Gemini limit ([`src/edition.js`](src/edition.js)).
   - Paste any YouTube URL or 11-character video ID.
   - Reading starts by itself. `/api/transcript` fetches the video's own caption tracks: a human-made track in *any* language says to the millisecond when each burned-in subtitle is up ([`src/captionClock.js`](src/captionClock.js)).
   - Gemini then takes a quick look at ten one-second snapshots to see what is printed on screen ([`src/episodeReader.js`](src/episodeReader.js)), which decides the rest:
@@ -30,7 +34,7 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
 - **Pause Quiz & Teach Card**
   - Automatically pauses right *after* each chosen subtitle line finishes so you hear the word in context first.
   - **"What does this mean?"** paper flashcard shows large serif hanzi (pinyin hidden by default behind **Show pinyin**), **Replay line** (seeks back to the start of that line and replays it before returning to the card), **I don't know**, and an English answer box compatible with **Apple Pencil Scribble**, keyboard dictation, and optional **Web Speech API** voice input (`webkitSpeechRecognition`, `en-US`, shown when supported).
-  - `/api/grade` evaluates answers with the **Gemini API** (`GEMINI_API_KEY`) using the word, pinyin, CC-CEDICT meanings, and full subtitle line, returning `{ correct: true | false | "close", feedback, sentenceTranslation }`. Automatically falls back to local CC-CEDICT fuzzy matching if offline or unconfigured.
+  - An answer that clearly matches the meaning is checked on the device. For the others `/api/grade` asks the **Gemini API** (`GEMINI_API_KEY`), using the word, pinyin, CC-CEDICT meanings, and full subtitle line, returning `{ correct: true | false | "close", feedback, sentenceTranslation }`. Automatically falls back to local CC-CEDICT fuzzy matching if offline or unconfigured.
   - **Teach Card** shows the verdict, tone-marked pinyin over large hanzi, CC-CEDICT meaning, the highlighted subtitle line with its English translation, **Replay line**, and—for 1–2 character words—**Practice writing**.
 - **Apple Pencil Handwriting Practice (田字格)**
   - Uses `hanzi-writer` in quiz mode on a 300–340px red-bordered practice notebook 田字格 (`touch-action: none`, Safari scroll/zoom blocked while writing).
@@ -69,12 +73,32 @@ When Dramaclip analyzes an episode transcript ([`src/analyzer.js`](src/analyzer.
 
 ---
 
+## Add a Season
+
+On your own computer, with `GEMINI_API_KEY` in `.env.local`:
+
+```bash
+npm install
+npm run add-series -- "<YouTube playlist link>" --name "Hidden Love" --push
+```
+
+It finds the episodes in the playlist, leaves out trailers, reads and times every episode, picks its phrases and translates their lines. Then it puts the whole season in the app at once, and `--push` sends it to the live site.
+
+- It can take more than a day. When Gemini's free limit is used up it waits for the next day, and it can be stopped at any time. `npm run add-series -- hidden-love --push` carries on where it was.
+- The plan of a season is in `scripts/series/<id>.json`. Add the Chinese title (`hanzi`), the `cast` and a `note` there, or fix an episode. `--prepare` only writes this file.
+- Many official channels print English in the picture and have real Chinese captions. Add `--captions` for those: an episode then takes two requests to Gemini instead of about 300. Set `"hasPrintedEnglish": true` in the plan to keep YouTube's English captions from doubling it.
+- `--ready` adds the episodes that are finished without waiting for the rest.
+
+Finished episodes are in `public/data/series/`, one file each, and `index.json` lists them. Work in progress is in `.series/`, which is not in git.
+
+---
+
 ## Tech Stack
 
 - **Frontend:** Vite + Vanilla JS (ES modules), `idb`, `hanzi-writer`, `pinyin-pro`, `lucide`
 - **Backend (Vercel Serverless Functions):**
   - `api/transcript.js`: a video's own captions, as subtitle times plus its Chinese track
-  - `api/ocr-subs.js`: Gemini reading Chinese off the screen (or by ear)
+  - `api/ocr-subs.js`: Gemini reading Chinese off the screen (or by ear), off on the live site
   - `api/grade.js`: Gemini API answer grader & contextual sentence translator
 - **Offline / PWA:** `public/manifest.json`, `public/sw.js`, IndexedDB caching for videos, transcripts, bundled dictionaries, stroke data, review deck, and known words
 

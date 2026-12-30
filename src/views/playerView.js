@@ -17,7 +17,7 @@ import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
 import { stopTiming } from '../retimeStops.js';
 import { mergeOcrLines } from '../ocrLines.js';
-import { upgradeStarterTiming } from '../starterSeed.js';
+import { openIfReady } from '../series.js';
 import { keepImprovingTiming } from '../timing.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { escapeHtml, formatTime, gradeLabel } from '../utils.js';
@@ -291,6 +291,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let savedReadingSoftPy = false;
   let savedReadingBurnedPy = true;
   let englishCCEnabled = true;
+  let englishCCKey = 'ytEnglishCCEnabled'; // the setting it is saved in
   let pinyinSubsEnabled = false;
   let chineseSubsEnabled = true;
   let subtitleSyncOffset = 0;
@@ -1847,7 +1848,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     updateCaptionsUI();
     if (studyMode === 'reading') {
       savedReadingEnCC = englishCCEnabled;
-      await setSetting('ytEnglishCCEnabled', englishCCEnabled);
+      await setSetting(englishCCKey, englishCCEnabled);
     }
   });
 
@@ -2346,11 +2347,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   });
 
   async function init() {
-    // Offline or slow networks must never block playback, so cap the wait
-    await Promise.race([
-      upgradeStarterTiming(videoId).catch(() => {}),
-      new Promise((resolve) => window.setTimeout(resolve, 2500)),
-    ]);
+    // Somebody who opens a shared link has nothing to watch with yet, so there it is worth a wait
+    const setup = openIfReady(videoId).catch(() => {});
+    if (!(await getTranscript(videoId).catch(() => null))?.lines?.length) {
+      await Promise.race([setup, new Promise((resolve) => window.setTimeout(resolve, 8000))]);
+    }
     if (destroyed) return;
     const [
       savedVideo,
@@ -2402,7 +2403,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     listeningGapSeconds = LISTENING_GAP_OPTIONS.includes(Number(savedListeningGap))
       ? Number(savedListeningGap)
       : 45;
-    savedReadingEnCC = savedEnCC !== false;
+    if (cachedTr?.hasPrintedEnglish) {
+      // English is in the picture already, so there YouTube's own is off until someone wants it
+      englishCCKey = 'ytEnglishCCPrinted';
+      savedReadingEnCC = (await getSetting(englishCCKey, false)) === true;
+    } else {
+      savedReadingEnCC = savedEnCC !== false;
+    }
     savedReadingSoftZh = savedSoftZh !== false;
     savedReadingBurnedZh = savedBurnedZh === true;
     savedReadingSoftPy = savedSoftPy === true;

@@ -173,8 +173,9 @@ export function gradeAnswerFuzzy({ userAnswer, meaning }) {
 }
 
 /**
- * Grade a learner's English answer via /api/grade (Gemini LLM), automatically falling back
- * to local CC-CEDICT fuzzy matching if the API is unavailable, unconfigured, or times out.
+ * Grade a learner's English answer. One that clearly matches the meaning is checked right here, which is
+ * instant and costs nothing. Only the rest goes to Gemini (/api/grade), and a guess about a whole scene
+ * always does.
  */
 export async function gradeAnswer({
   word,
@@ -187,6 +188,10 @@ export async function gradeAnswer({
   quizMode = 'reading',
   userAnswer,
 }) {
+  const known = [meaning, sentenceTranslation].filter(Boolean).join('; ');
+  const local = gradeAnswerFuzzy({ userAnswer, meaning: known });
+  if (quizMode !== 'listening' && local.verdict === 'correct') return { ...local, sentenceTranslation: '' };
+
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 14000);
 
@@ -223,11 +228,6 @@ export async function gradeAnswer({
       source: 'llm',
     };
   } catch {
-    const combinedMeaning = [meaning, sentenceTranslation].filter(Boolean).join('; ');
-    const local = gradeAnswerFuzzy({ userAnswer, meaning: combinedMeaning || meaning });
-    if (quizMode !== 'listening' && local.verdict === 'correct') {
-      return { ...local, sentenceTranslation: '' };
-    }
     // Matching words can confirm an answer, but it can't prove a paraphrase wrong or judge a
     // whole scene, so the learner compares instead of being told "Not quite"
     return {
@@ -242,6 +242,23 @@ export async function gradeAnswer({
     };
   } finally {
     clearTimeout(timeoutId);
+  }
+}
+
+/** Translate the lines of many phrases with one request. Gives '' for what could not be translated. */
+export async function translateAll(phrases) {
+  if (phrases.length === 0) return [];
+  try {
+    const resp = await fetch('/api/grade', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({ mode: 'translate-all', phrases }),
+    });
+    const { translations } = resp.ok ? await resp.json() : {};
+    return phrases.map((_, i) => String(translations?.[i] || ''));
+  } catch {
+    return phrases.map(() => '');
   }
 }
 

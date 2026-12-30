@@ -6,7 +6,7 @@ import {
   parseTimestampValue,
   repairAndParseJson,
 } from '../src/ocrLines.js';
-import { callGeminiGenerate, getReadingModels } from './_gemini.js';
+import { callGeminiGenerate, getReadingModels, isReadingOff } from './_gemini.js';
 import { fetchVideoInfo } from './_youtube.js';
 
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
@@ -268,6 +268,8 @@ function readingFor(cues, answers) {
 }
 
 /**
+ * Only for the owner: on the live site this is off, or anybody could use up Gemini's free limit.
+ *
  * { videoId, mode: 'look', moments }                             what is printed on screen at a few moments
  * { videoId, mode: 'time', moments }                             the same picture by picture, for one second each
  * { videoId, mode: 'read' | 'listen', startSeconds, endSeconds } a part of the video, second by second
@@ -278,6 +280,10 @@ function readingFor(cues, answers) {
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed. Use GET or POST.' });
+  }
+
+  if (isReadingOff()) {
+    return res.status(403).json({ error: 'New episodes are not read on this site.', code: 'READING_OFF' });
   }
 
   let body;
