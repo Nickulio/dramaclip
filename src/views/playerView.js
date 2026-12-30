@@ -309,6 +309,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let lastAdvanceAt = 0;
   let isPlayingState = false;
   let drawerOpen = false;
+  let drawerOpenedAt = 0;
   let pollTimer = null;
   let barTimer = null;
   let activeModal = null;
@@ -578,10 +579,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             <span>Next quiz</span>
             <span id="jump-next-quiz-time" class="next-quiz-time"></span>
           </button>
-          <button type="button" id="quick-manual-clip-btn" class="btn btn-ghost btn-sm" aria-label="Manual Clip" title="Manual Clip">
-            ${icon('plus', 15)}
-            <span>Manual Clip</span>
-          </button>
           <button type="button" id="fullscreen-btn" class="btn btn-ghost btn-sm fullscreen-btn" aria-label="Full screen" title="Full screen (F)">
             ${icon('maximize', 16)}
           </button>
@@ -608,7 +605,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             </button>
             <button type="button" id="drawer-manual-clip-btn" class="btn btn-ghost btn-sm">
               ${icon('plus', 15)}
-              <span>Manual Clip</span>
+              <span>Add manual clip</span>
             </button>
           </div>
 
@@ -668,7 +665,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const quizMarksEl = container.querySelector('#quiz-marks');
   const jumpNextQuizBtn = container.querySelector('#jump-next-quiz-btn');
   const jumpNextQuizTime = container.querySelector('#jump-next-quiz-time');
-  const quickManualClipBtn = container.querySelector('#quick-manual-clip-btn');
   const ytFallbackEl = container.querySelector('#yt-player-fallback');
 
   const drawerBackdropEl = container.querySelector('#stops-drawer-backdrop');
@@ -955,6 +951,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   function setDrawerOpen(open) {
     if (open) setCCMenuOpen(false);
     const changed = open !== drawerOpen;
+    if (changed && open) drawerOpenedAt = ytController?.isReady?.() ? ytController.getCurrentTime() : currentTimeDisplay;
     drawerOpen = open;
     drawerBackdropEl.hidden = !open;
     if (changed && open) releaseDrawerFocus = holdFocus(drawerBackdropEl);
@@ -1226,7 +1223,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       clipsListHtml = '';
       clipsListEl.innerHTML = `
         <div class="clips-empty">
-          <p>No phrases yet. Tap Words &amp; Subtitles to pick some, or Manual Clip to save your own.</p>
+          <p>No phrases yet. Tap Words &amp; Subtitles to pick some, or Add manual clip to save your own.</p>
         </div>
       `;
       return;
@@ -1656,9 +1653,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     setCCMenuOpen(false);
     setDrawerOpen(false);
     ytController?.pause();
-    const capturedTime = ytController?.isReady()
-      ? ytController.getCurrentTime()
-      : currentTimeDisplay;
+    // The moment that was on screen when Stops was opened, not where the video ran on to since
+    const capturedTime = drawerOpenedAt;
 
     activeModal = openClipModal({
       videoId,
@@ -2005,7 +2001,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     await setSetting('quizModeEnabled', quizMode);
   });
 
-  quickManualClipBtn.addEventListener('click', openManualClipDialog);
   drawerManualClipBtn.addEventListener('click', openManualClipDialog);
 
   /** Quizzes behind the new position count as passed, and going back brings the later ones back. */

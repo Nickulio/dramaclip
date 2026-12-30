@@ -23,7 +23,10 @@ A mobile-first, landscape-first Mandarin study PWA designed for watching YouTube
   - The progress bar has a gray block for every quiz. Click or drag to move, click a block to go to the line just before that quiz.
   - One Watch button per episode. A popup then asks for Reading or Listening, and the episode starts.
   - Synced bottom Chinese subtitle line in `Noto Serif SC` (toggleable).
-  - Slide-over **Stops** drawer for jumping to stops, re-opening the word list, or adding optional **Manual Clips**.
+  - Slide-over **Stops** drawer for jumping to stops, re-opening the word list, or adding a manual clip of the moment on screen when it was opened.
+  - Speaker buttons next to Chinese text read it aloud with the device's own Mandarin voice ([`src/speak.js`](src/speak.js)).
+  - Voice answers keep listening through short pauses and stop after 3 seconds of silence ([`src/listen.js`](src/listen.js)).
+  - A star on a study card keeps that phrase at the top of Review.
 - **Pause Quiz & Teach Card**
   - Automatically pauses right *after* each chosen subtitle line finishes so you hear the word in context first.
   - **"What does this mean?"** paper flashcard shows large serif hanzi (pinyin hidden by default behind **Show pinyin**), **Replay line** (seeks back to the start of that line and replays it before returning to the card), **I don't know**, and an English answer box compatible with **Apple Pencil Scribble**, keyboard dictation, and optional **Web Speech API** voice input (`webkitSpeechRecognition`, `en-US`, shown when supported).

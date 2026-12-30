@@ -2322,13 +2322,6 @@ button {
   background: var(--bg-surface);
 }
 
-/* One row, but tight: the plus sign alone stands for Manual Clip */
-@media (min-width: 781px) and (max-width: 900px) {
-  .immersive-bottombar #quick-manual-clip-btn span {
-    display: none;
-  }
-}
-
 @media (max-width: 900px) {
   .time-total {
     display: none;
@@ -2555,7 +2548,7 @@ button {
   white-space: nowrap;
 }
 
-.is-replaying :is(#jump-next-quiz-btn, #quick-manual-clip-btn, .cc-mode-row) {
+.is-replaying :is(#jump-next-quiz-btn, .cc-mode-row) {
   display: none;
 }
 
@@ -5598,5 +5591,91 @@ body.drawer-open {
   .immersive-bottombar .seek-step-btn {
     gap: 4px;
     padding: 0 6px;
+  }
+}
+
+/* ---------- Read aloud & Star ---------- */
+
+.say-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  vertical-align: middle;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+/* Small to look at, big enough for a finger */
+.say-btn::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.say-btn:hover:not(:disabled) {
+  background: var(--bg-tint);
+  color: var(--ink);
+}
+
+.say-btn.is-speaking {
+  color: var(--accent-text);
+}
+
+.say-btn:disabled {
+  opacity: 0.4;
+}
+
+.word-with-say {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+/* As much room on the left as the button takes on the right, so the word itself stays centred */
+.pause-word-stage .word-with-say,
+.teach-entry .word-with-say {
+  padding-left: 34px;
+}
+
+.star-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.star-btn[aria-pressed="true"] .lucide-icon {
+  fill: currentColor;
+}
+
+.starred-section {
+  margin-bottom: 40px;
+}
+
+.starred-section .section-header {
+  align-items: center;
+}
+
+@media (max-width: 520px) {
+  .teach-card .star-btn {
+    padding: 0 13px;
+  }
+
+  .teach-card .star-btn span,
+  .drawer-toolbar .lucide-icon {
+    display: none;
+  }
+
+  .drawer-toolbar .btn {
+    flex: 1 1 auto;
+    padding: 0 10px;
+    white-space: nowrap;
   }
 }

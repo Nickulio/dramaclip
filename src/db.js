@@ -6,6 +6,7 @@ const DB_NAME = 'dramaclip-db';
 const DB_VERSION = 3;
 const HANZI_CDN_BASE = 'https://cdn.jsdelivr.net/npm/hanzi-writer-data@2.0';
 const PHRASE_FEEDBACK_KEY = 'phraseFeedback';
+const STARRED_KEY = 'starredPhrases'; // { word: when it was starred }
 
 let dbPromise = null;
 
@@ -423,9 +424,19 @@ export async function recordDeckReview(cardSource, verdictOrGrade) {
   const existing = await tx.store.get(word);
   const rating = verdictToRating(verdictOrGrade);
   const sm2 = computeNextSM2(existing, rating);
-  const now = Date.now();
+  const record = { ...describeCard(cardSource, existing), ...sm2 };
 
-  const record = {
+  await tx.store.put(record);
+  await tx.done;
+  await recordTodayActivity();
+  return record;
+}
+
+/** Everything on a review card except its schedule. */
+function describeCard(cardSource, existing = null) {
+  const word = String(cardSource.hanzi || cardSource.word).trim();
+  const now = Date.now();
+  return {
     word,
     hanzi: word,
     pinyin: (cardSource.pinyin || existing?.pinyin || '').trim(),
@@ -458,26 +469,22 @@ export async function recordDeckReview(cardSource, verdictOrGrade) {
     isChengyu: Boolean(cardSource.isChengyu ?? existing?.isChengyu ?? false),
     createdAt: existing?.createdAt || now,
     updatedAt: now,
-    ...sm2,
   };
-
-  await tx.store.put(record);
-  await tx.done;
-  await recordTodayActivity();
-  return record;
 }
 
 export async function listReviewDeck() {
   const db = await getDB();
-  const [cards, knownRows] = await Promise.all([
+  const [cards, knownRows, starred] = await Promise.all([
     db.getAll('reviewDeck'),
     db.getAll('knownWords'),
+    getStarredPhrases(),
   ]);
   const knownSet = new Set(knownRows.map((r) => r.word));
   const now = Date.now();
 
   return cards
     .filter((c) => !knownSet.has(c.word))
+    .map((c) => ({ ...c, starredAt: starred[c.word] || 0 }))
     .sort((a, b) => {
       const aDue = (a.dueAt || 0) <= now;
       const bDue = (b.dueAt || 0) <= now;
@@ -497,6 +504,28 @@ export async function deleteDeckCard(word) {
   if (!clean) return;
   const db = await getDB();
   await db.delete('reviewDeck', clean);
+}
+
+// --- Starred Phrases (in the settings store, so no schema bump) ---
+
+export async function getStarredPhrases() {
+  return getSetting(STARRED_KEY, {});
+}
+
+/** Star or unstar a phrase. A starred one always has a review card, even if its quiz was never answered. */
+export async function setPhraseStar(cardSource, isStarred) {
+  const word = String(cardSource?.hanzi || cardSource?.word || '').trim();
+  if (!word) return;
+  const db = await getDB();
+  const tx = db.transaction(['settings', 'reviewDeck'], 'readwrite');
+  const row = await tx.objectStore('settings').get(STARRED_KEY);
+  const { [word]: _, ...starred } = row?.value || {};
+  if (isStarred) starred[word] = Date.now();
+  await tx.objectStore('settings').put({ key: STARRED_KEY, value: starred });
+  if (isStarred && !(await tx.objectStore('reviewDeck').get(word))) {
+    await tx.objectStore('reviewDeck').put({ ...describeCard(cardSource), dueAt: Date.now() });
+  }
+  await tx.done;
 }
 
 // --- Known Words ---

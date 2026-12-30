@@ -1,16 +1,20 @@
 import { pinyin as computePinyin } from 'pinyin-pro';
 import {
   getPhraseFeedback,
+  getStarredPhrases,
   markWordKnown,
   recordClipQuizResult,
   recordDeckReview,
   saveClipTranslation,
+  setPhraseStar,
 } from '../db.js';
 import { clearPhraseFeedback, submitPhraseFeedback } from '../feedback.js';
 import { holdFocus } from '../focus.js';
 import { fetchSentenceTranslation, gradeAnswer } from '../grader.js';
 import { icon } from '../icons.js';
+import { listen } from '../listen.js';
 import { formatDueLabel } from '../sm2.js';
+import { bindSayButtons, sayButton, stopSpeaking } from '../speak.js';
 import { escapeHtml, extractHanziChars, formatTime } from '../utils.js';
 import { openQuizModal } from './quizModal.js';
 
@@ -74,7 +78,7 @@ function buildContextLinesHtml(clip, showPinyin, { fullScene = false } = {}) {
           : term
             ? highlightWord(line, term)
             : escapeHtml(line);
-        return `<div class="${cls}${showPinyin ? ' has-pinyin' : ''}">${inner}</div>`;
+        return `<div class="${cls}${showPinyin ? ' has-pinyin' : ''}">${inner}${sayButton(line)}</div>`;
       })
       .join('');
   }
@@ -83,13 +87,13 @@ function buildContextLinesHtml(clip, showPinyin, { fullScene = false } = {}) {
         showPinyin
           ? renderLineWithPinyin(clip.contextPrevLine)
           : escapeHtml(clip.contextPrevLine)
-      }</div>`
+      }${sayButton(clip.contextPrevLine)}</div>`
     : '';
   const mainHtml = `<div class="context-target-line${showPinyin ? ' has-pinyin' : ''}">${
     showPinyin
       ? renderLineWithPinyin(clip.sentence, highlightTerm)
       : highlightWord(clip.sentence, highlightTerm)
-  }</div>`;
+  }${sayButton(clip.sentence)}</div>`;
   return prevHtml + mainHtml;
 }
 
@@ -135,12 +139,13 @@ export function openPauseQuizModal({
   let isGrading = false;
   let isListening = false;
   let voiceStatusText = '';
-  let recognition = null;
+  let stopListening = null;
   let cancelReplayFn = null;
   let releaseFocus = null;
   let activeHandwritingModal = null;
   let feedbackRating = null; // 'useful' | 'not_useful' | null
   let feedbackNote = '';
+  let isStarred = false;
   let closed = false;
 
   const SpeechRecognitionCtor = getSpeechRecognitionCtor();
@@ -148,17 +153,8 @@ export function openPauseQuizModal({
   const canPracticeWriting = hanziChars.length >= 1 && hanziChars.length <= 2;
 
   function stopVoiceRecognition() {
-    if (recognition) {
-      try {
-        recognition.onresult = null;
-        recognition.onerror = null;
-        recognition.onend = null;
-        recognition.abort();
-      } catch {
-        // Ignore abort errors
-      }
-      recognition = null;
-    }
+    stopListening?.();
+    stopListening = null;
     isListening = false;
     if (voiceStatusText.startsWith('Listening')) voiceStatusText = '';
   }
@@ -167,6 +163,7 @@ export function openPauseQuizModal({
     if (closed) return;
     closed = true;
     document.removeEventListener('keydown', onKeyDown);
+    stopSpeaking();
     stopVoiceRecognition();
     if (cancelReplayFn) {
       cancelReplayFn();
@@ -275,6 +272,7 @@ export function openPauseQuizModal({
     const effectiveWithCC = Boolean(withCC && onReplayWithCC);
     const replayHandler = effectiveWithCC ? onReplayWithCC : onReplayLine;
     if (!replayHandler) return;
+    stopSpeaking();
     stopVoiceRecognition();
     isReplaying = true;
     if (effectiveWithCC) {
@@ -354,12 +352,14 @@ export function openPauseQuizModal({
       }
     }
 
-    const [deckUpdated, existingFeedback] = isCheckpoint
-      ? [null, null]
+    const [deckUpdated, existingFeedback, starred] = isCheckpoint
+      ? [null, null, null]
       : await Promise.all([
           verdict === 'unsure' ? null : saveResult(verdict),
           getPhraseFeedback(clip.hanzi).catch(() => null),
+          getStarredPhrases().catch(() => ({})),
         ]);
+    isStarred = Boolean(starred?.[clip.hanzi]);
     feedbackRating = existingFeedback?.rating || null;
     feedbackNote = feedbackRating ? 'Noted' : '';
     if (deckUpdated) {
@@ -482,7 +482,10 @@ export function openPauseQuizModal({
                       <div id="pause-pinyin-slot" class="pause-pinyin" aria-live="polite" ${pinyinVisible ? '' : 'hidden'}>
                         ${escapeHtml(clip.pinyin || '')}
                       </div>
-                      <div class="pause-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</div>
+                      <div class="word-with-say">
+                        <div class="pause-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</div>
+                        ${sayButton(clip.hanzi)}
+                      </div>
                     `
                     : ''
                 }
@@ -629,6 +632,7 @@ export function openPauseQuizModal({
 
     micBtn?.addEventListener('click', () => {
       if (!SpeechRecognitionCtor || closed || isReplaying || isGrading || activeHandwritingModal) return;
+      stopSpeaking(); // the microphone would hear it
 
       if (isListening) {
         stopVoiceRecognition();
@@ -637,63 +641,36 @@ export function openPauseQuizModal({
         return;
       }
 
-      try {
-        const rec = new SpeechRecognitionCtor();
-        rec.lang = 'en-US';
-        rec.interimResults = true;
-        rec.continuous = false;
-        rec.maxAlternatives = 1;
-        recognition = rec;
-
-        rec.onstart = () => {
-          if (closed || isReplaying || activeHandwritingModal) return;
-          isListening = true;
-          updateMicButtonUI();
-          setVoiceStatus('Listening in English… tap the mic again to stop.');
-        };
-
-        rec.onresult = (event) => {
-          if (closed || isReplaying || activeHandwritingModal) return;
-          let transcript = '';
-          for (let i = 0; i < event.results.length; i++) {
-            transcript += event.results[i][0]?.transcript || '';
-          }
-          if (transcript.trim()) {
-            answerInput.value = transcript.trim();
-            lastUserAnswer = answerInput.value;
-          }
-        };
-
-        rec.onerror = (event) => {
-          if (closed || isReplaying || activeHandwritingModal) return;
-          const errCode = event?.error || '';
-          isListening = false;
-          recognition = null;
-          updateMicButtonUI();
-          if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-            setVoiceStatus('Microphone access is off. You can type or use keyboard dictation anytime.');
-          } else if (errCode === 'no-speech') {
-            setVoiceStatus('Did not catch anything. Try again or type your answer.');
-          } else if (errCode !== 'aborted') {
-            setVoiceStatus('Voice input is unavailable right now. You can type or use keyboard dictation.');
-          }
-        };
-
-        rec.onend = () => {
-          if (closed || isReplaying || activeHandwritingModal) return;
-          isListening = false;
-          recognition = null;
-          updateMicButtonUI();
-          if (voiceStatusText.startsWith('Listening')) {
-            setVoiceStatus('');
-          }
-        };
-
-        rec.start();
-      } catch {
+      const isGone = () => closed || isReplaying || activeHandwritingModal;
+      const endings = {
+        done: '',
+        nothing: 'Did not catch anything. Try again or type your answer.',
+        denied: 'Microphone access is off. You can type or use keyboard dictation anytime.',
+        unavailable: 'Voice input is unavailable right now. You can type or use keyboard dictation.',
+      };
+      const onEnd = (reason) => {
         stopVoiceRecognition();
+        if (isGone()) return;
         updateMicButtonUI();
-        setVoiceStatus('Could not start voice input. You can type or use keyboard dictation.');
+        setVoiceStatus(endings[reason]);
+      };
+      try {
+        stopListening = listen(SpeechRecognitionCtor, {
+          onStart() {
+            if (isGone()) return;
+            isListening = true;
+            updateMicButtonUI();
+            setVoiceStatus("Listening in English… it stops when you've been quiet for 3 seconds, or tap the mic.");
+          },
+          onText(text) {
+            if (isGone()) return;
+            answerInput.value = text;
+            lastUserAnswer = text;
+          },
+          onEnd,
+        });
+      } catch {
+        onEnd('unavailable');
       }
     });
 
@@ -850,7 +827,11 @@ export function openPauseQuizModal({
           <div class="quiz-header-right">
             ${
               !isCheckpoint
-                ? `<button type="button" id="teach-known-btn" class="btn btn-ghost btn-sm" title="Mark as known, skip this word in future episodes">
+                ? `<button type="button" id="teach-star-btn" class="btn btn-ghost btn-sm star-btn" aria-pressed="${isStarred}" title="Keep this phrase at the top of Review">
+                    ${icon('star', 15)}
+                    <span>${isStarred ? 'Starred' : 'Star'}</span>
+                  </button>
+                  <button type="button" id="teach-known-btn" class="btn btn-ghost btn-sm" title="Mark as known, skip this word in future episodes">
                     ${icon('check', 15)}
                     <span>I know this</span>
                   </button>`
@@ -890,7 +871,10 @@ export function openPauseQuizModal({
                       ? `<span class="teach-pinyin">${escapeHtml(clip.pinyin)}</span>`
                       : ''
                   }
-                  <span class="teach-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</span>
+                  <div class="word-with-say">
+                    <span class="teach-hanzi" lang="zh-CN">${escapeHtml(clip.hanzi)}</span>
+                    ${sayButton(clip.hanzi)}
+                  </div>
                 </div>
                 <div class="teach-meaning">${escapeHtml(clip.meaning || '')}</div>
               </div>
@@ -1046,6 +1030,13 @@ export function openPauseQuizModal({
       onWatchMoment?.(clip.videoId, targetTime);
     });
     overlay.querySelector('#btn-practice-writing')?.addEventListener('click', openHandwritingPractice);
+    const starBtn = overlay.querySelector('#teach-star-btn');
+    starBtn?.addEventListener('click', async () => {
+      isStarred = !isStarred;
+      starBtn.setAttribute('aria-pressed', String(isStarred));
+      starBtn.querySelector('span').textContent = isStarred ? 'Starred' : 'Star';
+      await setPhraseStar(clip, isStarred).catch(() => {});
+    });
     const teachKnownBtn = overlay.querySelector('#teach-known-btn');
     teachKnownBtn?.addEventListener('click', () => handleMarkKnown(teachKnownBtn));
     overlay.querySelector('#btn-teach-continue')?.addEventListener('click', () => {
@@ -1108,6 +1099,7 @@ export function openPauseQuizModal({
 
   function render() {
     if (closed) return;
+    stopSpeaking();
     if (stage === 'teach') {
       renderTeachStage();
     } else {
@@ -1120,6 +1112,7 @@ export function openPauseQuizModal({
 
   // Attach first: an input that is not on the page yet cannot take focus
   document.body.appendChild(overlay);
+  bindSayButtons(overlay);
   releaseFocus = holdFocus(overlay);
   render();
 

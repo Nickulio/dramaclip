@@ -4,9 +4,11 @@ import {
   getStudyStats,
   listReviewDeck,
   markWordKnown,
+  setPhraseStar,
 } from '../db.js';
 import { icon } from '../icons.js';
 import { formatDueLabel, ratingLabel } from '../sm2.js';
+import { bindSayButtons, sayButton, stopSpeaking } from '../speak.js';
 import { escapeHtml } from '../utils.js';
 
 function highlightWord(sentence, word) {
@@ -69,7 +71,18 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
           </div>
         </section>
 
-        <section class="deck-section" aria-label="Review cards">
+        <section id="starred-section" class="deck-section starred-section" aria-label="Starred phrases" hidden>
+          <div class="section-header">
+            <h2 class="section-title">Starred</h2>
+            <button type="button" id="practice-starred-btn" class="btn btn-secondary btn-sm">
+              ${icon('play', 14)}
+              <span id="practice-starred-label">Practice starred</span>
+            </button>
+          </div>
+          <div id="starred-list" class="deck-list"></div>
+        </section>
+
+        <section id="deck-section" class="deck-section" aria-label="Review cards">
           <div class="section-header">
             <h2 class="section-title">Saved Phrases</h2>
             <span id="deck-summary-count" class="muted-count"></span>
@@ -91,6 +104,12 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
   const reviewCtaSub = container.querySelector('#review-cta-sub');
   const deckCountEl = container.querySelector('#deck-summary-count');
   const deckListEl = container.querySelector('#deck-list');
+  const deckSectionEl = container.querySelector('#deck-section');
+  const starredSectionEl = container.querySelector('#starred-section');
+  const starredListEl = container.querySelector('#starred-list');
+  const practiceStarredBtn = container.querySelector('#practice-starred-btn');
+  const practiceStarredLabel = container.querySelector('#practice-starred-label');
+  let starredCards = [];
 
   function renderUI() {
     statDueEl.textContent = String(stats.dueCount);
@@ -98,8 +117,13 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
     statKnownEl.textContent = String(stats.knownCount);
     statStreakEl.textContent = String(stats.streak);
 
+    starredCards = cards.filter((c) => c.starredAt).sort((a, b) => b.starredAt - a.starredAt);
+    const otherCards = cards.filter((c) => !c.starredAt);
+    starredSectionEl.hidden = starredCards.length === 0;
+    practiceStarredLabel.textContent = `Practice starred (${starredCards.length})`;
+    deckSectionEl.hidden = otherCards.length === 0 && starredCards.length > 0;
     deckCountEl.textContent =
-      cards.length === 1 ? '1 phrase' : `${cards.length} phrases`;
+      otherCards.length === 1 ? '1 phrase' : `${otherCards.length} phrases`;
 
     if (cards.length === 0) {
       startReviewBtn.disabled = true;
@@ -129,8 +153,13 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
         "You're all caught up for now. Take a breather, or practice any phrase early below.";
     }
 
+    starredListEl.innerHTML = renderRows(starredCards);
+    deckListEl.innerHTML = renderRows(otherCards);
+  }
+
+  function renderRows(list) {
     const now = Date.now();
-    deckListEl.innerHTML = cards
+    return list
       .map((card) => {
         const isDue = (card.dueAt || 0) <= now;
         const dueText = formatDueLabel(card.dueAt, now);
@@ -160,7 +189,10 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
                       ? `<span class="stack-pinyin">${escapeHtml(card.pinyin)}</span>`
                       : ''
                   }
-                  <span class="stack-hanzi" lang="zh-CN">${escapeHtml(card.hanzi)}</span>
+                  <span class="word-with-say">
+                    <span class="stack-hanzi" lang="zh-CN">${escapeHtml(card.hanzi)}</span>
+                    ${sayButton(card.hanzi)}
+                  </span>
                 </div>
                 <div class="preview-meaning-col">
                   <div class="preview-meaning">${escapeHtml(card.meaning || '')}</div>
@@ -171,7 +203,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
               ${
                 card.sentence
                   ? `<div class="preview-sentence" lang="zh-CN">
-                      <span>${highlightWord(card.sentence, card.hanzi)}</span>
+                      <span>${highlightWord(card.sentence, card.hanzi)}${sayButton(card.sentence)}</span>
                     </div>`
                   : ''
               }
@@ -184,6 +216,17 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
             </div>
 
             <div class="preview-row-actions">
+              <button
+                type="button"
+                class="icon-btn star-btn"
+                data-action="star"
+                data-word="${escapeHtml(card.word)}"
+                aria-pressed="${Boolean(card.starredAt)}"
+                aria-label="Star ${escapeHtml(card.hanzi)}"
+                title="${card.starredAt ? 'Remove star' : 'Star: keep at the top'}"
+              >
+                ${icon('star', 16)}
+              </button>
               <button
                 type="button"
                 class="btn btn-secondary btn-sm"
@@ -284,12 +327,15 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
 
   startReviewBtn.addEventListener('click', () => {
     const now = Date.now();
-    const dueCards = cards.filter((c) => (c.dueAt || 0) <= now);
-    const queue = dueCards.length > 0 ? dueCards : cards.slice(0, PRACTICE_SIZE);
+    const starredFirst = [...starredCards, ...cards.filter((c) => !c.starredAt)];
+    const dueCards = starredFirst.filter((c) => (c.dueAt || 0) <= now);
+    const queue = dueCards.length > 0 ? dueCards : starredFirst.slice(0, PRACTICE_SIZE);
     runReviewQueue(queue);
   });
 
-  deckListEl.addEventListener('click', async (e) => {
+  practiceStarredBtn.addEventListener('click', () => runReviewQueue(starredCards));
+
+  const handleRowClick = async (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const action = btn.dataset.action;
@@ -309,10 +355,20 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
       return;
     }
 
+    if (action === 'star') {
+      await setPhraseStar(card, !card.starredAt);
+      await refresh();
+      return;
+    }
+
     if (action === 'known') {
       await markWordKnown(card.word);
       await refresh();
     }
+  };
+  [starredListEl, deckListEl].forEach((list) => {
+    bindSayButtons(list);
+    list.addEventListener('click', handleRowClick);
   });
 
   refresh();
@@ -320,6 +376,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
   return {
     destroy() {
       destroyed = true;
+      stopSpeaking();
       activeModal?.close?.();
       activeModal = null;
       navCtrl.destroy();
