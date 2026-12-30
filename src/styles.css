@@ -1976,6 +1976,7 @@ button {
   width: calc(var(--video-h) * 16 / 9);
   height: var(--video-h);
   overflow: hidden;
+  overflow: clip; /* unlike hidden, this can never be scrolled */
   transform: translateY(calc(-1 * var(--lift)));
   transition: transform var(--motion);
 }

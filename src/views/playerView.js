@@ -337,7 +337,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       <div class="immersive-video-stage">
         <!-- YouTube is far wider than this frame, so its title, share and logo land outside. The picture and captions stay. -->
         <div class="yt-frame">
-          <div id="yt-player-mount" class="yt-player-mount"></div>
+          <div id="yt-holder">
+            <div id="yt-player-mount" class="yt-player-mount"></div>
+          </div>
           <svg id="center-state" class="center-state" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="12" /><path class="center-play" d="M8 6.7v10.6L18.1 12z" /><path class="center-pause" d="M7.8 6.8h2.6v10.4H7.8zM13.6 6.8h2.6v10.4h-2.6z" /></svg>
           <button type="button" id="video-poster" class="video-poster">
             <img id="video-poster-img" alt="" />
@@ -644,6 +646,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const replayLabelEl = container.querySelector('#replay-label');
   const replayReturnBtn = container.querySelector('#replay-return-btn');
   const videoCoverEl = container.querySelector('#video-cover');
+  const ytHolderEl = container.querySelector('#yt-holder');
   const centerStateEl = container.querySelector('#center-state');
   const posterEl = container.querySelector('#video-poster');
   const posterImg = container.querySelector('#video-poster-img');
@@ -819,6 +822,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   function setCovered(covered) {
     videoCovered = covered;
     videoCoverEl.hidden = !covered;
+    // Or Tab walks on into YouTube's hidden buttons, and the browser scrolls the picture away to show them
+    ytHolderEl.inert = covered;
     shellEl.classList.toggle('is-uncovered', !covered);
   }
 
@@ -910,6 +915,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   posterImg.src = `https://img.youtube.com/vi/${videoId}/hq720.jpg`;
   setCovered(true);
   videoCoverEl.hidden = isAppleTouch;
+  ytHolderEl.inert = !isAppleTouch;
 
   // A quiz stays open behind a replay, but then the player is free to use
   const isCardOpen = () => Boolean(activeModal) && !activeReplay;
