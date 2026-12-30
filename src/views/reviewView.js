@@ -176,7 +176,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
         if (card.isChengyu) {
           tags.push('<span class="tag tag-accent">Chengyu</span>');
         } else if (card.hskLevel) {
-          tags.push(`<span class="tag">HSK ${card.hskLevel}</span>`);
+          tags.push(`<span class="tag">HSK ${escapeHtml(card.hskLevel)}</span>`);
         }
 
         return `

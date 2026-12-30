@@ -1,4 +1,5 @@
 import { buildCues } from '../src/captionClock.js';
+import { isReadingOff } from './_gemini.js';
 import { fetchTrackLines, fetchVideoInfo, trackName } from './_youtube.js';
 
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
@@ -34,6 +35,9 @@ function scoreTranslation(track) {
  *   english  the lines of its English track, only with &english=1
  */
 export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (isReadingOff()) return res.status(403).json({ error: 'New episodes are not read on this site.', code: 'READING_OFF' });
+
   const url = new URL(req.url, 'http://localhost');
   const videoId = String(req.query?.videoId || url.searchParams.get('videoId') || '').trim();
   if (!VIDEO_ID_RE.test(videoId)) {

@@ -272,7 +272,7 @@ export function renderSettingsView(container, { onNavigate }) {
             <span id="feedback-summary-count" class="muted-count">0 rated</span>
           </div>
           <p class="muted-small editorial-intro">
-            Optional thumbs up or down at the bottom of Study Cards. Unhelpful picks drop lower on this device and are logged so we can keep sharpening phrase selection.
+            Optional thumbs up or down at the bottom of Study Cards. Unhelpful picks drop lower on this device.
           </p>
           <p id="feedback-words-status" class="muted-small settings-feedback-note" role="status" aria-live="polite" hidden></p>
           <div id="feedback-words-list" class="known-words-list"></div>
@@ -728,7 +728,7 @@ export function renderSettingsView(container, { onNavigate }) {
     const btn = e.target.closest('[data-feedback-word]');
     if (!btn) return;
     const word = btn.dataset.feedbackWord;
-    await clearPhraseFeedback(word, 'settings');
+    await clearPhraseFeedback(word);
     await refresh();
     flashFeedbackStatus(`Cleared rating for "${word}".`);
   });

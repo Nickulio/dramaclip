@@ -69,7 +69,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
           <img
             class="starter-thumb"
             src="${escapeHtml(thumbnailOf(videoId, 'maxresdefault'))}"
-            onerror="this.onerror=null;this.src='${escapeHtml(thumbnailOf(videoId))}';"
+            data-fallback="${escapeHtml(thumbnailOf(videoId))}"
             alt=""
           />
         </button>

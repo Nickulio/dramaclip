@@ -1,21 +1,6 @@
 import { deletePhraseFeedback, savePhraseFeedback } from './db.js';
 
-function sendFeedbackBeacon(payload) {
-  if (typeof fetch !== 'function') return;
-  try {
-    fetch('/api/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      keepalive: true,
-    }).catch(() => {
-      // Non-fatal: feedback is already persisted locally in IndexedDB
-    });
-  } catch {
-    // Non-fatal when offline or fetch is unavailable
-  }
-}
-
+/** Thumbs up and down stay on this device, where they help to pick phrases. */
 export async function submitPhraseFeedback({
   word,
   rating,
@@ -27,7 +12,7 @@ export async function submitPhraseFeedback({
   isChengyu = false,
   source = 'teach_card',
 }) {
-  const saved = await savePhraseFeedback({
+  return savePhraseFeedback({
     word,
     rating,
     pinyin,
@@ -38,26 +23,9 @@ export async function submitPhraseFeedback({
     isChengyu,
     source,
   });
-
-  if (saved) {
-    sendFeedbackBeacon({
-      word: saved.word,
-      rating: saved.rating,
-      pinyin: saved.pinyin,
-      meaning: saved.meaning,
-      videoId: saved.videoId,
-      hskLevel: saved.hskLevel,
-      isChengyu: saved.isChengyu,
-      source: saved.source,
-    });
-  }
-
-  return saved;
 }
 
-export async function clearPhraseFeedback(word, source = 'teach_card') {
+export async function clearPhraseFeedback(word) {
   const clean = String(word || '').trim();
-  if (!clean) return;
-  await deletePhraseFeedback(clean);
-  sendFeedbackBeacon({ word: clean, rating: 'cleared', source });
+  if (clean) await deletePhraseFeedback(clean);
 }

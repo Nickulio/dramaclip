@@ -759,10 +759,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
           tags.push('<span class="tag tag-accent">Chengyu</span>');
         }
         if (stop.hskLevel) {
-          tags.push(`<span class="tag">HSK ${stop.hskLevel}</span>`);
+          tags.push(`<span class="tag">HSK ${escapeHtml(stop.hskLevel)}</span>`);
         }
         if (stop.episodeCount > 1) {
-          tags.push(`<span class="tag">${stop.episodeCount}× in episode</span>`);
+          tags.push(`<span class="tag">${escapeHtml(stop.episodeCount)}× in episode</span>`);
         }
         if (stop.freqRank && stop.freqRank <= 3000) {
           tags.push('<span class="tag">Common</span>');

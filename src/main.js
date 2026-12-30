@@ -13,6 +13,17 @@ const CLIENT_EPOCH_KEY = 'dramaclip-client-epoch';
 const CURRENT_CLIENT_EPOCH = 'fresh_start_2026_12_28_v1';
 
 const appRoot = document.getElementById('app');
+// Not every episode has a big picture. Then the small one takes its place
+appRoot.addEventListener(
+  'error',
+  ({ target }) => {
+    const { fallback } = target.dataset || {};
+    if (!fallback) return;
+    delete target.dataset.fallback;
+    target.src = fallback;
+  },
+  true
+);
 let activeView = null;
 let newVersionReady = false;
 

@@ -151,6 +151,15 @@ To test on your iPad on the same Wi-Fi network, Vite binds with `host: true`—o
 
 ---
 
+## Security
+
+- The live site is only files. `vercel.json` turns every request to `/api/` away before it reaches a function, and the functions refuse to work there too. They are for `npm run dev`, `add-series` and previews, so no visitor can use up the Gemini key or the free plan's function time.
+- There are no accounts, and nothing about a learner leaves the device: answers, progress and ratings stay in the browser.
+- The Content-Security-Policy in `vercel.json` lists the few places the app may load from and forbids inline scripts. A change to the script in `index.html` needs a new hash there, and `npm test` says so.
+- Everything that is put into a page goes through `escapeHtml`, also numbers, because a backup file can hold anything.
+- The AI models and their engine are pinned to exact versions.
+- Vercel stops floods by itself. During an attack that still gets through, turn on **Attack Mode** under Firewall in the Vercel dashboard.
+
 ## Deploy on Vercel
 
 1. Push this repository to GitHub.

@@ -48,7 +48,7 @@ function renderSlide(show, episode, i) {
         <img
           class="starter-thumb"
           src="${escapeHtml(thumbnailOf(episode.videoId, 'maxresdefault'))}"
-          onerror="this.onerror=null;this.src='${escapeHtml(thumbnailOf(episode.videoId))}';"
+          data-fallback="${escapeHtml(thumbnailOf(episode.videoId))}"
           alt=""
           loading="${isLead ? 'eager' : 'lazy'}"
         />

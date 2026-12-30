@@ -798,7 +798,7 @@ export function openPauseQuizModal({
 
     const metaTags = [];
     if (clip.isChengyu) metaTags.push('<span class="tag tag-accent">Chengyu</span>');
-    if (clip.hskLevel) metaTags.push(`<span class="tag">HSK ${clip.hskLevel}</span>`);
+    if (clip.hskLevel) metaTags.push(`<span class="tag">HSK ${escapeHtml(clip.hskLevel)}</span>`);
 
     const hasLineTiming = hasLineTimingAvailable();
     const canReplayWithCC = Boolean(isListeningMode && hasLineTiming && onReplayWithCC);
@@ -1090,7 +1090,7 @@ export function openPauseQuizModal({
             source: progressLabel ? 'review' : 'teach_card',
           });
         } else {
-          await clearPhraseFeedback(clip.hanzi, progressLabel ? 'review' : 'teach_card');
+          await clearPhraseFeedback(clip.hanzi);
         }
       } catch {
         // Non-fatal
