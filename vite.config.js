@@ -22,7 +22,7 @@ function localApiPlugin(envVars) {
         const urlObj = new URL(req.url, 'http://localhost');
         const route = urlObj.pathname.replace(/^\/api\//, '').replace(/\/+$/, '');
 
-        if (!['transcript', 'grade', 'ocr-subs'].includes(route)) return next();
+        if (!['transcript', 'curate-phrases', 'ocr-subs'].includes(route)) return next();
 
         const wrappedRes = {
           statusCode: 200,
@@ -74,10 +74,19 @@ function localApiPlugin(envVars) {
   };
 }
 
+/** The small AI gets its 27 MB engine from a CDN and keeps it, so the copy Vite adds to every build is not used. */
+const withoutEngineCopy = {
+  name: 'dramaclip-without-engine-copy',
+  generateBundle(_, bundle) {
+    for (const name of Object.keys(bundle)) if (/ort-wasm.*\.wasm$/.test(name)) delete bundle[name];
+  },
+};
+
 export default defineConfig(({ mode }) => {
   const envVars = loadEnv(mode, process.cwd(), '');
   return {
     plugins: [localApiPlugin(envVars)],
+    worker: { format: 'es', plugins: () => [withoutEngineCopy] },
     server: {
       port: 5173,
       host: true,

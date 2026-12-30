@@ -11,6 +11,7 @@
     "add-series": "node scripts/add-series.mjs"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.0",
     "hanzi-writer": "^3.5.0",
     "idb": "^8.0.0",
     "lucide": "^1.89.0",

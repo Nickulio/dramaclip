@@ -64,7 +64,3 @@ test('without a list nobody is told they are wrong', () => {
   assert.equal(gradeAnswer({ ...card, userAnswer: 'keep going' }).verdict, 'unsure');
   assert.equal(gradeAnswer({ ...card, userAnswer: "don't give up" }).verdict, 'unsure');
 });
-
-test('in Listening mode the learner always compares', () => {
-  assert.equal(gradeAnswer({ userAnswer: 'give up', meaning: 'give up', quizMode: 'listening' }).verdict, 'unsure');
-});

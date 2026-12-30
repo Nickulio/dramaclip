@@ -182,10 +182,7 @@ const give = (verdict, feedback = VERDICTS[verdict]) => ({ verdict, feedback });
  * `list` is what was written down for this phrase: { right, almost, wrong }. Answers with a `verdict`:
  * 'correct', 'close', 'incorrect', or 'unsure' when the learner has to compare.
  */
-export function gradeAnswer({ userAnswer, meaning, sentenceTranslation = '', quizMode = 'reading', list = null }) {
-  // What happened in a whole scene can be said in countless ways
-  if (quizMode === 'listening') return give('unsure', 'Compare your answer with the scene below.');
-
+export function gradeAnswer({ userAnswer, meaning, sentenceTranslation = '', list = null }) {
   const answers = splitAnswer(userAnswer).map(parse);
   const best = (entries = []) => {
     const results = entries.map(parse).flatMap((entry) => answers.map((answer) => compare(answer, entry)));
