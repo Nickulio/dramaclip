@@ -1,7 +1,5 @@
 import { pinyin as computePinyin } from 'pinyin-pro';
-import { loadAnswerLists } from '../answerLists.js';
-import { smallAi } from '../smallAi.js';
-import { askTutor, canHaveTutor, isTutorOn, startTutor, turnTutor, tutor } from '../tutor.js';
+import { askTutor, canHaveTutor, isTutorOn, turnTutor, tutor } from '../tutor.js';
 import {
   getDeckCard,
   getPhraseFeedback,
@@ -14,7 +12,7 @@ import {
 } from '../db.js';
 import { clearPhraseFeedback, submitPhraseFeedback } from '../feedback.js';
 import { holdFocus } from '../focus.js';
-import { checkAnswer } from '../answerCheck.js';
+import { checkAnswer, prepareAnswerCheck } from '../answerCheck.js';
 import { icon } from '../icons.js';
 import { listen } from '../listen.js';
 import { formatDueLabel } from '../sm2.js';
@@ -1113,10 +1111,7 @@ export function openPauseQuizModal({
     if (!overlay.contains(document.activeElement)) overlay.focus({ preventScroll: true });
   }
 
-  // Both are there by the time somebody has typed an answer
-  loadAnswerLists();
-  smallAi.start();
-  startTutor();
+  prepareAnswerCheck();
   Promise.all([canHaveTutor(), isTutorOn()]).then(([isPossible, isOn]) => {
     canOfferTutor = isPossible && !isOn;
     if (!closed) stopTutorStatus = tutor.onStatus(showTutorNote);

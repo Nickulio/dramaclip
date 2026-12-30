@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import words from '../src/englishWords.js';
 import { gradeAnswer } from '../src/grader.js';
+import { fixTypos } from '../src/spelling.js';
 
 const lists = JSON.parse(fs.readFileSync(new URL('../public/data/answers.json', import.meta.url), 'utf8'));
-const check = (hanzi, userAnswer, meaning = '') => gradeAnswer({ userAnswer, meaning, list: lists[hanzi] }).verdict;
+const check = (hanzi, answer, meaning = '') => {
+  const userAnswer = fixTypos(answer, words, [meaning, ...Object.values(lists[hanzi]).flat()]);
+  return gradeAnswer({ userAnswer, meaning, list: lists[hanzi] }).verdict;
+};
 
 test('every written answer gets the verdict it was written for', () => {
   const verdicts = { right: 'correct', almost: 'close', wrong: 'incorrect' };
@@ -63,4 +68,16 @@ test('without a list nobody is told they are wrong', () => {
   assert.equal(gradeAnswer({ ...card, userAnswer: "we really can't give up on him now" }).verdict, 'correct');
   assert.equal(gradeAnswer({ ...card, userAnswer: 'keep going' }).verdict, 'unsure');
   assert.equal(gradeAnswer({ ...card, userAnswer: "don't give up" }).verdict, 'unsure');
+});
+
+test('typos are repaired, and real words are left alone', () => {
+  const fix = (text, ...hints) => fixTypos(text, words, hints);
+  assert.equal(fix('woood', 'wood'), 'wood');
+  assert.equal(fix('no wunder', 'no wonder'), 'no wonder');
+  assert.equal(fix('a bussiness trip', 'business trip'), 'a business trip');
+  assert.equal(fix('ofc im sure'), "of course i'm sure");
+  assert.equal(fix('embarased', 'embarrassed'), 'embarrassed');
+  for (const text of ['a chance to change', 'clean the monkey house', 'bragging about a chore', "it's nothing, I don't care"]) {
+    assert.equal(fix(text, 'clear money horse chance'), text);
+  }
 });

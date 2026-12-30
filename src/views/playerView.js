@@ -10,6 +10,7 @@ import {
   saveVideoProgress,
   setSetting,
 } from '../db.js';
+import { prepareAnswerCheck } from '../answerCheck.js';
 import { openClipModal } from '../components/clipModal.js';
 import { openPauseQuizModal } from '../components/pauseQuizModal.js';
 import { openQuizModal } from '../components/quizModal.js';
@@ -2405,6 +2406,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     titleEl.textContent = String(video.title || '').replace(/\s*—\s*/g, ' · ');
 
     quizMode = savedQuizMode !== false;
+    if (quizMode) prepareAnswerCheck(); // ready by the time of the first quiz
     studyMode = savedStudyMode === 'listening' ? 'listening' : 'reading';
     listeningGapSeconds = LISTENING_GAP_OPTIONS.includes(Number(savedListeningGap))
       ? Number(savedListeningGap)

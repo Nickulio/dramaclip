@@ -1,11 +1,10 @@
 /**
  * Checks a learner's English answer on the device: instantly, offline, and for any number of people
  * without anything to pay for. It compares with what was written down for the phrase beforehand: right
- * answers, answers that are almost right, and mix-ups (see answerLists.js). An answer that is none of
- * those is never called wrong. The learner then compares it with the meaning, and decides.
+ * answers, answers that are almost right, and mix-ups (see answerLists.js). It says 'unsure' to an answer
+ * that is none of those, and leaves it to the small AI (see answerCheck.js). Typos are repaired before
+ * (see spelling.js).
  */
-
-import { LOOKALIKES } from './lookalikes.js';
 
 /** Fixed expressions mean something else than their words, so each of them counts as one word. */
 const EXPRESSIONS = [
@@ -99,31 +98,7 @@ function parse(text) {
   return { plain: words.join(' '), isNegative, words: rest.map((word) => ({ word, stem: stem(word) })) };
 }
 
-/** Steps from one word to the other: letters added, left out, changed, or two of them swapped. */
-function countTypos(a, b) {
-  const rows = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) rows[0][j] = j;
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      const isOther = a[i - 1] !== b[j - 1];
-      rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + isOther);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
-        rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
-      }
-    }
-  }
-  return rows[a.length][b.length];
-}
-
-function isSameWord(a, b) {
-  if (a.stem === b.stem) return true;
-  // Typos rarely change the first letter, and mother/brother or right/night are none
-  const length = Math.min(a.word.length, b.word.length);
-  if (a.word[0] !== b.word[0] || length < 5) return false;
-  if (LOOKALIKES.has(a.word) && LOOKALIKES.has(b.word)) return false;
-  const allowed = length >= 9 ? 2 : 1;
-  return countTypos(a.word, b.word) <= allowed || (length >= 6 && countTypos(a.stem, b.stem) <= allowed - 1);
-}
+const isSameWord = (a, b) => a.stem === b.stem;
 
 /** How well an answer says the same as an entry, from 0 to 1. From GOOD on it does. */
 const GOOD = 0.6;
