@@ -173,3 +173,47 @@
   top: 0;
   z-index: 1;
 }
+
+/* ---------- Words of a line ---------- */
+
+.line-word-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.line-word-more {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  text-decoration: underline;
+}
+
+.line-word-more::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+
+.line-chars {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line-chars li {
+  display: grid;
+  grid-template-columns: 2.2rem 4rem 1fr;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.line-char {
+  font-family: var(--font-hanzi);
+  font-size: 1.35rem;
+}
