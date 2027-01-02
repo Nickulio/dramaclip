@@ -466,6 +466,18 @@ export async function getDueReviewCount() {
   return cards.filter((c) => (c.dueAt || 0) <= now).length;
 }
 
+/** A word picked by the learner, due right away. Picking it also means it is not known after all. */
+export async function addDeckCard(cardSource) {
+  const db = await getDB();
+  const card = describeCard(cardSource);
+  const tx = db.transaction(['reviewDeck', 'knownWords'], 'readwrite');
+  await tx.objectStore('knownWords').delete(card.word);
+  if (!(await tx.objectStore('reviewDeck').get(card.word))) {
+    await tx.objectStore('reviewDeck').put({ ...card, dueAt: Date.now() });
+  }
+  await tx.done;
+}
+
 export async function deleteDeckCard(word) {
   const clean = String(word || '').trim();
   if (!clean) return;

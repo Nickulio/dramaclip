@@ -241,7 +241,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
             <div class="preview-summary-controls">
               <div class="stop-count-control">
-                <label class="field-label" for="stop-count-select">Stops</label>
+                <label class="field-label" for="stop-count-select">Phrases</label>
                 <select id="stop-count-select" class="select-input">
                   <option value="8">8</option>
                   <option value="12">12</option>
@@ -280,7 +280,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
             <div class="study-mode-strip-left">
               <span class="coverage-label">Study mode</span>
               <p id="study-mode-desc" class="muted-small">
-                Subtitles on. Low-stress reading, ruby pinyin, and phrase stops.
+                Subtitles on. Low-stress reading, pinyin, and phrase quizzes.
               </p>
             </div>
             <div class="study-mode-strip-actions">
@@ -320,7 +320,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
           <div class="preview-footer-actions">
             <button type="button" id="footer-skip-all-btn" class="btn btn-ghost">
-              <span>Watch without stops</span>
+              <span>Watch without quizzes</span>
             </button>
             <button type="button" id="footer-start-btn" class="btn btn-primary btn-lg">
               ${icon('play', 17)}
@@ -703,7 +703,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
     const startVerb = studyMode === 'listening' ? 'Start Listening' : 'Start Watching';
     footerStartLabel.textContent =
-      count > 0 ? `${startVerb} (${count} ${count === 1 ? 'stop' : 'stops'})` : startVerb;
+      count > 0 ? `${startVerb} (${count} ${count === 1 ? 'phrase' : 'phrases'})` : startVerb;
     const headerStartSpan = headerStartBtn.querySelector('span');
     if (headerStartSpan) headerStartSpan.textContent = startVerb;
 
@@ -1171,7 +1171,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (studyModeDescEl) {
       studyModeDescEl.textContent = isListening
         ? 'Subtitles hidden on first pass. Ear-first context check, then replay the scene with CC.'
-        : 'Subtitles on. Low-stress reading, ruby pinyin, and phrase stops.';
+        : 'Subtitles on. Low-stress reading, pinyin, and phrase quizzes.';
     }
     if (spoilerFreeToggleBtn) {
       spoilerFreeToggleBtn.hidden = !isListening;

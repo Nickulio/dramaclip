@@ -160,7 +160,7 @@ export function renderSettingsView(container, { onNavigate }) {
             <div class="settings-row">
               <div>
                 <span class="settings-label">Listening quiz every</span>
-                <p class="muted-small">How often Listening mode pauses for a quick scene comprehension check (separate from your saved Reading stops).</p>
+                <p class="muted-small">How often Listening mode pauses for a quick scene comprehension check (separate from your saved Reading phrases).</p>
               </div>
               <div class="cc-pos-group settings-pos-group" role="group" aria-label="Listening quiz frequency">
                 <button type="button" class="cc-pos-btn" data-setting-listen-gap="30" aria-pressed="false">30s</button>

@@ -1,3 +1,5 @@
+import { openLineCard } from '../components/lineCard.js';
+import { createTranscriptPanel } from '../components/transcriptPanel.js';
 import { pinyinItems, toPinyin } from '../pinyin.js';
 import {
   deleteClip,
@@ -242,11 +244,13 @@ function buildListeningStops(transcriptLines, savedClips, introWindows, gapSecon
 
   return stops.sort((a, b) => a.timestamp - b.timestamp);
 }
-const SPEED_CYCLE = [1, 0.75, 1.25];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5];
+const SUBTITLE_SIZES = { small: 'S', medium: 'M', large: 'L' };
+const SUBTITLE_BACKS = { solid: 'Solid', light: 'Light', none: 'None' };
 
 function normalizePlaybackRate(val) {
   const n = Number(val);
-  return SPEED_CYCLE.includes(n) ? n : 1;
+  return SPEEDS.includes(n) ? n : 1;
 }
 
 /**
@@ -402,6 +406,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
                 <div class="cc-pos-group" role="group" aria-label="Study watch mode">
                   <button type="button" class="cc-pos-btn is-active" data-watch-mode-btn="reading" aria-pressed="true">Reading</button>
                   <button type="button" class="cc-pos-btn" data-watch-mode-btn="listening" aria-pressed="false">Listening</button>
+                  <button type="button" class="cc-pos-btn" data-watch-mode-btn="watching" aria-pressed="false">Just watch</button>
                 </div>
               </div>
 
@@ -449,6 +454,24 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
               </div>
 
               <div class="cc-pos-row">
+                <span class="cc-pos-label">Overlay size</span>
+                <div class="cc-pos-group" role="group" aria-label="Subtitle overlay size">
+                  ${Object.entries(SUBTITLE_SIZES)
+                    .map(([id, label]) => `<button type="button" class="cc-pos-btn" data-sub-size="${id}" aria-label="${id}" aria-pressed="false">${label}</button>`)
+                    .join('')}
+                </div>
+              </div>
+
+              <div class="cc-pos-row">
+                <span class="cc-pos-label">Background</span>
+                <div class="cc-pos-group" role="group" aria-label="Background behind the overlay">
+                  ${Object.entries(SUBTITLE_BACKS)
+                    .map(([id, label]) => `<button type="button" class="cc-pos-btn" data-sub-back="${id}" aria-pressed="false">${label}</button>`)
+                    .join('')}
+                </div>
+              </div>
+
+              <div class="cc-pos-row">
                 <span class="cc-pos-label">Timing sync</span>
                 <div class="cc-pos-group" role="group" aria-label="Fine subtitle timing sync offset">
                   <button type="button" class="cc-pos-btn" id="sync-minus-btn" aria-label="Show 0.1s earlier">-0.1s</button>
@@ -481,7 +504,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
           <button type="button" id="open-drawer-btn" class="btn btn-secondary btn-sm">
             ${icon('list', 16)}
-            <span id="drawer-btn-label">Stops</span>
+            <span id="drawer-btn-label">Phrases</span>
           </button>
 
           <button
@@ -498,7 +521,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
       <!-- Synced Chinese subtitle line at the bottom (toggleable) -->
       <div id="subtitle-overlay" class="subtitle-overlay" hidden>
-        <button type="button" id="subtitle-line-btn" class="subtitle-line" lang="zh-CN"></button>
+        <button type="button" id="subtitle-line-btn" class="subtitle-line" lang="zh-CN" title="Tap a word for its meaning"></button>
       </div>
 
       <!-- Quiet flat cinema-ink Skip Intro button (stays accessible during intro even when controls fade) -->
@@ -529,6 +552,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           <div class="seek-controls" role="group" aria-label="Playback controls">
             <button type="button" id="play-pause-btn" class="btn btn-secondary btn-sm play-pause-btn" aria-label="Play video" title="Play / Pause (Space)">
               ${icon('play', 15)}
+            </button>
+            <button type="button" id="replay-sentence-btn" class="btn btn-ghost btn-sm replay-sentence-btn" aria-label="Replay the last line" title="Replay the last line (R)">
+              ${icon('repeat', 16)}
             </button>
             <button type="button" id="seek-back-10-btn" class="btn btn-ghost btn-sm seek-step-btn" aria-label="Rewind 10 seconds" title="Back 10 seconds (Left arrow)">
               ${icon('rotate-ccw', 15)}
@@ -566,16 +592,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
               />
             </div>
           </div>
-          <button
-            type="button"
-            id="speed-cycle-btn"
-            class="btn btn-ghost btn-sm speed-cycle-btn"
-            aria-label="Playback speed 1×. Tap to cycle speed."
-            aria-pressed="false"
-            title="Playback speed (cycles 1×, 0.75×, 1.25×)"
-          >
-            <span id="speed-cycle-label">1×</span>
-          </button>
+          <div class="speed-menu-wrap">
+            <button type="button" id="speed-btn" class="btn btn-ghost btn-sm speed-cycle-btn" aria-haspopup="true" aria-expanded="false" title="Playback speed">
+              <span id="speed-label">1×</span>
+            </button>
+            <div id="speed-menu" class="speed-menu" role="group" aria-label="Playback speed" hidden>
+              ${SPEEDS.map((rate) => `<button type="button" class="speed-option" data-speed="${rate}" aria-pressed="false">${rate}×</button>`).join('')}
+            </div>
+          </div>
           <span class="time-readout"><span id="current-time-readout">0:00</span><span id="total-time-readout" class="time-total"></span></span>
         </div>
         <div class="status-right">
@@ -599,18 +623,23 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
       <!-- Slide-over Paper Stops Drawer -->
       <div id="stops-drawer-backdrop" class="drawer-backdrop" hidden>
-        <aside class="stops-drawer paper-sheet" aria-label="Episode stops">
+        <aside class="stops-drawer paper-sheet" aria-label="Phrases and transcript">
           <div class="drawer-header">
             <div>
-              <h2 class="modal-title">Episode Stops</h2>
+              <h2 class="modal-title">Study this episode</h2>
               <span id="drawer-subtitle" class="modal-subtitle">No phrases yet</span>
             </div>
-            <button type="button" id="close-drawer-btn" class="icon-btn" aria-label="Close stops drawer">
+            <button type="button" id="close-drawer-btn" class="icon-btn" aria-label="Close">
               ${icon('x', 18)}
             </button>
           </div>
 
-          <div class="drawer-toolbar">
+          <div class="filter-tabs drawer-tabs" role="tablist" aria-label="What to show">
+            <button type="button" class="filter-tab is-active" role="tab" aria-selected="true" data-drawer-tab="phrases">Phrases</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-drawer-tab="transcript">Transcript</button>
+          </div>
+
+          <div class="drawer-toolbar" data-drawer-page="phrases">
             <button type="button" id="drawer-analyze-btn" class="btn btn-secondary btn-sm">
               ${icon('sliders', 15)}
               <span>Words &amp; Subtitles</span>
@@ -621,7 +650,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             </button>
           </div>
 
-          <div id="clips-list" class="clips-list drawer-clips-list"></div>
+          <div id="clips-list" class="clips-list drawer-clips-list" data-drawer-page="phrases"></div>
+          <div id="transcript-panel" class="transcript-panel" data-drawer-page="transcript" hidden></div>
         </aside>
       </div>
     </div>
@@ -662,6 +692,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const posterImg = container.querySelector('#video-poster-img');
   const posterLabel = container.querySelector('#video-poster-label');
   const subtitleOverlayEl = container.querySelector('#subtitle-overlay');
+  const speedBtn = container.querySelector('#speed-btn');
+  const speedMenu = container.querySelector('#speed-menu');
   const subtitleLineBtn = container.querySelector('#subtitle-line-btn');
   const skipIntroBtn = container.querySelector('#skip-intro-btn');
   const skipIntroMeta = container.querySelector('#skip-intro-meta');
@@ -740,7 +772,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     barTimer = window.setTimeout(() => {
       barTimer = null;
       if (destroyed) return;
-      if (ccMenuOpen || drawerOpen || isUsingBar() || isPaused()) hideBarsAfter(BAR_LEAVE_MS);
+      if (ccMenuOpen || !speedMenu.hidden || drawerOpen || isUsingBar() || isPaused()) hideBarsAfter(BAR_LEAVE_MS);
       else hideBars();
     }, ms);
   }
@@ -969,6 +1001,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   // A quiz stays open behind a replay, but then the player is free to use
   const isCardOpen = () => Boolean(activeModal) && !activeReplay;
 
+
   function handleVideoTap(e) {
     if (isCardOpen()) return;
     if (ccMenuOpen) {
@@ -998,7 +1031,87 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     ccMenuBtn.setAttribute('aria-expanded', String(open));
   }
 
-  subtitleLineBtn.addEventListener('click', handleVideoTap);
+  // --- Looking up words ---
+
+  /** Pauses, opens the words of a line, and goes on from the same place afterwards. */
+  function openWords(line, { syllable = null, resumeAt = null } = {}) {
+    if (activeModal) return;
+    const wasPlaying = Boolean(ytController?.isPlaying?.());
+    setCCMenuOpen(false);
+    setDrawerOpen(false);
+    ytController?.pause();
+    activeModal = openLineCard({
+      videoId,
+      line,
+      syllable,
+      onReplay: () => playLine(line),
+      onClose: ({ isReplay }) => {
+        activeModal = null;
+        if (destroyed) return;
+        lastSubtitleText = '';
+        updateSubtitleDisplay(currentTimeDisplay);
+        updateSkipIntroButton(currentTimeDisplay);
+        if (!isReplay && (wasPlaying || resumeAt !== null)) ytController?.play();
+      },
+    });
+    updateSubtitleDisplay(currentTimeDisplay);
+    updateSkipIntroButton(currentTimeDisplay);
+  }
+
+  function playLine(line) {
+    seekToTime(Math.max(0, line.start - 0.15));
+    if (hasPlayed) ytController?.play();
+    else startPlayback();
+  }
+
+  /** The line being said, or the one before it when this one has only just begun. */
+  function replaySentence() {
+    if (activeReplay || isCardOpen()) return;
+    const now = getSeekBase() - subtitleSyncOffset;
+    const line = transcriptLines.filter(({ start }) => start < now - 1).at(-1);
+    if (line) playLine({ start: line.start + subtitleSyncOffset });
+  }
+
+  subtitleLineBtn.addEventListener('click', (e) => {
+    if (activeReplay || isCardOpen()) return;
+    const now = getSeekBase();
+    const seg = findActiveSubtitleSegment(now);
+    if (!seg) return;
+    const syllable = e.target.closest('[data-syllable]')?.dataset.syllable;
+    openWords(
+      { text: seg.text, start: seg.start, end: seg.end, english: textBetween(englishLines, seg.start, seg.end) },
+      { syllable: syllable === undefined ? null : Number(syllable) }
+    );
+  });
+
+  const transcriptPanel = createTranscriptPanel(container.querySelector('#transcript-panel'), {
+    onPlay: (line) => {
+      setDrawerOpen(false);
+      playLine(line);
+    },
+    onWords: (line) => openWords(line),
+  });
+  let panelLines = null;
+
+  function showDrawerTab(tab) {
+    drawerTab = tab;
+    container.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.drawerTab === tab);
+      btn.setAttribute('aria-selected', String(btn.dataset.drawerTab === tab));
+    });
+    container.querySelectorAll('[data-drawer-page]').forEach((el) => {
+      el.hidden = el.dataset.drawerPage !== tab;
+    });
+    if (tab !== 'transcript') return;
+    // A thousand lines: only put together once somebody looks at them
+    if (panelLines !== transcriptLines) transcriptPanel.setLines(transcriptLines, englishLines);
+    panelLines = transcriptLines;
+    transcriptPanel.follow(currentTimeDisplay - subtitleSyncOffset, true);
+  }
+  let drawerTab = 'phrases';
+  container.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => showDrawerTab(btn.dataset.drawerTab));
+  });
 
   // --- Drawer ---
 
@@ -1009,6 +1122,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (changed && open) drawerOpenedAt = ytController?.isReady?.() ? ytController.getCurrentTime() : currentTimeDisplay;
     drawerOpen = open;
     drawerBackdropEl.hidden = !open;
+    if (changed && open) showDrawerTab(drawerTab);
     if (changed && open) releaseDrawerFocus = holdFocus(drawerBackdropEl);
     else if (changed) releaseDrawerFocus?.();
     document.body.classList.toggle('modal-open', open || isCardOpen());
@@ -1044,7 +1158,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     ccMenuBtn.classList.toggle('is-on', studyMode === 'listening' || parts.length > 0);
 
     container.querySelectorAll('[data-watch-mode-btn]').forEach((btn) => {
-      const active = btn.dataset.watchModeBtn === studyMode;
+      const active = btn.dataset.watchModeBtn === (quizMode ? studyMode : 'watching');
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
@@ -1122,6 +1236,20 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     return null;
   }
 
+  // So a tap says which word it was for
+  const markSyllables = (pinyin) =>
+    String(pinyin)
+      .split(' ')
+      .map((syllable, i) => `<span data-syllable="${i}">${escapeHtml(syllable)}</span>`)
+      .join(' ');
+
+  function markHanzi(text) {
+    let count = -1;
+    return [...text]
+      .map((ch) => (/[\u4e00-\u9fff]/.test(ch) ? `<span data-syllable="${(count += 1)}">${ch}</span>` : escapeHtml(ch)))
+      .join('');
+  }
+
   function updateSubtitleDisplay(timeSec) {
     const allowDuringReplay = Boolean(activeReplay?.forceCC);
     const anyOverlayOn = pinyinSubsEnabled || chineseSubsEnabled;
@@ -1150,11 +1278,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       lastSubtitleText = renderKey;
       subtitleLineBtn.classList.toggle('is-pinyin-only', pinyinSubsEnabled && !chineseSubsEnabled);
       if (pinyinSubsEnabled && chineseSubsEnabled) {
-        subtitleLineBtn.innerHTML = `<span class="overlay-pinyin-line">${escapeHtml(seg.pinyin)}</span><span class="overlay-zh-line">${escapeHtml(seg.text)}</span>`;
+        subtitleLineBtn.innerHTML = `<span class="overlay-pinyin-line">${markSyllables(seg.pinyin)}</span><span class="overlay-zh-line">${markHanzi(seg.text)}</span>`;
       } else if (pinyinSubsEnabled) {
-        subtitleLineBtn.textContent = seg.pinyin || seg.text;
+        subtitleLineBtn.innerHTML = markSyllables(seg.pinyin || seg.text);
       } else {
-        subtitleLineBtn.textContent = seg.text;
+        subtitleLineBtn.innerHTML = markHanzi(seg.text);
       }
     }
   }
@@ -1270,7 +1398,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         : clips.length === 1
           ? '1 phrase'
           : `${clips.length} phrases`;
-    drawerBtnLabel.textContent = `Stops (${clips.length})`;
+    drawerBtnLabel.textContent = `Phrases (${clips.length})`;
     drawerSubtitleEl.textContent = label;
     updateNextQuizButton(currentTimeDisplay);
 
@@ -1945,8 +2073,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   container.querySelectorAll('[data-watch-mode-btn]').forEach((btn) => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      const nextMode = btn.dataset.watchModeBtn === 'listening' ? 'listening' : 'reading';
-      if (nextMode === studyMode) return;
+      const picked = btn.dataset.watchModeBtn;
+      const nextMode = picked === 'listening' ? 'listening' : 'reading';
+      if (quizMode !== (picked !== 'watching')) {
+        quizMode = !quizMode;
+        updateQuizToggleUI();
+        setSetting('quizModeEnabled', quizMode);
+      }
+      if (nextMode === studyMode) {
+        updateCaptionsUI();
+        return;
+      }
       studyMode = nextMode;
       const isBurnedIn = transcriptSource === 'gemini-ocr';
       if (studyMode === 'listening') {
@@ -2005,6 +2142,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (ccMenuOpen && !e.target.closest('.cc-menu-wrap')) {
       setCCMenuOpen(false);
     }
+    if (!speedMenu.hidden && !e.target.closest('.speed-menu-wrap')) setSpeedMenuOpen(false);
   };
   document.addEventListener('click', handleDocumentClick);
 
@@ -2026,6 +2164,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const handleKeydown = (e) => {
     if (e.key === 'Escape') {
       if (ccMenuOpen) setCCMenuOpen(false);
+      else if (!speedMenu.hidden) setSpeedMenuOpen(false);
       else if (drawerOpen) setDrawerOpen(false);
       else if (activeReplay) endReplay();
       else if (isFullscreen && !activeModal) setFullscreen(false);
@@ -2048,6 +2187,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       seekByDelta(10);
+    } else if ((e.key === 'r' || e.key === 'R') && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      replaySentence();
     } else if (e.key === 'm' || e.key === 'M') {
       e.preventDefault();
       toggleMute();
@@ -2061,6 +2203,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   quizToggleBtn.addEventListener('click', async () => {
     quizMode = !quizMode;
     updateQuizToggleUI();
+    updateCaptionsUI();
     await setSetting('quizModeEnabled', quizMode);
   });
 
@@ -2183,6 +2326,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   });
   progressInput.addEventListener('change', () => seekToTime(Number(progressInput.value)));
 
+  container.querySelector('#replay-sentence-btn').addEventListener('click', replaySentence);
   seekBack10Btn.addEventListener('click', () => seekByDelta(-10));
   seekFwd10Btn.addEventListener('click', () => seekByDelta(10));
 
@@ -2285,7 +2429,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     }
 
     if (action === 'delete') {
-      const confirmed = window.confirm(`Remove "${clip.hanzi || clip.meaning}" from this episode's stops?`);
+      const confirmed = window.confirm(`Remove "${clip.hanzi || clip.meaning}" from this episode?`);
       if (!confirmed) return;
       await deleteClip(clip.id);
       triggeredClipIds.delete(clip.id);
@@ -2298,24 +2442,26 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const muteToggleBtn = container.querySelector('#mute-toggle-btn');
   const volumeSlider = container.querySelector('#volume-slider');
   const volumeSliderFill = container.querySelector('#volume-slider-fill');
-  const speedCycleBtn = container.querySelector('#speed-cycle-btn');
-  const speedCycleLabel = container.querySelector('#speed-cycle-label');
 
   function syncSpeedUI() {
-    if (!speedCycleBtn) return;
     const rate = activeReplay?.rate ?? playbackRatePref;
-    const label = `${rate}×`;
-    if (speedCycleLabel) speedCycleLabel.textContent = label;
-    else speedCycleBtn.textContent = label;
-    const isModified = rate !== 1;
-    speedCycleBtn.classList.toggle('is-active', isModified);
-    speedCycleBtn.setAttribute('aria-pressed', String(isModified));
-    speedCycleBtn.setAttribute('aria-label', `Playback speed ${label}. Tap to cycle speed.`);
+    container.querySelector('#speed-label').textContent = `${rate}×`;
+    speedBtn.classList.toggle('is-active', rate !== 1);
+    speedBtn.setAttribute('aria-label', `Playback speed ${rate}×`);
+    speedMenu.querySelectorAll('[data-speed]').forEach((btn) => {
+      const isActive = Number(btn.dataset.speed) === rate;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    });
   }
 
-  async function cyclePlaybackSpeed() {
-    const idx = SPEED_CYCLE.indexOf(activeReplay?.rate ?? playbackRatePref);
-    playbackRatePref = SPEED_CYCLE[(idx + 1) % SPEED_CYCLE.length];
+  function setSpeedMenuOpen(open) {
+    speedMenu.hidden = !open;
+    speedBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  async function setSpeed(rate) {
+    playbackRatePref = rate;
     if (activeReplay) {
       // Picked by hand, so it stays after the replay
       activeReplay.rate = null;
@@ -2326,7 +2472,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     await setSetting('playerPlaybackRate', playbackRatePref);
   }
 
-  speedCycleBtn?.addEventListener('click', cyclePlaybackSpeed);
+  speedBtn.addEventListener('click', () => setSpeedMenuOpen(speedMenu.hidden));
+  speedMenu.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-speed]');
+    if (!btn) return;
+    setSpeedMenuOpen(false);
+    setSpeed(Number(btn.dataset.speed));
+  });
 
   function syncVolumeUI() {
     const effective = playerMuted ? 0 : playerVolume;
@@ -2391,6 +2543,29 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     });
   }
 
+  let subtitleSize = 'medium';
+  let subtitleBack = 'solid';
+
+  function applySubtitleLook() {
+    shellEl.dataset.subSize = subtitleSize;
+    shellEl.dataset.subBack = subtitleBack;
+    container.querySelectorAll('[data-sub-size].cc-pos-btn, [data-sub-back].cc-pos-btn').forEach((btn) => {
+      const isActive = btn.dataset.subSize ? btn.dataset.subSize === subtitleSize : btn.dataset.subBack === subtitleBack;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    });
+  }
+
+  ccPopover.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sub-size], [data-sub-back]');
+    if (!btn) return;
+    if (btn.dataset.subSize) subtitleSize = btn.dataset.subSize;
+    else subtitleBack = btn.dataset.subBack;
+    applySubtitleLook();
+    setSetting('subtitleSize', subtitleSize);
+    setSetting('subtitleBack', subtitleBack);
+  });
+
   ccPosBtns.forEach((btn) => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -2426,6 +2601,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       savedMuted,
       savedVolume,
       savedPlaybackRate,
+      savedSubSize,
+      savedSubBack,
       cachedTr,
     ] = await Promise.all([
       getVideo(videoId),
@@ -2443,6 +2620,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       getSetting('playerMuted', false),
       getSetting('playerVolume', 100),
       getSetting('playerPlaybackRate', 1),
+      getSetting('subtitleSize', 'medium'),
+      getSetting('subtitleBack', 'solid'),
       getTranscript(videoId),
     ]);
     if (destroyed) return;
@@ -2490,6 +2669,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (playerVolume > 0) lastNonZeroVolume = playerVolume;
     playbackRatePref = normalizePlaybackRate(savedPlaybackRate);
     applySubtitlePositionUI();
+    subtitleSize = SUBTITLE_SIZES[savedSubSize] ? savedSubSize : 'medium';
+    subtitleBack = SUBTITLE_BACKS[savedSubBack] ? savedSubBack : 'solid';
+    applySubtitleLook();
     syncVolumeUI();
     syncSpeedUI();
     applyTranscript(cachedTr);
@@ -2588,7 +2770,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           ytFallbackEl.hidden = false;
           ytFallbackEl.innerHTML = `
             <p>YouTube couldn't play this video right now (error ${escapeHtml(code)}).</p>
-            <p class="muted-small">If trying again doesn't help, the owner may not allow it outside YouTube. You can still open <strong>Stops</strong> above to practice this episode's phrases.</p>
+            <p class="muted-small">If trying again doesn't help, the owner may not allow it outside YouTube. You can still open <strong>Phrases</strong> above to practice this episode's phrases.</p>
             ${renderPlaybackActions()}
           `;
         },
@@ -2647,7 +2829,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       ytFallbackEl.hidden = false;
       ytFallbackEl.innerHTML = `
         <p>Couldn't load the YouTube player.</p>
-        <p class="muted-small">Check your connection and try again. You can still open <strong>Stops</strong> above to practice its phrases.</p>
+        <p class="muted-small">Check your connection and try again. You can still open <strong>Phrases</strong> above to practice its phrases.</p>
         ${renderPlaybackActions()}
       `;
     }

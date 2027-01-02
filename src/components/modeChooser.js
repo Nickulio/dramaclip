@@ -16,6 +16,13 @@ const MODES = [
     icon: 'headphones',
     about: 'Subtitles off first. Guess what happened in the scene, then replay with CC.',
   },
+  {
+    id: 'watching',
+    name: 'Just watch',
+    cta: 'Start watching',
+    icon: 'play',
+    about: 'No quizzes. Tap a subtitle whenever you want to look up a word.',
+  },
 ];
 
 /**
@@ -23,7 +30,8 @@ const MODES = [
  * that fails, the popup stays and says so.
  */
 export async function openModeChooser({ title, subtitle = '', onPick }) {
-  const lastMode = (await getSetting('studyMode', 'reading')) === 'listening' ? 'listening' : 'reading';
+  const [studyMode, hasQuizzes] = await Promise.all([getSetting('studyMode', 'reading'), getSetting('quizModeEnabled', true)]);
+  const lastMode = hasQuizzes === false ? 'watching' : studyMode === 'listening' ? 'listening' : 'reading';
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop mode-chooser-backdrop';
   backdrop.setAttribute('role', 'dialog');
@@ -54,7 +62,7 @@ export async function openModeChooser({ title, subtitle = '', onPick }) {
               ${mode.id === lastMode ? '<span class="tag tag-accent">Last used</span>' : ''}
             </div>
             <p class="mode-chooser-card-desc">${mode.about}</p>
-            <span class="mode-chooser-card-cta">Start ${mode.name} ${icon('arrow-right', 15)}</span>
+            <span class="mode-chooser-card-cta">${mode.cta || `Start ${mode.name}`} ${icon('arrow-right', 15)}</span>
           </button>`
         ).join('')}
       </div>
@@ -97,7 +105,9 @@ export async function openModeChooser({ title, subtitle = '', onPick }) {
     cards.forEach((btn) => (btn.disabled = true));
     const slow = window.setTimeout(() => showStatus('Getting the episode…'), 400);
     try {
-      await setSetting('studyMode', card.dataset.pickMode);
+      const picked = card.dataset.pickMode;
+      await setSetting('studyMode', picked === 'listening' ? 'listening' : 'reading');
+      await setSetting('quizModeEnabled', picked !== 'watching');
       if (!closed) await onPick(() => !closed);
       close();
     } catch {
