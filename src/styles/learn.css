@@ -185,3 +185,24 @@
     font-size: 0.82rem;
   }
 }
+
+/* ---------- Review ---------- */
+
+.deck-nothing {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.deck-nothing p,
+.deck-place {
+  margin: 0;
+}
+
+.deck-place {
+  margin-top: 8px;
+}
+
+.deck-nothing .btn {
+  min-height: 44px;
+}

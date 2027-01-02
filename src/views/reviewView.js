@@ -9,12 +9,14 @@ import {
   unmarkWordKnown,
 } from '../db.js';
 import { showToast } from '../components/toast.js';
+import { describeDue } from '../deck.js';
 import { toAnki, toCsv } from '../exportDeck.js';
 import { icon } from '../icons.js';
-import { findEpisode, listSeries } from '../series.js';
-import { formatDueLabel, ratingLabel } from '../sm2.js';
+import { episodeTag, findEpisode, listSeries } from '../series.js';
+import { matches, searchable } from '../search.js';
+import { ratingLabel } from '../sm2.js';
 import { bindSayButtons, sayButton, stopSpeaking } from '../speak.js';
-import { escapeHtml } from '../utils.js';
+import { escapeHtml, formatTime } from '../utils.js';
 
 function highlightWord(sentence, word) {
   if (!sentence) return '';
@@ -96,6 +98,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
             <div class="deck-filters">
               <div class="filter-tabs" role="tablist" aria-label="Which phrases"></div>
               <select id="deck-show" class="text-input deck-select" aria-label="Show"></select>
+              <select id="deck-episode" class="text-input deck-select" aria-label="Episode" hidden></select>
               <select id="deck-level" class="text-input deck-select" aria-label="HSK level"></select>
             </div>
             <div class="deck-export">
@@ -125,10 +128,13 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
   const toolsEl = container.querySelector('#deck-tools');
   const searchEl = container.querySelector('#deck-search');
   const showEl = container.querySelector('#deck-show');
+  const episodeEl = container.querySelector('#deck-episode');
   const levelEl = container.querySelector('#deck-level');
   const practiceBtn = container.querySelector('#practice-shown-btn');
   let filter = 'all';
-  let showOf = () => null; // the series a card is from
+  let placeOf = () => null; // { series, episode } that a card is from
+  const showOf = (card) => placeOf(card)?.series || null;
+  let searchIndex = new Map();
 
   const KINDS = {
     all: { label: 'All', has: () => true },
@@ -141,21 +147,15 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
     .map(([id, { label }]) => `<button type="button" class="filter-tab" role="tab" data-kind="${id}">${label}</button>`)
     .join('');
 
-  const plain = (text) =>
-    String(text || '')
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f\s]+/g, ''); // "qianwan" finds qiān wàn
-
   const isFiltered = () => filter !== 'all' || Boolean(searchEl.value.trim() || showEl.value || levelEl.value);
 
   function shownCards() {
-    const wanted = plain(searchEl.value);
     return cards
       .filter(KINDS[filter].has)
       .filter((c) => !showEl.value || showOf(c)?.id === showEl.value)
       .filter((c) => !levelEl.value || String(c.hskLevel || 'none') === levelEl.value)
-      .filter((c) => !wanted || [c.hanzi, c.pinyin, c.meaning, c.sentence].some((text) => plain(text).includes(wanted)))
+      .filter((c) => !episodeEl.value || placeOf(c)?.episode.videoId === episodeEl.value)
+      .filter((c) => matches(searchIndex.get(c.word), searchEl.value))
       .sort((x, y) => (y.starredAt || 0) - (x.starredAt || 0)); // starred ones on top, the rest as they were
   }
 
@@ -175,6 +175,10 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
     toolsEl.hidden = cards.length === 0;
     const shows = new Map(cards.map(showOf).filter(Boolean).map((show) => [show.id, show.name]));
     fillSelect(showEl, [['', 'Every show'], ...shows]);
+    const inShow = showEl.value ? cards.map(placeOf).filter((place) => place?.series.id === showEl.value) : [];
+    const episodes = new Map(inShow.map(({ episode }) => [episode.videoId, episode]));
+    const inOrder = [...episodes.values()].sort((x, y) => x.num - y.num);
+    fillSelect(episodeEl, [['', 'Every episode'], ...inOrder.map((episode) => [episode.videoId, episodeTag(episode)])]);
     const levels = [...new Set(cards.map((c) => String(c.hskLevel || 'none')))].sort();
     fillSelect(levelEl, [['', 'Every level'], ...levels.map((level) => [level, level === 'none' ? 'No HSK level' : `HSK ${level}`])]);
     toolsEl.querySelectorAll('[data-kind]').forEach((btn) => {
@@ -182,7 +186,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
       btn.setAttribute('aria-selected', String(btn.dataset.kind === filter));
     });
     const shown = shownCards();
-    deckCountEl.textContent = isFiltered() ? `${shown.length} of ${cards.length} phrases` : pluralPhrases(cards.length);
+    deckCountEl.textContent = isFiltered() ? `${shown.length} of ${pluralPhrases(cards.length)}` : pluralPhrases(cards.length);
     practiceBtn.hidden = !isFiltered() || shown.length === 0;
     practiceBtn.querySelector('span').textContent = `Practice these (${shown.length})`;
 
@@ -216,7 +220,34 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
         "You're all caught up for now. Take a breather, or practice any phrase early below.";
     }
 
-    deckListEl.innerHTML = shown.length > 0 ? renderRows(shown) : '<p class="clips-empty">No phrase matches that.</p>';
+    deckListEl.innerHTML = shown.length > 0 ? renderRows(shown) : nothingFoundHtml();
+  }
+
+  function nothingFoundHtml() {
+    const wanted = searchEl.value.trim();
+    const hasFilters = filter !== 'all' || Boolean(showEl.value || levelEl.value);
+    return `
+      <div class="clips-empty deck-nothing">
+        <p>${wanted ? `Nothing found for "${escapeHtml(wanted)}"${hasFilters ? ' with these filters' : ''}.` : 'No phrases fit these filters.'}</p>
+        ${wanted ? '<p class="muted-small">You can search by Chinese characters, by pinyin with or without tones (yong lai), or by English.</p>' : ''}
+        <button type="button" class="btn btn-secondary btn-sm" data-clear-filters>${icon('x', 14)}<span>${hasFilters ? 'Clear the filters' : 'Clear the search'}</span></button>
+      </div>`;
+  }
+
+  function clearFilters() {
+    filter = 'all';
+    for (const el of [searchEl, showEl, episodeEl, levelEl]) el.value = '';
+    renderUI();
+    searchEl.focus();
+  }
+
+  /** "First met in Love Story in the 1970s, EP03, at 12:40". Cards from before only know the last place. */
+  function describePlace(card) {
+    const { videoId, time } = card.firstMet || { videoId: card.videoId, time: card.lineStart ?? card.timestamp };
+    const place = placeOf({ videoId });
+    if (!videoId) return '';
+    const where = place ? `${place.series.name}, ${episodeTag(place.episode)},` : 'a video you added,';
+    return `${card.firstMet ? 'First met' : 'Met'} in ${where} at ${formatTime(time)}`;
   }
 
   function renderRows(list) {
@@ -224,7 +255,8 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
     return list
       .map((card) => {
         const isDue = (card.dueAt || 0) <= now;
-        const dueText = formatDueLabel(card.dueAt, now);
+        const dueText = describeDue(card.dueAt, now);
+        const place = describePlace(card);
         const tags = [];
         tags.push(
           `<span class="tag ${isDue ? 'tag-accent' : ''}">${escapeHtml(dueText)}</span>`
@@ -269,6 +301,8 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
                     </div>`
                   : ''
               }
+
+              ${place ? `<p class="muted-small deck-place">${escapeHtml(place)}</p>` : ''}
 
               ${
                 card.note
@@ -335,8 +369,17 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
   async function refresh() {
     const [deckCards, studyStats, series] = await Promise.all([listReviewDeck(), getStudyStats(), listSeries()]);
     if (destroyed) return;
-    showOf = (card) => findEpisode(series, card.videoId)?.series || null;
+    placeOf = (card) => findEpisode(series, card.videoId);
     cards = deckCards;
+    searchIndex = new Map(
+      cards.map((c) => [
+        c.word,
+        [
+          searchable({ hanzi: c.hanzi, pinyin: c.pinyin, english: c.meaning }),
+          searchable({ hanzi: c.sentence, pinyin: '-', english: c.sentenceTranslation }),
+        ].join('|'),
+      ])
+    );
     stats = studyStats;
     renderUI();
     navCtrl.refreshDue();
@@ -467,6 +510,9 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
     }
   };
   bindSayButtons(deckListEl);
+  deckListEl.addEventListener('click', (e) => {
+    if (e.target.closest('[data-clear-filters]')) clearFilters();
+  });
   deckListEl.addEventListener('click', handleRowClick);
 
   refresh();

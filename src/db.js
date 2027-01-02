@@ -1,4 +1,5 @@
 import { openDB } from 'idb';
+import { cardKey, splitTwins } from './deck.js';
 import { retimeStop } from './retimeStops.js';
 import { computeNextSM2, computeStreak, localDateKey, verdictToRating } from './sm2.js';
 
@@ -392,6 +393,15 @@ async function recordTodayActivity() {
   }
 }
 
+/** The card of a phrase, also when it was written with other spaces or punctuation. */
+async function findCard(store, word) {
+  const exact = await store.get(word);
+  if (exact) return exact;
+  const key = cardKey(word);
+  const twin = (await store.getAllKeys()).find((other) => cardKey(other) === key);
+  return twin === undefined ? undefined : store.get(twin);
+}
+
 /**
  * Add or update a word in the SM-2 review deck whenever it is encountered or reviewed.
  * verdictOrGrade: 'correct' | 'close' | 'incorrect' | 'unknown' | 'perfect' | 'okay' | 'missed' | 'good' | 'hard' | 'again'
@@ -405,7 +415,7 @@ export async function recordDeckReview(cardSource, verdictOrGrade) {
   if (isKnown) return null;
 
   const tx = db.transaction('reviewDeck', 'readwrite');
-  const existing = await tx.store.get(word);
+  const existing = await findCard(tx.store, word);
   const rating = verdictToRating(verdictOrGrade);
   const sm2 = computeNextSM2(existing, rating);
   const record = { ...describeCard(cardSource, existing), ...sm2 };
@@ -418,7 +428,7 @@ export async function recordDeckReview(cardSource, verdictOrGrade) {
 
 export async function getDeckCard(word) {
   const db = await getDB();
-  return (await db.get('reviewDeck', word)) || null;
+  return (await findCard(db.transaction('reviewDeck').store, word)) || null;
 }
 
 /** Takes back what happened to a word since `card` was read. Without one it was not in the deck yet. */
@@ -429,8 +439,10 @@ export async function restoreDeckCard(word, card) {
 
 /** Everything on a review card except its schedule. */
 function describeCard(cardSource, existing = null) {
-  const word = String(cardSource.hanzi || cardSource.word).trim();
+  const word = existing?.word || String(cardSource.hanzi || cardSource.word).trim();
   const now = Date.now();
+  // Cards from before only know where the phrase was met last
+  const first = existing ? existing.firstMet : cardSource.videoId && { videoId: cardSource.videoId, time: Number(cardSource.lineStart ?? cardSource.timestamp) || 0 };
   return {
     word,
     hanzi: word,
@@ -462,6 +474,7 @@ function describeCard(cardSource, existing = null) {
         : existing?.lineEnd ?? null,
     hskLevel: cardSource.hskLevel ?? existing?.hskLevel ?? null,
     isChengyu: Boolean(cardSource.isChengyu ?? existing?.isChengyu ?? false),
+    ...(first ? { firstMet: first } : {}),
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
@@ -476,8 +489,10 @@ export async function listReviewDeck() {
   ]);
   const knownSet = new Set(knownRows.map((r) => r.word));
   const now = Date.now();
+  const { cards: own, extra } = splitTwins(cards);
+  for (const { word } of extra) await db.delete('reviewDeck', word);
 
-  return cards
+  return own
     .filter((c) => !knownSet.has(c.word))
     .map((c) => ({ ...c, starredAt: starred[c.word] || 0 }))
     .sort((a, b) => {
@@ -500,7 +515,7 @@ export async function addDeckCard(cardSource) {
   const card = describeCard(cardSource);
   const tx = db.transaction(['reviewDeck', 'knownWords'], 'readwrite');
   await tx.objectStore('knownWords').delete(card.word);
-  if (!(await tx.objectStore('reviewDeck').get(card.word))) {
+  if (!(await findCard(tx.objectStore('reviewDeck'), card.word))) {
     await tx.objectStore('reviewDeck').put({ ...card, dueAt: Date.now() });
   }
   await tx.done;
@@ -521,15 +536,17 @@ export async function getStarredPhrases() {
 
 /** Star or unstar a phrase. A starred one always has a review card, even if its quiz was never answered. */
 export async function setPhraseStar(cardSource, isStarred) {
-  const word = String(cardSource?.hanzi || cardSource?.word || '').trim();
-  if (!word) return;
+  const given = String(cardSource?.hanzi || cardSource?.word || '').trim();
+  if (!given) return;
   const db = await getDB();
   const tx = db.transaction(['settings', 'reviewDeck'], 'readwrite');
+  const card = await findCard(tx.objectStore('reviewDeck'), given);
+  const word = card?.word || given;
   const row = await tx.objectStore('settings').get(STARRED_KEY);
   const { [word]: _, ...starred } = row?.value || {};
   if (isStarred) starred[word] = Date.now();
   await tx.objectStore('settings').put({ key: STARRED_KEY, value: starred });
-  if (isStarred && !(await tx.objectStore('reviewDeck').get(word))) {
+  if (isStarred && !card) {
     await tx.objectStore('reviewDeck').put({ ...describeCard(cardSource), dueAt: Date.now() });
   }
   await tx.done;
