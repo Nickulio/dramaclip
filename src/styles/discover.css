@@ -346,6 +346,19 @@
   margin-bottom: 8px;
 }
 
+.spotlight-meta-row {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+#spotlight-show:empty {
+  display: none;
+}
+
+.episode-drawer :is(.episode-drawer-title, .starter-ep-title) {
+  font-family: var(--font-display);
+}
+
 .starter-ep-about {
   font-size: 0.86rem;
   line-height: 1.45;
@@ -456,7 +469,7 @@
 
 .mastery-levels li {
   display: grid;
-  grid-template-columns: 56px 1fr minmax(150px, auto);
+  grid-template-columns: 56px 1fr 170px;
   align-items: center;
   gap: 12px;
   font-size: 0.86rem;
@@ -534,10 +547,15 @@
 
   .mastery-levels li {
     grid-template-columns: 52px 1fr;
+    gap: 0 12px;
   }
 
   .mastery-count {
     grid-column: 2;
+  }
+
+  #settings-learning .study-mode-group {
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 
@@ -625,4 +643,38 @@ html:has(.page-shell) {
   height: 44px;
   margin-top: -23.5px;
   margin-bottom: -4px;
+}
+
+.filter-tab,
+.teach-card .star-btn {
+  min-width: 44px;
+}
+
+.brand-link {
+  min-height: 44px;
+}
+
+:is(.starter-inline-link, .starter-playlist-link) {
+  position: relative;
+}
+
+:is(.starter-inline-link, .starter-playlist-link)::after {
+  content: "";
+  position: absolute;
+  inset: -13px 0;
+}
+
+.say-btn::after {
+  inset: -6px;
+}
+
+[data-theme="dark"] {
+  --accent-hover: #A03325; /* darker, as in light: a lighter red is too close to the cream on it */
+}
+
+/* On a phone held sideways, or zoomed in far, the header would take a third of the screen along */
+@media (max-height: 480px) {
+  .app-header {
+    position: static;
+  }
 }

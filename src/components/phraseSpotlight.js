@@ -39,6 +39,7 @@ export function mountSpotlight(section, { phrases, start = 0, onWatch }) {
     <article class="spotlight-card">
       <div class="spotlight-word-col">
         <div class="spotlight-meta-row">
+          <span id="spotlight-show" class="muted-small"></span>
           <span id="spotlight-ep-badge" class="ep-folio-badge"></span>
           <span id="spotlight-time" class="slider-index"></span>
         </div>
@@ -73,7 +74,8 @@ export function mountSpotlight(section, { phrases, start = 0, onWatch }) {
   function render() {
     const item = phrases[at];
     find('#phrase-spotlight-index').textContent = `${pad(at + 1)} / ${pad(phrases.length)}`;
-    find('#spotlight-ep-badge').textContent = [item.showName, `EP ${pad(item.epNum)}`].filter(Boolean).join(' · ');
+    find('#spotlight-ep-badge').textContent = `EP ${pad(item.epNum)}`;
+    find('#spotlight-show').textContent = item.showName || '';
     find('#spotlight-time').textContent = formatTime(item.lineStart);
     find('#spotlight-hanzi').textContent = item.hanzi;
     find('#spotlight-pinyin').textContent = item.pinyin;

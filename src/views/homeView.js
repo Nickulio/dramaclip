@@ -248,6 +248,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   }
 
   function renderFilters() {
+    if (filtersEl.childElementCount > 0) return; // what was picked stays
     const genres = [...new Set(list.flatMap((series) => series.genres || []))].sort();
     const difficulties = ['Easier', 'Medium', 'Harder'].filter((name) => list.some(({ difficulty }) => difficulty === name));
     const select = (key, label, all, names) =>
