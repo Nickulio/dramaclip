@@ -6,6 +6,7 @@ import {
   NOISE_MEANING_RE,
 } from './conversationalPhrases.js';
 import { stopTiming } from './retimeStops.js';
+import { isFree } from './spacing.js';
 
 const HANZI_WORD_RE = /^[\u3400-\u4DBF\u4E00-\u9FFF]+$/;
 const MIN_SPACING_SECONDS = 90;
@@ -230,12 +231,6 @@ function lineHanziLength(text) {
   return m ? m.length : 0;
 }
 
-function isSpacedEnough(selectedStops, stopTime, spacing) {
-  return selectedStops.every(
-    (existing) => Math.abs(existing.timestamp - stopTime) >= spacing
-  );
-}
-
 function buildStopFromOccurrence(cand, occ, extra = {}) {
   const { lineStart, lineEnd, stopTimestamp } = stopTiming(occ.line, occ.line.nextStart);
   return {
@@ -279,6 +274,7 @@ function overlapsSelected(selectedStops, word) {
  * Analyze a full episode transcript and pick the top N conversational learning stops
  * spaced >= minSpacingSeconds apart. Also returns the top candidate pool so an optional
  * LLM curator can pick the most natural everyday spoken phrases with usage notes.
+ * `keptStops` are quizzes that are there already: the new ones stay away from them.
  */
 export function analyzeTranscript({
   lines,
@@ -289,6 +285,8 @@ export function analyzeTranscript({
   feedbackMap = new Map(),
   targetCount = 10,
   minSpacingSeconds = MIN_SPACING_SECONDS,
+  keptStops = [],
+  keptSpacingSeconds = minSpacingSeconds,
 }) {
   const segmenter = createWordSegmenter();
   const cleanLines = (Array.isArray(lines) ? lines : [])
@@ -437,6 +435,8 @@ export function analyzeTranscript({
   let selectedChengyu = 0;
   let selectedSingleChar = 0;
   const selectedStops = [];
+  const isRoomAt = (time) =>
+    isFree(time, selectedStops, minSpacingSeconds) && isFree(time, keptStops, keptSpacingSeconds);
   const usedLineIndices = new Set();
 
   const firstStart = cleanLines.length > 0 ? Math.max(0, Number(cleanLines[0].start) || 0) : 0;
@@ -452,14 +452,14 @@ export function analyzeTranscript({
     for (const cand of rankedCandidates) {
       if (cand.info.isChengyu && !cand.info.convTier && selectedChengyu >= maxChengyu) continue;
       if (cand.word.length === 1 && selectedSingleChar >= maxSingleChar) continue;
-      if (overlapsSelected(selectedStops, cand.word)) continue;
+      if (overlapsSelected([...keptStops, ...selectedStops], cand.word)) continue;
 
       let chosenOcc = null;
       for (const occ of cand.occurrences) {
         if (usedLineIndices.has(occ.index)) continue;
         const { stopTimestamp } = stopTiming(occ.line, occ.line.nextStart);
         if (stopTimestamp < winStart || stopTimestamp > winEnd) continue;
-        if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
+        if (isRoomAt(stopTimestamp)) {
           chosenOcc = occ;
           break;
         }
@@ -479,13 +479,13 @@ export function analyzeTranscript({
     if (selectedStops.length >= desired) break;
     if (cand.info.isChengyu && !cand.info.convTier && selectedChengyu >= maxChengyu) continue;
     if (cand.word.length === 1 && selectedSingleChar >= maxSingleChar) continue;
-    if (overlapsSelected(selectedStops, cand.word)) continue;
+    if (overlapsSelected([...keptStops, ...selectedStops], cand.word)) continue;
 
     let chosenOcc = null;
     for (const occ of cand.occurrences) {
       if (usedLineIndices.has(occ.index)) continue;
       const { stopTimestamp } = stopTiming(occ.line, occ.line.nextStart);
-      if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
+      if (isRoomAt(stopTimestamp)) {
         chosenOcc = occ;
         break;
       }
@@ -573,7 +573,7 @@ export function analyzeTranscript({
  * Find the best real occurrence of ANY Gemini-picked Chinese phrase inside the full
  * episode transcript (even expressions absent from CC-CEDICT), guaranteeing 100% real timestamps.
  */
-function findDirectOccurrence(word, parsedLines, usedLineIndices, selectedStops, minSpacingSeconds) {
+function findDirectOccurrence(word, parsedLines, usedLineIndices, takenStops, minSpacingSeconds) {
   const hits = [];
   for (const item of parsedLines) {
     if (!item.simplifiedLine.includes(word)) continue;
@@ -588,7 +588,7 @@ function findDirectOccurrence(word, parsedLines, usedLineIndices, selectedStops,
   });
   for (const item of hits) {
     const { stopTimestamp } = stopTiming(item.line, item.line.nextStart);
-    if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
+    if (isFree(stopTimestamp, takenStops, minSpacingSeconds)) {
       return {
         index: item.index,
         line: item.line,
@@ -613,17 +613,19 @@ export function buildStopsFromCuratedPicks({
   picks = [],
   targetCount = 10,
   minSpacingSeconds = MIN_SPACING_SECONDS,
+  keptStops = [],
 }) {
   const desired = Math.max(1, Math.min(30, Number(targetCount) || 10));
   const poolMap = new Map(curatorPool.map((item) => [item.word, item._raw]));
   const selectedStops = [];
+  const taken = () => [...keptStops, ...selectedStops];
   const usedLineIndices = new Set();
 
   // 1. Place curated picks first in the order Gemini ranked them
   for (const pick of picks) {
     if (selectedStops.length >= desired) break;
     const word = String(pick?.word || '').trim();
-    if (!word || overlapsSelected(selectedStops, word)) continue;
+    if (!word || overlapsSelected(taken(), word)) continue;
 
     const cand = poolMap.get(word);
     if (cand) {
@@ -631,7 +633,7 @@ export function buildStopsFromCuratedPicks({
       for (const occ of cand.occurrences) {
         if (usedLineIndices.has(occ.index)) continue;
         const { stopTimestamp } = stopTiming(occ.line, occ.line.nextStart);
-        if (isSpacedEnough(selectedStops, stopTimestamp, minSpacingSeconds)) {
+        if (isFree(stopTimestamp, taken(), minSpacingSeconds)) {
           chosenOcc = occ;
           break;
         }
@@ -655,7 +657,7 @@ export function buildStopsFromCuratedPicks({
         word,
         parsedLines,
         usedLineIndices,
-        selectedStops,
+        taken(),
         minSpacingSeconds
       );
       if (!hit) continue;
@@ -690,9 +692,9 @@ export function buildStopsFromCuratedPicks({
   // 2. Backfill from local conversational stops if spacing eliminated any pick
   for (const fb of fallbackStops) {
     if (selectedStops.length >= desired) break;
-    if (overlapsSelected(selectedStops, fb.hanzi)) continue;
+    if (overlapsSelected(taken(), fb.hanzi)) continue;
     if (fb.lineIndex != null && usedLineIndices.has(fb.lineIndex)) continue;
-    if (!isSpacedEnough(selectedStops, fb.timestamp, minSpacingSeconds)) continue;
+    if (!isFree(fb.timestamp, taken(), minSpacingSeconds)) continue;
     selectedStops.push(fb);
     if (fb.lineIndex != null) usedLineIndices.add(fb.lineIndex);
   }

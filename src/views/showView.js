@@ -1,10 +1,11 @@
 import { renderAppHeader } from '../components/appNav.js';
-import { COLOPHON, countPhrases, isFinished, isStarted, renderEpisodeCard } from '../components/episodeCard.js';
+import { COLOPHON, isFinished, isStarted, renderEpisodeCard } from '../components/episodeCard.js';
 import { openModeChooser } from '../components/modeChooser.js';
 import { deleteVideo, listVideosWithClipCounts } from '../db.js';
 import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
-import { episodeTag, formatDay, isNew, listSeries, openEpisode, thumbnailOf } from '../series.js';
+import { episodeTag, expectPhrases, formatDay, isNew, listSeries, openEpisode, thumbnailOf } from '../series.js';
+import { describeCount } from '../spacing.js';
 import { escapeHtml, formatTime } from '../utils.js';
 
 const SLIDES = 3;
@@ -70,7 +71,7 @@ function renderSlide(show, episode, i) {
       <div class="starter-body">
         <div class="starter-kicker-row">
           ${kicker ? `<span class="tag tag-accent">${escapeHtml(kicker)}</span>` : ''}
-          <span class="muted-small">${escapeHtml(isLead ? cast || '' : `${describeLength(episode)} · ${countPhrases(episode.phraseCount)}`)}</span>
+          <span class="muted-small">${escapeHtml(isLead ? cast || '' : `${describeLength(episode)} · ${describeCount(expectPhrases(episode))}`)}</span>
           ${
             isLead && playlistUrl
               ? `<a class="starter-inline-link" href="${escapeHtml(playlistUrl)}" target="_blank" rel="noopener noreferrer">
@@ -226,7 +227,7 @@ function renderDrawer(show) {
             <div class="starter-ep-info">
               <span class="starter-ep-title">Episode ${episode.num}</span>
               ${episode.title ? `<span class="video-item-subtitle" lang="zh-CN">${escapeHtml(episode.title)}</span>` : ''}
-              <span class="starter-ep-meta">${escapeHtml(`${describeLength(episode)} · ${countPhrases(episode.phraseCount)}`)}</span>
+              <span class="starter-ep-meta">${escapeHtml(`${describeLength(episode)} · ${describeCount(expectPhrases(episode))}`)}</span>
             </div>
             <button type="button" class="btn btn-secondary btn-sm starter-ep-btn" data-watch="${escapeHtml(episode.videoId)}" aria-label="Open episode ${episode.num}">
               ${icon('play', 14)}
@@ -346,7 +347,9 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
       subtitle: episode.title,
       finishedAt: saved?.finishedAt || null,
       badge: badgeOf(episode),
-      clipCount: saved?.clipCount || episode.phraseCount,
+      // No phrases at all is a choice too, once the episode is here
+      clipCount: saved?.hasTranscript ? saved.clipCount : expectPhrases(episode),
+      addedCount: saved?.addedCount || 0,
       lastPosition: saved?.lastPosition || 0,
       duration: saved?.duration || episode.duration,
       isSaved: Boolean(saved?.hasTranscript),
