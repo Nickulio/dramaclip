@@ -17,7 +17,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { callGeminiGenerate } from '../api/_gemini.js';
 import { withoutEmDashes } from '../api/_text.js';
@@ -26,21 +25,12 @@ import { loadLexicalData } from '../src/dictionary.js';
 import { readLists, wordsToAvoid, writePrompt } from './lib/answers.mjs';
 import { buildEpisode } from './lib/buildEpisode.mjs';
 import { addToCatalog } from './lib/catalog.mjs';
+import { at, catalogFile, loadSimplifiedCheck, loadWordCheck, planFile, readEpisodes, readJson, readyFile, ROOT, scenesFile, writeJson } from './lib/files.mjs';
 import { answerLocally } from './lib/localApi.mjs';
 import { planSeason } from './lib/plan.mjs';
+import { buildScenes } from './lib/scenes.mjs';
+import { findProblems } from './lib/words.mjs';
 import { listVideos } from './lib/youtube.mjs';
-
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const at = (...parts) => path.join(ROOT, ...parts);
-const readJson = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null);
-function writeJson(file, data, spaces) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  // Written next to it first, so stopping halfway never leaves half a file
-  fs.writeFileSync(`${file}.new`, `${JSON.stringify(data, null, spaces)}\n`);
-  fs.renameSync(`${file}.new`, file);
-}
-const planFile = (id) => at('scripts/series', `${id}.json`);
-const readyFile = (videoId) => at('public/data/series', `${videoId}.json`);
 
 const MINUTE = 60 * 1000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -244,11 +234,15 @@ async function main() {
     writeJson(readyFile(episode.videoId), kept);
   }
   writeJson(answersFile, answers);
-  const catalogFile = at('public/data/series/index.json');
   writeJson(catalogFile, addToCatalog(readJson(catalogFile), plan, ready), 1);
+  const isWord = loadWordCheck();
+  writeJson(scenesFile, buildScenes(readEpisodes(), isWord, loadSimplifiedCheck()));
   say(`\n${plan.name} is in the app now, with ${ready.length} episodes.`);
+  for (const { num, stops } of ready) {
+    for (const problem of findProblems(stops, isWord)) say(`  Please check EP${String(num).padStart(2, '0')}: ${problem}`);
+  }
 
-  const files = ['public/data/series', 'public/data/answers.json', 'scripts/series'];
+  const files = ['public/data/series', 'public/data/answers.json', 'public/data/scenes.json', 'scripts/series'];
   if (options.push) {
     const git = (...args) => execFileSync('git', args, { cwd: ROOT, stdio: 'inherit' });
     git('add', ...files);
