@@ -16,6 +16,7 @@ export async function pickPhrases({
   feedbackMap,
   goodPicks = null,
   keptStops = [],
+  onlyChecked = false,
   onAskGemini = () => {},
 }) {
   const result = analyzeTranscript({
@@ -28,6 +29,7 @@ export async function pickPhrases({
     targetCount,
     minSpacingSeconds,
     keptStops,
+    onlyChecked,
   });
   const own = { stops: result.stops, stats: result.stats, curatedCount: 0 };
   if (!(result.candidates?.length >= 3) && !(result.sampleLines?.length >= 6)) return own;

@@ -39,7 +39,7 @@ const describeLength = ({ duration }) => (duration > 0 ? formatTime(duration) : 
 const titleOf = ({ titleEn, num }) => titleEn || `Episode ${num}`;
 
 function renderSlide(show, episode, { isLead, level }) {
-  const { num, title, titleEn, about } = episode;
+  const { num, titleEn, about } = episode;
   return `
     <article class="starter-card hero-slide">
       <button type="button" class="starter-thumb-btn" data-watch="${escapeHtml(episode.videoId)}" aria-label="Watch episode ${num}">
@@ -57,7 +57,6 @@ function renderSlide(show, episode, { isLead, level }) {
           <span class="muted-small">${escapeHtml(describeLength(episode))}</span>
         </div>
         <h3 class="starter-title">${escapeHtml(titleOf(episode))}</h3>
-        ${title ? `<p class="video-item-subtitle" lang="zh-CN">${escapeHtml(title)}</p>` : ''}
         ${about ? `<p class="starter-note">${escapeHtml(about)}</p>` : ''}
         ${renderFacts({ level, difficulty: episode.difficulty || show.difficulty })}
         <div class="starter-actions">
@@ -190,7 +189,6 @@ function renderDrawer(show) {
             <span class="starter-ep-num">${badgeOf(episode)}</span>
             <div class="starter-ep-info">
               <span class="starter-ep-title">${escapeHtml(titleOf(episode))}</span>
-              ${episode.title ? `<span class="video-item-subtitle" lang="zh-CN">${escapeHtml(episode.title)}</span>` : ''}
               ${episode.about ? `<span class="starter-ep-about">${escapeHtml(episode.about)}</span>` : ''}
               <span class="starter-ep-meta">${escapeHtml([describeLength(episode), describeCount(expectPhrases(episode)), describeDifficulty(episode.difficulty)].filter(Boolean).join(' · '))}</span>
             </div>
@@ -254,7 +252,7 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
     chooser?.close();
     chooser = await openModeChooser({
       title: `${show.name} · ${episodeTag(episode)}`,
-      subtitle: episode.title,
+      subtitle: episode.titleEn,
       onPick: async (isOpen) => {
         await openEpisode({ series: show, episode });
         if (!destroyed && isOpen()) onOpenVideo(videoId);
@@ -309,7 +307,6 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
     return {
       id: episode.videoId,
       title: titleOf(episode),
-      subtitle: episode.title,
       about: episode.about,
       difficulty: episode.difficulty,
       level,

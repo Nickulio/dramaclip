@@ -1,3 +1,4 @@
+import { COLOPHON } from '../components/episodeCard.js';
 import { renderAppHeader } from '../components/appNav.js';
 import { openPauseQuizModal } from '../components/pauseQuizModal.js';
 import {
@@ -109,6 +110,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
           </div>
           <div id="deck-list" class="deck-list"></div>
         </section>
+        ${COLOPHON}
       </main>
     </div>
   `;

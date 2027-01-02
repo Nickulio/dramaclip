@@ -25,7 +25,7 @@ import { pauseBetween, stepLine } from '../lineStep.js';
 import { stopTiming } from '../retimeStops.js';
 import { mergeOcrLines } from '../ocrLines.js';
 import { countDown, creditsStart, episodeAfter, sumUp } from '../recap.js';
-import { episodeTag, findEpisode, listSeries, openEpisode, openIfReady } from '../series.js';
+import { episodeTag, findEpisode, listSeries, nameOfWayBack, openEpisode, openIfReady } from '../series.js';
 import { describeCount } from '../spacing.js';
 import { addToLog } from '../studyLog.js';
 import { textBetween } from '../subtitles.js';
@@ -396,9 +396,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       <!-- Top bar: always there, except in full screen where it slides in near the top edge -->
       <header class="immersive-topbar" id="immersive-topbar">
         <div class="player-header-left">
-          <button type="button" id="back-home-btn" class="btn btn-ghost btn-sm btn-back" aria-label="Back to library">
+          <button type="button" id="back-home-btn" class="btn btn-ghost btn-sm btn-back" >
             ${icon('arrow-left', 16)}
-            <span>Library</span>
+            <span id="back-home-label">Library</span>
           </button>
           <h1 id="player-video-title" class="player-title">Loading episode…</h1>
         </div>
@@ -3168,6 +3168,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     autoPauseLines = savedAutoPauseLines === true;
     hoverPause = savedHoverPause === true;
     autoplayNext = savedAutoplayNext === true;
+    nameOfWayBack(videoId).then((name) => container.querySelector('#back-home-label')?.replaceChildren(name)).catch(() => {});
     listSeries().then((list) => {
       nextEpisode = episodeAfter(findEpisode(list, videoId));
     });

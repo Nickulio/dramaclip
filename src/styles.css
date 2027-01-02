@@ -3135,7 +3135,16 @@ button {
 
 .deck-filters .filter-tabs {
   max-width: 100%;
-  overflow-x: auto;
+  flex-wrap: wrap;
+}
+
+/* Lines between the tabs, also when they take two rows */
+.deck-filters .filter-tab {
+  flex: 1 0 auto;
+  margin: 0 -1px -1px 0;
+  border: 0;
+  border-right: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
 }
 
 .deck-filters .filter-tab {
@@ -5505,7 +5514,7 @@ body.drawer-open {
 }
 
 .mode-chooser-sheet {
-  width: min(560px, 100%);
+  width: min(740px, 100%);
   padding: 22px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -5535,7 +5544,7 @@ body.drawer-open {
 
 .mode-chooser-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -5601,8 +5610,7 @@ body.drawer-open {
   margin-top: auto;
 }
 
-@media (max-width: 520px) {
-
+@media (max-width: 680px) {
   .mode-chooser-grid {
     grid-template-columns: 1fr;
   }

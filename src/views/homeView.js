@@ -7,7 +7,7 @@ import { deleteVideo, getSetting, listVideosWithClipCounts, setSetting } from '.
 import { CAN_READ } from '../edition.js';
 import { applyExperience, EXPERIENCES, HSK_EXPLAINED, recommend } from '../experience.js';
 import { icon } from '../icons.js';
-import { getLevel } from '../level.js';
+import { getLevel, reachOf } from '../level.js';
 import { episodeTag, findEpisode, formatDay, isNew, listSeries, openEpisode, pageOfSeries, thumbnailOf } from '../series.js';
 import { DEFAULT_GOAL, describeGoal, GOALS, readSummary } from '../studyLog.js';
 import { escapeHtml, formatTime } from '../utils.js';
@@ -146,9 +146,9 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       : why ? formatTime(episode.duration) : 'next up';
     const about = episode.about || series.note;
     return `
-      <button type="button" class="continue-card ${isLead ? 'is-lead' : ''}" data-${why ? 'start' : 'continue'}="${escapeHtml(episode.videoId)}">
+      <button type="button" class="continue-card ${isLead ? 'is-lead' : ''}" data-${why ? 'start' : 'continue'}="${escapeHtml(episode.videoId)}" aria-label="${escapeHtml(`${isBegun ? 'Continue' : 'Watch'} ${series.name}, episode ${episode.num}`)}">
         <span class="video-thumb-wrap">
-          <img class="video-thumb" src="${escapeHtml(thumbnailOf(episode.videoId))}" alt="" />
+          <img class="video-thumb" src="${escapeHtml(thumbnailOf(episode.videoId))}" data-fallback="${escapeHtml(thumbnailOf(episode.videoId, 'mqdefault'))}" alt="" />
           ${percent ? `<span class="video-resume-track" aria-hidden="true"><span class="video-resume-fill" style="width:${percent}%"></span></span>` : ''}
         </span>
         <span class="continue-body">
@@ -197,7 +197,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
       ${items[0] ? renderContinue(items[0], true) : ''}
       ${isGoalShown ? '<aside id="daily-goal" class="goal-card" aria-label="Your goal for today"></aside>' : ''}
       ${items.slice(1).map((item) => renderContinue(item, false)).join('')}
-      ${hasAnswered && level ? `<p class="muted-small continue-note">Quizzes now fit HSK ${level}. ${HSK_EXPLAINED} You can change this in Settings.</p>` : ''}`;
+      ${hasAnswered && level ? `<p class="muted-small continue-note">Quizzes now fit HSK ${level}${level < 6 ? ` to ${Math.min(6, level + reachOf(level))}` : ''}. ${HSK_EXPLAINED} You can change this in Stats &amp; Settings.</p>` : ''}`;
     renderGoal();
   }
 
@@ -206,8 +206,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   function renderShow(series) {
     const { name, hanzi, cast, note, episodes, genres, difficulty, contentNote } = series;
     const [{ videoId }] = episodes;
-    // A moment from the episode. Its own picture has "EP 01" printed on it
-    const pictures = ['maxres2', 'maxres1', 'hq2', 'hqdefault'].map((size) => thumbnailOf(videoId, size));
+    const pictures = ['maxresdefault', 'hqdefault', 'mqdefault'].map((size) => thumbnailOf(videoId, size));
     return `
       <article class="show-card">
         <button type="button" class="show-card-open" data-page="${escapeHtml(pageOfSeries(series))}">
@@ -329,7 +328,7 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     chooser?.close();
     chooser = await openModeChooser({
       title: found ? `${found.series.name} · ${episodeTag(found.episode)}` : videos.find((v) => v.id === videoId)?.title || '',
-      subtitle: found?.episode.title,
+      subtitle: found?.episode.titleEn,
       onPick: async (isOpen) => {
         if (found) await openEpisode(found);
         if (!destroyed && isOpen()) onOpenVideo(videoId);

@@ -17,14 +17,16 @@ const FILES = [
   { name: 'freq', url: '/data/freq-top10k.json' },
   { name: 't2s', url: '/data/t2s.json' },
   { name: 'cedict', url: '/data/cedict.json' },
+  // Short meanings written for these dramas: the dictionary has 药 as the leaf of an iris and 汤 as a rushing current
+  { name: 'glosses', url: '/data/glosses.json', version: 'v1' },
 ];
 
 let inMemoryLexicon = null;
 let loadPromise = null;
 
-async function loadDataset(name, url) {
+async function loadDataset(name, url, version = DATA_VERSION) {
   const cached = await getDictionaryCache(name).catch(() => null);
-  if (cached && cached.version === DATA_VERSION && cached.data) {
+  if (cached && cached.version === version && cached.data) {
     return { data: cached.data, fromCache: true };
   }
 
@@ -35,7 +37,7 @@ async function loadDataset(name, url) {
   const data = await resp.json();
 
   try {
-    await setDictionaryCache(name, DATA_VERSION, data);
+    await setDictionaryCache(name, version, data);
   } catch {
     // Non-fatal if IndexedDB quota is tight
   }
@@ -59,7 +61,7 @@ export async function loadLexicalData(onProgress) {
     let anyDownloaded = false;
 
     for (let i = 0; i < FILES.length; i++) {
-      const { name, url } = FILES[i];
+      const { name, url, version } = FILES[i];
       const label =
         name === 'cedict'
           ? 'Loading CC-CEDICT dictionary…'
@@ -70,12 +72,12 @@ export async function loadLexicalData(onProgress) {
               : 'Loading character tables…';
       onProgress?.({ stage: 'dictionary', message: label, step: i + 1, total: FILES.length });
 
-      const { data, fromCache } = await loadDataset(name, url);
+      const { data, fromCache } = await loadDataset(name, url, version);
       if (!fromCache) anyDownloaded = true;
       results[name] = data;
     }
 
-    const { cedict, hsk, freq, t2s } = results;
+    const { cedict, hsk, freq, t2s, glosses } = results;
 
     function toSimplified(text) {
       if (!text) return '';
@@ -91,14 +93,15 @@ export async function loadLexicalData(onProgress) {
     function lookupWord(rawWord) {
       if (!rawWord) return null;
       const simp = toSimplified(rawWord);
-      const entry = cedict[simp];
+      const entry = glosses[simp] || cedict[simp];
       if (!entry) return null;
-      const [pinyinStr, meaning, idiomFlag] = entry;
+      const [pinyinStr, meaning] = entry;
       return {
         word: simp,
         pinyin: pinyinStr || toPinyin(simp),
         meaning,
-        isChengyu: Boolean(idiomFlag),
+        isChengyu: Boolean(cedict[simp]?.[2]),
+        isChecked: Object.hasOwn(glosses, simp),
         hskLevel: hsk[simp] || null,
         freqRank: freq[simp] || null,
       };

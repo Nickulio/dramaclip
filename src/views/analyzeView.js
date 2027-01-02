@@ -26,7 +26,7 @@ import { CAPTION_TIMING_VERSION } from '../episodeReader.js';
 import { icon } from '../icons.js';
 import { pickPhrases } from '../phrasePicker.js';
 import { describeReading, readEpisode } from '../readEpisode.js';
-import { openIfReady } from '../series.js';
+import { nameOfWayBack, openIfReady } from '../series.js';
 import { describeCount, explainPacing } from '../spacing.js';
 import { buildCues } from '../captionClock.js';
 import { retimeStop } from '../retimeStops.js';
@@ -85,9 +85,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     <div class="analyze-shell">
       <header class="app-header player-header">
         <div class="player-header-left">
-          <button type="button" id="analyze-back-btn" class="btn btn-ghost btn-back" aria-label="Back to library">
+          <button type="button" id="analyze-back-btn" class="btn btn-ghost btn-back" >
             ${icon('arrow-left', 17)}
-            <span>Library</span>
+            <span id="analyze-back-label">Library</span>
           </button>
           <h1 id="analyze-video-title" class="player-title">Getting your episode ready…</h1>
         </div>
@@ -341,6 +341,9 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     </div>
   `;
 
+  nameOfWayBack(videoId).then((name) => {
+    container.querySelector('#analyze-back-label')?.replaceChildren(name);
+  }).catch(() => {});
   const backBtn = container.querySelector('#analyze-back-btn');
   const titleEl = container.querySelector('#analyze-video-title');
   const headerStartBtn = container.querySelector('#header-start-btn');
@@ -960,6 +963,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         knownWords,
         seenWords,
         excludeWords: new Set([...sessionExcludedWords, ...wordsOutside(lexicon, await getLevel())]),
+        onlyChecked: Boolean(tr.edition), // a show of the library
         feedbackMap,
         targetCount,
         minSpacingSeconds,

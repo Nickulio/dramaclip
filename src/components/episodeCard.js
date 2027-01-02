@@ -35,7 +35,7 @@ export function renderEpisodeCard(video, { isSaved }) {
     <article class="video-item ${isNext ? 'is-next' : ''}" data-video-id="${escapeHtml(id)}">
       <button type="button" class="video-card-open" data-action="open">
         <div class="video-thumb-wrap">
-          <img class="video-thumb" src="${escapeHtml(thumbnailOf(id))}" alt="" loading="lazy" />
+          <img class="video-thumb" src="${escapeHtml(thumbnailOf(id))}" data-fallback="${escapeHtml(thumbnailOf(id, 'mqdefault'))}" alt="" loading="lazy" />
           ${
             resumePercent > 0
               ? `<div class="video-resume-track" aria-hidden="true"><div class="video-resume-fill" style="width:${resumePercent}%"></div></div>`

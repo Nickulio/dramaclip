@@ -30,7 +30,11 @@ const MODES = [
  * that fails, the popup stays and says so.
  */
 export async function openModeChooser({ title, subtitle = '', onPick }) {
-  const [studyMode, hasQuizzes] = await Promise.all([getSetting('studyMode', ''), getSetting('quizModeEnabled', true)]);
+  const [studyMode, hasQuizzes, hasPicked] = await Promise.all([
+    getSetting('studyMode', ''),
+    getSetting('quizModeEnabled', true),
+    getSetting('modePicked', false), // the first visit sets a mode too, and nobody has used that one yet
+  ]);
   const lastMode = hasQuizzes === false ? 'watching' : studyMode === 'listening' ? 'listening' : 'reading';
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop mode-chooser-backdrop';
@@ -50,7 +54,7 @@ export async function openModeChooser({ title, subtitle = '', onPick }) {
 
       <div class="mode-chooser-ep">
         <div class="mode-chooser-ep-title">${escapeHtml(title)}</div>
-        ${subtitle ? `<div class="mode-chooser-ep-sub" lang="zh-CN">${escapeHtml(subtitle)}</div>` : ''}
+        ${subtitle ? `<div class="mode-chooser-ep-sub">${escapeHtml(subtitle)}</div>` : ''}
       </div>
 
       <div class="mode-chooser-grid">
@@ -59,7 +63,7 @@ export async function openModeChooser({ title, subtitle = '', onPick }) {
           <button type="button" class="mode-chooser-card ${mode.id === lastMode ? 'is-recommended' : ''}" data-pick-mode="${mode.id}">
             <div class="mode-chooser-card-head">
               <span class="mode-chooser-card-title">${icon(mode.icon, 18)} <span>${mode.name}</span></span>
-              ${mode.id === lastMode ? `<span class="tag tag-accent">${studyMode || hasQuizzes === false ? 'Last used' : 'Start here'}</span>` : ''}
+              ${mode.id === lastMode ? `<span class="tag tag-accent">${hasPicked ? 'Last used' : 'Start here'}</span>` : ''}
             </div>
             <p class="mode-chooser-card-desc">${mode.about}</p>
             <span class="mode-chooser-card-cta">${mode.cta || `Start ${mode.name}`} ${icon('arrow-right', 15)}</span>
@@ -108,6 +112,7 @@ export async function openModeChooser({ title, subtitle = '', onPick }) {
       const picked = card.dataset.pickMode;
       await setSetting('studyMode', picked === 'listening' ? 'listening' : 'reading');
       await setSetting('quizModeEnabled', picked !== 'watching');
+      await setSetting('modePicked', true);
       if (!closed) await onPick(() => !closed);
       close();
     } catch {

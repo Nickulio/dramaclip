@@ -121,7 +121,7 @@ function lookupEnhancedWord(word, lexicon) {
 
   if (!conv && !base) return null;
 
-  const meaning = conv ? conv[1] : base.meaning;
+  const meaning = conv && !base?.isChecked ? conv[1] : base.meaning;
   if (!meaning) return null;
   if (!conv && NOISE_MEANING_RE.test(meaning)) return null;
 
@@ -129,7 +129,7 @@ function lookupEnhancedWord(word, lexicon) {
 
   return {
     word,
-    pinyin: conv?.[0] || base?.pinyin || toPinyin(word),
+    pinyin: (base?.isChecked && base.pinyin) || conv?.[0] || base?.pinyin || toPinyin(word),
     meaning,
     isChengyu: Boolean(base?.isChengyu),
     isConversational: isColloquial,
@@ -274,7 +274,8 @@ function overlapsSelected(selectedStops, word) {
  * Analyze a full episode transcript and pick the top N conversational learning stops
  * spaced >= minSpacingSeconds apart. Also returns the top candidate pool so an optional
  * LLM curator can pick the most natural everyday spoken phrases with usage notes.
- * `keptStops` are quizzes that are there already: the new ones stay away from them.
+ * `keptStops` are quizzes that are there already: the new ones stay away from them. With `onlyChecked`, for
+ * the shows of the library, a word has to have a meaning in glosses.json, and to stand on its own in the line.
  */
 export function analyzeTranscript({
   lines,
@@ -287,6 +288,7 @@ export function analyzeTranscript({
   minSpacingSeconds = MIN_SPACING_SECONDS,
   keptStops = [],
   keptSpacingSeconds = minSpacingSeconds,
+  onlyChecked = false,
 }) {
   const segmenter = createWordSegmenter();
   const cleanLines = (Array.isArray(lines) ? lines : [])
@@ -336,6 +338,10 @@ export function analyzeTranscript({
     for (const word of item.candidates) {
       if (STOP_WORDS.has(word)) continue;
       if (knownWords.has(word)) continue;
+
+      // 身份 in 身份证 is no word of its own there
+      const isPart = () => item.baseTokens.some((t) => t.length > word.length && t.includes(word) && lexicon.cedict[t]);
+      if (onlyChecked && (!lexicon.lookupWord(word)?.isChecked || isPart())) continue;
 
       const info = lookupEnhancedWord(word, lexicon);
       if (!info) continue;

@@ -5,7 +5,8 @@ import { loadLexicalData } from './dictionary.js';
 import { isFree, isKept, spaceOut } from './spacing.js';
 import { textBetween } from './subtitles.js';
 
-const REACH = 2; // how many levels above their own still make a good quiz
+/** How many levels above their own still make a good quiz. For a beginner that is only the next one. */
+export const reachOf = (level) => (level <= 3 ? 1 : 2);
 
 export const LEVELS = [
   { level: 0, label: 'No level: show me everything' },
@@ -22,7 +23,7 @@ export const getLevel = async () => Number(await getSetting('hskLevel', 0)) || 0
 /** Everyday phrases are on no HSK list, and are good at any level. */
 export function fitsLevel(hskLevel, level) {
   if (!level || !hskLevel) return true;
-  return Number(hskLevel) >= level && Number(hskLevel) <= level + REACH;
+  return Number(hskLevel) >= level && Number(hskLevel) <= level + reachOf(level);
 }
 
 /** The words that are too easy or too hard. */
@@ -34,11 +35,12 @@ export function wordsOutside(lexicon, level) {
 /**
  * The phrases of an episode that fit this learner: their level, what they know, the least time between two
  * quizzes, and how many they want. Others from the same episode take the place of those that do not.
- * `ownClips` are the ones the learner added, so the picks stay away from them.
+ * `ownClips` are the ones the learner added, so the picks stay away from them. With `onlyChecked`, for the
+ * shows of the library, only words come in whose meaning somebody wrote down for these dramas.
  */
 export async function fitStops(
   stops,
-  { videoId, lines, english, knownWords, level, gapSeconds = 90, limit = stops.length, ownClips = [], seenWords, feedbackMap }
+  { videoId, lines, english, knownWords, level, gapSeconds = 90, limit = stops.length, ownClips = [], onlyChecked = false, seenWords, feedbackMap }
 ) {
   const fits = (stop) =>
     !knownWords.has(stop.hanzi) &&
@@ -55,6 +57,7 @@ export async function fitStops(
     seenWords,
     feedbackMap,
     excludeWords: new Set([...knownWords, ...stops.map((stop) => stop.hanzi), ...wordsOutside(lexicon, level)]),
+    onlyChecked,
     targetCount: 30,
     minSpacingSeconds: gapSeconds / 2,
     keptStops: taken,

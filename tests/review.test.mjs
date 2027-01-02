@@ -19,7 +19,8 @@ test('Anki gets front, back and tags', () => {
 });
 
 test('a level asks for its own words and a little above, and everyday phrases always fit', () => {
-  assert.deepEqual([1, 2, 3, 4, 5, 6].filter((hsk) => fitsLevel(hsk, 3)), [3, 4, 5]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].filter((hsk) => fitsLevel(hsk, 3)), [3, 4]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].filter((hsk) => fitsLevel(hsk, 4)), [4, 5, 6]);
   assert.ok(fitsLevel(null, 3));
   assert.ok(fitsLevel(1, 0));
 });

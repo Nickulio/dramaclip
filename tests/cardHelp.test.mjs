@@ -55,7 +55,7 @@ test('says why an answer was not it, but only when that is certain', () => {
   const why = (answer, verdict = 'incorrect', clip = usedFor) => whyNotRight(answer, clip, { verdict, lists, lookUp });
   assert.equal(why('come'), 'That is the meaning of 来. This is 用来.');
   assert.equal(why('courage'), 'That is 胆量, another word in this line.');
-  assert.equal(why('anyway'), 'That would be 反正. This is 用来.');
+  assert.equal(why('grape'), 'That would be 葡萄. This is 用来.');
   assert.equal(why('not easy', 'incorrect', { hanzi: '容易', meaning: 'easy' }), 'That is the opposite of it.');
   assert.equal(why('give', 'close', { hanzi: '放弃', meaning: 'give up' }), 'Close: it also says "up".');
   assert.equal(why('stop', 'close', { hanzi: '放弃', meaning: 'give up' }), 'Close: more exactly it is "give up".');
