@@ -211,7 +211,8 @@ export function openLineCard({ videoId, line, syllable = null, phrases = new Map
       words = splitLine(
         line.text,
         (text) => Boolean(loaded.lookupWord(text)),
-        (text) => phrases.has(text) || Boolean(loaded.hsk[text] && loaded.lookupWord(text))
+        (text) => Boolean(loaded.hsk[text] && loaded.lookupWord(text)),
+        [...phrases.keys()]
       );
       selected = wordOfSyllable(syllable);
       renderWords();

@@ -30,7 +30,7 @@ const MODES = [
  * that fails, the popup stays and says so.
  */
 export async function openModeChooser({ title, subtitle = '', onPick }) {
-  const [studyMode, hasQuizzes] = await Promise.all([getSetting('studyMode', 'reading'), getSetting('quizModeEnabled', true)]);
+  const [studyMode, hasQuizzes] = await Promise.all([getSetting('studyMode', ''), getSetting('quizModeEnabled', true)]);
   const lastMode = hasQuizzes === false ? 'watching' : studyMode === 'listening' ? 'listening' : 'reading';
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop mode-chooser-backdrop';
@@ -59,7 +59,7 @@ export async function openModeChooser({ title, subtitle = '', onPick }) {
           <button type="button" class="mode-chooser-card ${mode.id === lastMode ? 'is-recommended' : ''}" data-pick-mode="${mode.id}">
             <div class="mode-chooser-card-head">
               <span class="mode-chooser-card-title">${icon(mode.icon, 18)} <span>${mode.name}</span></span>
-              ${mode.id === lastMode ? '<span class="tag tag-accent">Last used</span>' : ''}
+              ${mode.id === lastMode ? `<span class="tag tag-accent">${studyMode || hasQuizzes === false ? 'Last used' : 'Start here'}</span>` : ''}
             </div>
             <p class="mode-chooser-card-desc">${mode.about}</p>
             <span class="mode-chooser-card-cta">${mode.cta || `Start ${mode.name}`} ${icon('arrow-right', 15)}</span>

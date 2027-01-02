@@ -2278,7 +2278,7 @@ button {
 .volume-slider-wrap {
   position: relative;
   width: 78px;
-  height: 36px;
+  height: 44px;
   display: flex;
   align-items: center;
 }
@@ -3315,7 +3315,7 @@ button {
 }
 
 .teach-appeal {
-  margin-top: 6px;
+  min-height: 44px;
   padding: 6px 0;
   border: 0;
   background: none;
@@ -5325,6 +5325,13 @@ body.drawer-open {
   background: var(--bg-tint);
   border-color: var(--ink);
   color: var(--ink);
+}
+
+/* Easier to hit than it looks */
+.coverage-pin::after {
+  content: '';
+  position: absolute;
+  inset: -10px -4px;
 }
 
 .coverage-pin:active {

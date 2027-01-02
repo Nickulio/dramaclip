@@ -38,12 +38,36 @@ function joinCompounds(parts, isCompound) {
   return joined;
 }
 
+// Common words that the browser's own splitter cuts in the wrong place
+const ALWAYS_WHOLE = new Set(['不知道']);
+
+/** Cuts around `phrases` that lie across two words: 不过|分 becomes 不|过分. */
+function freePhrases(parts, phrases) {
+  let cut = parts;
+  for (const phrase of phrases) {
+    if (cut.includes(phrase)) continue;
+    const start = cut.join('').indexOf(phrase);
+    if (start < 0) continue;
+    const end = start + phrase.length;
+    let at = 0;
+    cut = cut.flatMap((part) => {
+      const from = at;
+      at += part.length;
+      if (at <= start || from >= end) return [part];
+      const before = part.slice(0, Math.max(0, start - from));
+      const after = part.slice(Math.max(0, end - from));
+      return [before, from <= start ? phrase : '', at >= end ? after : ''].filter(Boolean);
+    });
+  }
+  return cut;
+}
+
 /**
  * A subtitle line as the words in it: [{ text, pinyin, isWord }]. The pinyin comes from the whole line, so
  * 得 in 你得走 is read the way it is said there. `isWord` is false for commas and spaces. What `isCompound`
- * says yes to, such as the phrases that the episode asks about, always stays in one piece.
+ * says yes to is put back together, and `phrases`, the ones the episode asks about, always stay in one piece.
  */
-export function splitLine(line, isWord = () => true, isCompound = () => false) {
+export function splitLine(line, isWord = () => true, isCompound = () => false, phrases = []) {
   const text = String(line || '').trim();
   const readings = [];
   for (const item of pinyinItems(text)) {
@@ -52,7 +76,8 @@ export function splitLine(line, isWord = () => true, isCompound = () => false) {
   const parts = segmenter ? [...segmenter.segment(text)].map(({ segment }) => segment) : [text];
   let at = 0;
   const words = parts.flatMap((part) => (HANZI.test(part) && !isWord(part) ? splitUnknown(part, isWord) : [part]));
-  return joinCompounds(words, isCompound)
+  const whole = joinCompounds(words, (word) => ALWAYS_WHOLE.has(word) || phrases.includes(word) || isCompound(word));
+  return freePhrases(whole, phrases)
     .map((part) => {
       const pinyin = readings.slice(at, at + part.length).filter(Boolean).join(' ');
       at += part.length;

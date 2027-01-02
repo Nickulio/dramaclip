@@ -323,3 +323,7 @@
 :is(.immersive-topbar, .immersive-bottombar) > * {
   --motion: 150ms ease;
 }
+
+#speed-btn {
+  min-height: 44px;
+}

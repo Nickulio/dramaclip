@@ -197,7 +197,7 @@ function buildListeningStops(transcriptLines, savedClips, introWindows, gapSecon
   const stops = base.map((c) => ({ ...c }));
 
   function isTooClose(t) {
-    return stops.some((s) => Math.abs((s.timestamp || 0) - t) < gap * 0.78);
+    return stops.some((s) => Math.abs((s.timestamp || 0) - t) < gap);
   }
 
   function prevStopBefore(t) {
