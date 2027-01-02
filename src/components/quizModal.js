@@ -1,5 +1,5 @@
 import HanziWriter from 'hanzi-writer';
-import { loadStrokeData, recordClipQuizResult, recordDeckReview } from '../db.js';
+import { getSetting, loadStrokeData, recordClipQuizResult, recordDeckReview, setSetting } from '../db.js';
 import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
 import { getTheme } from '../theme.js';
@@ -80,6 +80,11 @@ export function openQuizModal({ clip, practiceOnly = false, onGraded, onContinue
   };
 }
 
+const MODE_HINTS = {
+  trace: 'Go over the grey character, one stroke at a time.',
+  memory: 'Write it from memory. A hint comes after three misses.',
+};
+
 function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndContinue, cleanupFns }) {
   const chars = extractHanziChars(clip.hanzi);
   const continueText = practiceOnly ? 'Back to card' : 'Continue Watching';
@@ -97,6 +102,8 @@ function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndCon
   let activeAnimId = 0;
   let loadFailed = false;
 
+  let writeMode = 'trace'; // 'trace' has the character to go over, 'memory' an empty box
+
   const charResults = new Array(chars.length).fill(null);
 
   // Grid size >= 300px, ergonomic for Apple Pencil in iPad landscape and portrait
@@ -111,7 +118,7 @@ function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndCon
   const gridSize = computeGridSize();
   const isDark = getTheme() === 'dark';
   const inkColor = isDark ? '#EDE7DA' : '#1C1A17';
-  const outlineColor = isDark ? '#33302B' : '#DDD6C8';
+  const outlineColor = isDark ? '#4A453E' : '#C5BCAE';
   const accentColor = '#B23A2B';
 
   overlay.innerHTML = `
@@ -177,8 +184,14 @@ function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndCon
             }
           </div>
 
+          <div class="cc-pos-group write-modes" role="group" aria-label="How to practice">
+            <button type="button" id="btn-stroke-order" class="cc-pos-btn" aria-pressed="false">Watch</button>
+            <button type="button" class="cc-pos-btn" data-write-mode="trace" aria-pressed="false">Trace</button>
+            <button type="button" class="cc-pos-btn" data-write-mode="memory" aria-pressed="false">From memory</button>
+          </div>
+
           <div id="quiz-feedback" class="quiz-feedback" aria-live="polite">
-            Take your time. Trace the character in the 田字格 box with Apple Pencil or a finger.
+            Write in the box with Apple Pencil, a finger or the mouse.
           </div>
 
           <div id="quiz-grade-banner" class="quiz-grade-banner" aria-live="polite" hidden></div>
@@ -186,10 +199,6 @@ function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndCon
           <p class="quiz-encouragement">Even one calm pass helps your hand remember the shape.</p>
 
           <div class="quiz-char-controls">
-            <button type="button" id="btn-stroke-order" class="btn btn-secondary">
-              ${icon('play', 16)}
-              <span>Show stroke order</span>
-            </button>
             <button type="button" id="btn-practice-again" class="btn btn-secondary">
               ${icon('rotate-ccw', 16)}
               <span>Practice again</span>
@@ -282,6 +291,15 @@ function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndCon
     `;
   }
 
+  function showMode(mode) {
+    strokeOrderBtn.classList.toggle('is-active', mode === 'watch');
+    strokeOrderBtn.setAttribute('aria-pressed', String(mode === 'watch'));
+    overlay.querySelectorAll('[data-write-mode]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.writeMode === mode);
+      btn.setAttribute('aria-pressed', String(btn.dataset.writeMode === mode));
+    });
+  }
+
   function setFeedback(text, tone = 'neutral') {
     feedbackEl.textContent = text;
     feedbackEl.className = `quiz-feedback tone-${tone}`;
@@ -323,10 +341,12 @@ function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndCon
     continueBtn.className = 'btn btn-ghost btn-lg btn-block';
     continueBtn.innerHTML = `<span>${continueText}</span>`;
     updateStrokeCounter();
-    setFeedback('Start with stroke 1 whenever you are ready.', 'neutral');
+    setFeedback(MODE_HINTS[writeMode], 'neutral');
+    showMode(writeMode);
 
     writer.hideCharacter({ duration: 0 });
-    writer.hideOutline({ duration: 0 });
+    if (writeMode === 'trace') writer.showOutline({ duration: 0 });
+    else writer.hideOutline({ duration: 0 });
 
     writer.quiz({
       showHintAfterMisses: 3,
@@ -550,7 +570,8 @@ function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndCon
       // Ignore
     }
     strokeOrderBtn.disabled = true;
-    setFeedback('Watch the stroke order once through…', 'neutral');
+    showMode('watch');
+    setFeedback('Watch how it is written. Then it is your turn.', 'neutral');
 
     writer.animateCharacter({
       onComplete() {
@@ -564,11 +585,36 @@ function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndCon
           currentCharNeededHint = preservedHint;
           currentCharMistakes = preservedMistakes;
           updateStrokeCounter();
-          setFeedback('Your turn. Give it a try in the grid.', 'neutral');
+          setFeedback(`Your turn. ${MODE_HINTS[writeMode]}`, 'neutral');
         } else {
+          showMode(writeMode);
           setFeedback('Watch again anytime, or tap Practice again.', 'good');
         }
       },
+    });
+  });
+
+  overlay.querySelectorAll('[data-write-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      writeMode = btn.dataset.writeMode;
+      setSetting('writingMode', writeMode).catch(() => {});
+      showMode(writeMode);
+      if (loadFailed || !writer) return;
+      activeAnimId += 1;
+      strokeOrderBtn.disabled = false;
+      if (isAnimating) {
+        loadCharacterAt(currentIndex);
+        return;
+      }
+      try {
+        writer.cancelQuiz();
+      } catch {
+        // Ignore
+      }
+      charResults[currentIndex] = null;
+      allDone = false;
+      renderProgressPills();
+      startQuizOnWriter();
     });
   });
 
@@ -605,7 +651,13 @@ function mountCharacterQuiz(overlay, clip, { practiceOnly, onGraded, closeAndCon
   continueBtn.addEventListener('click', () => closeAndContinue(true));
   skipBtn.addEventListener('click', () => closeAndContinue(true));
 
-  loadCharacterAt(0);
+  getSetting('writingMode', 'trace')
+    .catch(() => 'trace')
+    .then((saved) => {
+      if (isDisposed) return;
+      writeMode = saved === 'memory' ? 'memory' : 'trace';
+      loadCharacterAt(0);
+    });
 }
 
 function mountPhraseQuiz(overlay, clip, { onGraded, closeAndContinue }) {

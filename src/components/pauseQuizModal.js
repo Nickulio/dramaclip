@@ -9,6 +9,7 @@ import {
   recordDeckReview,
   restoreDeckCard,
   setPhraseStar,
+  unmarkWordKnown,
 } from '../db.js';
 import { clearPhraseFeedback, submitPhraseFeedback } from '../feedback.js';
 import { holdFocus } from '../focus.js';
@@ -18,6 +19,7 @@ import { listen } from '../listen.js';
 import { bindSayButtons, sayButton, stopSpeaking } from '../speak.js';
 import { escapeHtml, extractHanziChars, formatTime } from '../utils.js';
 import { openQuizModal } from './quizModal.js';
+import { showToast } from './toast.js';
 
 function highlightWord(sentence, word) {
   if (!sentence) return '';
@@ -115,9 +117,12 @@ export function openPauseQuizModal({
   onWatchMoment,
   onGraded,
   onMarkedKnown,
+  onKnownUndone,
   onContinue,
   continueLabel = 'Continue',
   progressLabel = '',
+  countLabel = '',
+  isByEar = false, // the phrase is read out instead of shown
 }) {
   const isListeningMode = studyMode === 'listening';
   const isCheckpoint = Boolean(clip.isListeningCheckpoint);
@@ -130,7 +135,7 @@ export function openPauseQuizModal({
   document.body.classList.add('modal-open');
 
   let stage = 'quiz'; // 'quiz' | 'teach'
-  let textRevealed = !isListeningMode;
+  let textRevealed = !isListeningMode && !isByEar;
   let pinyinVisible = false;
   let lineVisible = true;
   let hasReplayedWithCC = false;
@@ -308,6 +313,7 @@ export function openPauseQuizModal({
     if (closed || isReplaying || isGrading || activeHandwritingModal) return;
     if (btn) btn.disabled = true;
     stopVoiceRecognition();
+    const card = await getDeckCard(clip.hanzi).catch(() => null);
     try {
       await markWordKnown(clip.hanzi);
     } catch {
@@ -317,6 +323,13 @@ export function openPauseQuizModal({
     if (closed) return;
     onMarkedKnown?.(clip);
     cleanupAndClose(true);
+    showToast(`${clip.hanzi} won't come up again.`, {
+      onAction: async () => {
+        await unmarkWordKnown(clip.hanzi);
+        if (card) await restoreDeckCard(clip.hanzi, card);
+        onKnownUndone?.(clip);
+      },
+    });
   }
 
   function needsSelfCheck() {
@@ -416,7 +429,7 @@ export function openPauseQuizModal({
 
   function renderQuizStage() {
     const hasLineTiming = hasLineTimingAvailable();
-    const hideTextNow = isListeningMode && !textRevealed;
+    const hideTextNow = !textRevealed;
 
     overlay.innerHTML = `
       <div class="paper-sheet flashcard-sheet pause-quiz-card">
@@ -435,6 +448,7 @@ export function openPauseQuizModal({
                 ? `<span class="tag">${escapeHtml(progressLabel)}</span>`
                 : `<span class="quiz-time-pill">${escapeHtml(formatTime(clip.timestamp))}</span>`
             }
+            ${countLabel ? `<span class="tag">${escapeHtml(countLabel)}</span>` : ''}
           </div>
           <div class="quiz-header-right">
             ${
@@ -445,9 +459,13 @@ export function openPauseQuizModal({
                   </button>`
                 : ''
             }
-            <button type="button" id="quiz-skip-btn" class="icon-btn" aria-label="${progressLabel ? 'Close review' : 'Skip and keep watching'}" title="${progressLabel ? 'Close review' : 'Skip for now'}">
-              ${icon('x', 17)}
-            </button>
+            ${
+              progressLabel
+                ? `<button type="button" id="quiz-skip-btn" class="icon-btn" aria-label="Close review" title="Close review">${icon('x', 17)}</button>`
+                : `<button type="button" id="quiz-skip-btn" class="btn btn-ghost btn-sm" title="Keep watching. It comes back when you play this part again.">
+                    <span>Skip</span>${icon('x', 15)}
+                  </button>`
+            }
           </div>
         </div>
 
@@ -459,8 +477,13 @@ export function openPauseQuizModal({
                   ${icon('headphones', 26)}
                 </div>
                 <p class="listening-prompt-copy">
-                  No subtitles on first pass. Listen to the moment and guess what they meant or were talking about.
+                  ${
+                    isByEar
+                      ? 'Listen first. What does it mean?'
+                      : 'No subtitles on first pass. Listen to the moment and guess what they meant or were talking about.'
+                  }
                 </p>
+                ${isByEar ? `<div class="by-ear-row">${sayButton(clip.hanzi)}<span class="muted-small">The word</span>${clip.sentence ? `${sayButton(clip.sentence)}<span class="muted-small">The whole line</span>` : ''}</div>` : ''}
                 <div class="pause-assist-row">
                   ${
                     hasLineTiming && onReplayLine
@@ -485,7 +508,7 @@ export function openPauseQuizModal({
                 ${
                   !isCheckpoint
                     ? `
-                      <div id="pause-pinyin-slot" class="pause-pinyin" aria-live="polite" ${pinyinVisible ? '' : 'hidden'}>
+                      <div id="pause-pinyin-slot" class="pause-pinyin ${pinyinVisible ? '' : 'is-blank'}" aria-live="polite">
                         ${escapeHtml(clip.pinyin || '')}
                       </div>
                       <div class="word-with-say">
@@ -497,8 +520,8 @@ export function openPauseQuizModal({
                 }
                 ${
                   clip.sentence
-                    ? `<div id="pause-line-slot" class="teach-sentence pause-context-line${pinyinVisible ? ' has-pinyin' : ''}" lang="zh-CN" ${lineVisible ? '' : 'hidden'}>
-                        ${buildContextLinesHtml(clip, pinyinVisible, { fullScene: isListeningMode })}
+                    ? `<div id="pause-line-slot" class="teach-sentence pause-context-line has-pinyin${pinyinVisible ? '' : ' hides-pinyin'}" lang="zh-CN" ${lineVisible ? '' : 'hidden'}>
+                        ${buildContextLinesHtml(clip, true, { fullScene: isListeningMode })}
                       </div>`
                     : ''
                 }
@@ -541,13 +564,13 @@ export function openPauseQuizModal({
         <form id="pause-answer-form" class="pause-answer-form" novalidate>
           <div class="form-field">
             <label class="field-label" for="pause-answer-input">
-              ${isListeningMode ? 'What did they say or mean in this scene?' : 'What does this mean in English?'}
+              ${isListeningMode ? 'What did they say or mean in this scene?' : 'Your guess, in English'}
             </label>
             <p class="modal-helper">
               ${
                 isListeningMode
                   ? `Give the gist in English. After you guess, you can replay the scene with CC on.`
-                  : `Take a relaxed guess. Type, write with Apple Pencil Scribble, or use ${SpeechRecognitionCtor ? 'the mic button or ' : ''}dictation.`
+                  : `Type, write with Apple Pencil, or ${SpeechRecognitionCtor ? 'use the mic' : 'dictate'}. Close is fine.`
               }
             </p>
             <div class="answer-input-row">
@@ -557,7 +580,7 @@ export function openPauseQuizModal({
                 type="text"
                 class="text-input input-lg"
                 value="${escapeHtml(lastUserAnswer)}"
-                placeholder="${isListeningMode ? 'Summarize what happened or what they meant' : 'Your best guess in English'}"
+                placeholder="${isListeningMode ? 'Summarize what happened or what they meant' : 'It means…'}"
                 autocomplete="off"
                 enterkeyhint="done"
               />
@@ -683,11 +706,9 @@ export function openPauseQuizModal({
     showPinyinBtn?.addEventListener('click', () => {
       if (closed || isReplaying || activeHandwritingModal) return;
       pinyinVisible = !pinyinVisible;
-      if (pinyinSlot) pinyinSlot.hidden = !pinyinVisible;
-      if (lineSlot && clip.sentence) {
-        lineSlot.classList.toggle('has-pinyin', pinyinVisible);
-        lineSlot.innerHTML = buildContextLinesHtml(clip, pinyinVisible, { fullScene: isListeningMode });
-      }
+      // Its room is kept free all along, so nothing on the card moves
+      pinyinSlot?.classList.toggle('is-blank', !pinyinVisible);
+      lineSlot?.classList.toggle('hides-pinyin', !pinyinVisible);
       showPinyinBtn.querySelector('span').textContent = pinyinVisible
         ? 'Hide pinyin'
         : 'Show pinyin';
@@ -781,7 +802,9 @@ export function openPauseQuizModal({
     const bannerClass =
       verdict === 'incorrect' || verdict === 'unknown'
         ? 'teach-verdict is-accent'
-        : 'teach-verdict is-ink';
+        : verdict === 'correct'
+          ? 'teach-verdict is-right'
+          : 'teach-verdict is-ink';
 
     const metaTags = [];
     if (clip.isChengyu) metaTags.push('<span class="tag tag-accent">Chengyu</span>');
@@ -821,7 +844,7 @@ export function openPauseQuizModal({
 
         <div class="${bannerClass}" aria-live="polite">
           <div class="teach-verdict-top">
-            <span class="teach-verdict-title">${escapeHtml(verdictTitle)}</span>
+            <span class="teach-verdict-title">${verdict === 'correct' ? icon('check', 18) : ''}${escapeHtml(verdictTitle)}</span>
             ${
               lastUserAnswer
                 ? `<span class="teach-user-answer">You said: "${escapeHtml(lastUserAnswer)}"</span>`
@@ -1097,6 +1120,7 @@ export function openPauseQuizModal({
   bindSayButtons(overlay);
   releaseFocus = holdFocus(overlay);
   render();
+  if (isByEar) overlay.querySelector('.by-ear-row .say-btn')?.click();
 
   return {
     close: () => cleanupAndClose(false),

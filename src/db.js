@@ -185,10 +185,19 @@ export async function saveTranscript(record) {
     hasPrintedEnglish: Boolean(record.hasPrintedEnglish),
     english: Array.isArray(record.english) ? record.english : [],
     edition: record.edition || '',
+    isStale: Boolean(record.isStale),
     fetchedAt: Date.now(),
   };
   await db.put('transcripts', payload);
   return payload;
+}
+
+/** After a change of level: every episode gets its phrases again the next time it is opened. */
+export async function markTranscriptsStale() {
+  const db = await getDB();
+  const tx = db.transaction('transcripts', 'readwrite');
+  for (const record of await tx.store.getAll()) await tx.store.put({ ...record, isStale: true });
+  await tx.done;
 }
 
 export async function deleteTranscript(videoId) {

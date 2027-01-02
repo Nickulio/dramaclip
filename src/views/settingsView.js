@@ -1,7 +1,9 @@
+import { getLevel, LEVELS, wordsOutside } from '../level.js';
 import { describePacing } from '../pacing.js';
 import { renderAppHeader } from '../components/appNav.js';
 import { analyzeTranscript } from '../analyzer.js';
 import {
+  markTranscriptsStale,
   exportAllData,
   getKnownWordsSet,
   getPhraseFeedbackMap,
@@ -87,6 +89,15 @@ export function renderSettingsView(container, { onNavigate }) {
           </p>
 
           <div class="settings-rows">
+            <div class="settings-row">
+              <div>
+                <label class="settings-label" for="setting-level">Your level</label>
+                <p class="muted-small">Quizzes skip words that are too easy or too hard for you. Everyday phrases that are on no HSK list stay.</p>
+              </div>
+              <select id="setting-level" class="text-input settings-select">
+                ${LEVELS.map(({ level, label }) => `<option value="${level}">${label}</option>`).join('')}
+              </select>
+            </div>
             <div class="settings-row settings-row-slider">
               <div class="settings-slider-top">
                 <div>
@@ -321,6 +332,16 @@ export function renderSettingsView(container, { onNavigate }) {
   const feedbackListEl = container.querySelector('#feedback-words-list');
   const exportFeedbackBtn = container.querySelector('#export-feedback-btn');
 
+  const levelSelect = container.querySelector('#setting-level');
+  getLevel().then((level) => {
+    levelSelect.value = String(level);
+  });
+  levelSelect.addEventListener('change', async () => {
+    await setSetting('hskLevel', Number(levelSelect.value));
+    await markTranscriptsStale();
+    if (!destroyed) flashSaved('Saved. Each episode gets new phrases when you open it');
+  });
+
   let savedTimer = null;
   let knownStatusTimer = null;
   let feedbackStatusTimer = null;
@@ -351,6 +372,7 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
         return;
       }
 
+      const outside = wordsOutside(lexicon, await getLevel());
       const seenAcross = new Set();
       let updatedCount = 0;
 
@@ -372,7 +394,7 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
           lexicon,
           knownWords,
           seenWords: seenAcross,
-          excludeWords,
+          excludeWords: new Set([...excludeWords, ...outside]),
           feedbackMap,
           targetCount: Math.max(1, targetCount - lockedReviewed.length),
           minSpacingSeconds,

@@ -4,9 +4,14 @@ import {
   getStudyStats,
   listReviewDeck,
   markWordKnown,
+  restoreDeckCard,
   setPhraseStar,
+  unmarkWordKnown,
 } from '../db.js';
+import { showToast } from '../components/toast.js';
+import { toAnki, toCsv } from '../exportDeck.js';
 import { icon } from '../icons.js';
+import { findEpisode, listSeries } from '../series.js';
 import { formatDueLabel, ratingLabel } from '../sm2.js';
 import { bindSayButtons, sayButton, stopSpeaking } from '../speak.js';
 import { escapeHtml } from '../utils.js';
@@ -22,6 +27,8 @@ function highlightWord(sentence, word) {
     escapeHtml(sentence.slice(idx + word.length))
   );
 }
+
+const pluralPhrases = (count) => (count === 1 ? '1 phrase' : `${count} phrases`);
 
 export function renderReviewView(container, { onNavigate, onWatchMoment }) {
   const PRACTICE_SIZE = 15;
@@ -64,6 +71,10 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
             </p>
           </div>
           <div class="review-cta-actions">
+            <button type="button" id="by-ear-btn" class="btn btn-secondary btn-lg" title="Hear each phrase before you see it" disabled>
+              ${icon('headphones', 17)}
+              <span>By ear</span>
+            </button>
             <button type="button" id="start-review-btn" class="btn btn-primary btn-lg" disabled>
               ${icon('play', 17)}
               <span id="start-review-label">Start Review</span>
@@ -71,21 +82,27 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
           </div>
         </section>
 
-        <section id="starred-section" class="deck-section starred-section" aria-label="Starred phrases" hidden>
-          <div class="section-header">
-            <h2 class="section-title">Starred</h2>
-            <button type="button" id="practice-starred-btn" class="btn btn-secondary btn-sm">
-              ${icon('play', 14)}
-              <span id="practice-starred-label">Practice starred</span>
-            </button>
-          </div>
-          <div id="starred-list" class="deck-list"></div>
-        </section>
-
         <section id="deck-section" class="deck-section" aria-label="Review cards">
           <div class="section-header">
             <h2 class="section-title">Saved Phrases</h2>
             <span id="deck-summary-count" class="muted-count"></span>
+            <button type="button" id="practice-shown-btn" class="btn btn-secondary btn-sm" hidden>${icon('play', 14)}<span></span></button>
+          </div>
+          <div id="deck-tools" class="deck-tools" hidden>
+            <label class="transcript-search">
+              ${icon('search', 16)}
+              <input type="search" id="deck-search" placeholder="Search Chinese, pinyin or English" aria-label="Search your phrases" autocomplete="off" />
+            </label>
+            <div class="deck-filters">
+              <div class="filter-tabs" role="tablist" aria-label="Which phrases"></div>
+              <select id="deck-show" class="text-input deck-select" aria-label="Show"></select>
+              <select id="deck-level" class="text-input deck-select" aria-label="HSK level"></select>
+            </div>
+            <div class="deck-export">
+              <span class="muted-small">Take them with you:</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-export="anki">${icon('download', 14)}<span>Anki</span></button>
+              <button type="button" class="btn btn-ghost btn-sm" data-export="csv">${icon('download', 14)}<span>Spreadsheet (CSV)</span></button>
+            </div>
           </div>
           <div id="deck-list" class="deck-list"></div>
         </section>
@@ -100,16 +117,54 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
   const statKnownEl = container.querySelector('#stat-known');
   const statStreakEl = container.querySelector('#stat-streak');
   const startReviewBtn = container.querySelector('#start-review-btn');
+  const byEarBtn = container.querySelector('#by-ear-btn');
   const startReviewLabel = container.querySelector('#start-review-label');
   const reviewCtaSub = container.querySelector('#review-cta-sub');
   const deckCountEl = container.querySelector('#deck-summary-count');
   const deckListEl = container.querySelector('#deck-list');
-  const deckSectionEl = container.querySelector('#deck-section');
-  const starredSectionEl = container.querySelector('#starred-section');
-  const starredListEl = container.querySelector('#starred-list');
-  const practiceStarredBtn = container.querySelector('#practice-starred-btn');
-  const practiceStarredLabel = container.querySelector('#practice-starred-label');
-  let starredCards = [];
+  const toolsEl = container.querySelector('#deck-tools');
+  const searchEl = container.querySelector('#deck-search');
+  const showEl = container.querySelector('#deck-show');
+  const levelEl = container.querySelector('#deck-level');
+  const practiceBtn = container.querySelector('#practice-shown-btn');
+  let filter = 'all';
+  let showOf = () => null; // the series a card is from
+
+  const KINDS = {
+    all: { label: 'All', has: () => true },
+    due: { label: 'Due', has: (c) => (c.dueAt || 0) <= Date.now() },
+    starred: { label: 'Starred', has: (c) => c.starredAt },
+    hard: { label: 'Difficult', has: (c) => c.lastRating === 'again' || (c.easeFactor || 2.5) < 2.3 },
+    recent: { label: 'New this week', has: (c) => Date.now() - (c.createdAt || 0) < 7 * 24 * 60 * 60 * 1000 },
+  };
+  toolsEl.querySelector('.filter-tabs').innerHTML = Object.entries(KINDS)
+    .map(([id, { label }]) => `<button type="button" class="filter-tab" role="tab" data-kind="${id}">${label}</button>`)
+    .join('');
+
+  const plain = (text) =>
+    String(text || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f\s]+/g, ''); // "qianwan" finds qiān wàn
+
+  const isFiltered = () => filter !== 'all' || Boolean(searchEl.value.trim() || showEl.value || levelEl.value);
+
+  function shownCards() {
+    const wanted = plain(searchEl.value);
+    return cards
+      .filter(KINDS[filter].has)
+      .filter((c) => !showEl.value || showOf(c)?.id === showEl.value)
+      .filter((c) => !levelEl.value || String(c.hskLevel || 'none') === levelEl.value)
+      .filter((c) => !wanted || [c.hanzi, c.pinyin, c.meaning, c.sentence].some((text) => plain(text).includes(wanted)))
+      .sort((x, y) => (y.starredAt || 0) - (x.starredAt || 0)); // starred ones on top, the rest as they were
+  }
+
+  function fillSelect(select, options) {
+    const before = select.value;
+    select.innerHTML = options.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('');
+    select.value = options.some(([value]) => value === before) ? before : '';
+    select.hidden = options.length < 3; // nothing to choose between
+  }
 
   function renderUI() {
     statDueEl.textContent = String(stats.dueCount);
@@ -117,16 +172,23 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
     statKnownEl.textContent = String(stats.knownCount);
     statStreakEl.textContent = String(stats.streak);
 
-    starredCards = cards.filter((c) => c.starredAt).sort((a, b) => b.starredAt - a.starredAt);
-    const otherCards = cards.filter((c) => !c.starredAt);
-    starredSectionEl.hidden = starredCards.length === 0;
-    practiceStarredLabel.textContent = `Practice starred (${starredCards.length})`;
-    deckSectionEl.hidden = otherCards.length === 0 && starredCards.length > 0;
-    deckCountEl.textContent =
-      otherCards.length === 1 ? '1 phrase' : `${otherCards.length} phrases`;
+    toolsEl.hidden = cards.length === 0;
+    const shows = new Map(cards.map(showOf).filter(Boolean).map((show) => [show.id, show.name]));
+    fillSelect(showEl, [['', 'Every show'], ...shows]);
+    const levels = [...new Set(cards.map((c) => String(c.hskLevel || 'none')))].sort();
+    fillSelect(levelEl, [['', 'Every level'], ...levels.map((level) => [level, level === 'none' ? 'No HSK level' : `HSK ${level}`])]);
+    toolsEl.querySelectorAll('[data-kind]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.kind === filter);
+      btn.setAttribute('aria-selected', String(btn.dataset.kind === filter));
+    });
+    const shown = shownCards();
+    deckCountEl.textContent = isFiltered() ? `${shown.length} of ${cards.length} phrases` : pluralPhrases(cards.length);
+    practiceBtn.hidden = !isFiltered() || shown.length === 0;
+    practiceBtn.querySelector('span').textContent = `Practice these (${shown.length})`;
 
     if (cards.length === 0) {
       startReviewBtn.disabled = true;
+      byEarBtn.disabled = true;
       startReviewLabel.textContent = 'Start Review';
       reviewCtaSub.textContent =
         "Every phrase you pause on shows up here right before you'd forget it. Short, calm sessions.";
@@ -143,6 +205,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
     }
 
     startReviewBtn.disabled = false;
+    byEarBtn.disabled = false;
     if (stats.dueCount > 0) {
       startReviewLabel.textContent = `Review now (${stats.dueCount} due)`;
       reviewCtaSub.textContent =
@@ -153,8 +216,7 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
         "You're all caught up for now. Take a breather, or practice any phrase early below.";
     }
 
-    starredListEl.innerHTML = renderRows(starredCards);
-    deckListEl.innerHTML = renderRows(otherCards);
+    deckListEl.innerHTML = shown.length > 0 ? renderRows(shown) : '<p class="clips-empty">No phrase matches that.</p>';
   }
 
   function renderRows(list) {
@@ -271,18 +333,16 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
   }
 
   async function refresh() {
-    const [deckCards, studyStats] = await Promise.all([
-      listReviewDeck(),
-      getStudyStats(),
-    ]);
+    const [deckCards, studyStats, series] = await Promise.all([listReviewDeck(), getStudyStats(), listSeries()]);
     if (destroyed) return;
+    showOf = (card) => findEpisode(series, card.videoId)?.series || null;
     cards = deckCards;
     stats = studyStats;
     renderUI();
     navCtrl.refreshDue();
   }
 
-  function runReviewQueue(queue) {
+  function runReviewQueue(queue, { isByEar = false } = {}) {
     if (!queue || queue.length === 0) return;
     let idx = 0;
 
@@ -301,14 +361,15 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
           ...card,
           id: card.clipId || null,
         },
+        isByEar,
         progressLabel: queue.length > 1 ? `Phrase ${idx + 1} of ${queue.length}` : 'Quick review',
         continueLabel: isLast ? 'Finish Review' : 'Next Card',
         onWatchMoment: (videoId, seconds) => {
           activeModal = null;
           onWatchMoment?.(videoId, seconds);
         },
-        onMarkedKnown: async () => {
-          // Word already marked known and removed from reviewDeck inside modal
+        onKnownUndone: () => {
+          if (!destroyed) refresh();
         },
         onContinue: async (shouldAdvance, { dismissed = false } = {}) => {
           activeModal = null;
@@ -325,15 +386,43 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
     openCurrent();
   }
 
-  startReviewBtn.addEventListener('click', () => {
+  function nextQueue() {
     const now = Date.now();
-    const starredFirst = [...starredCards, ...cards.filter((c) => !c.starredAt)];
+    const starredFirst = [...cards].sort((x, y) => (y.starredAt || 0) - (x.starredAt || 0));
     const dueCards = starredFirst.filter((c) => (c.dueAt || 0) <= now);
-    const queue = dueCards.length > 0 ? dueCards : starredFirst.slice(0, PRACTICE_SIZE);
-    runReviewQueue(queue);
+    return dueCards.length > 0 ? dueCards : starredFirst.slice(0, PRACTICE_SIZE);
+  }
+  startReviewBtn.addEventListener('click', () => runReviewQueue(nextQueue()));
+  byEarBtn.addEventListener('click', () => runReviewQueue(nextQueue(), { isByEar: true }));
+  practiceBtn.addEventListener('click', () => runReviewQueue(shownCards()));
+
+  toolsEl.addEventListener('input', renderUI);
+  toolsEl.addEventListener('click', (e) => {
+    const kindBtn = e.target.closest('[data-kind]');
+    const exportBtn = e.target.closest('[data-export]');
+    if (kindBtn) {
+      filter = kindBtn.dataset.kind;
+      renderUI();
+    } else if (exportBtn) {
+      const isAnki = exportBtn.dataset.export === 'anki';
+      const shown = shownCards();
+      saveFile(isAnki ? 'dramaclip-anki.txt' : 'dramaclip-phrases.csv', isAnki ? toAnki(shown) : toCsv(shown), isAnki ? 'text/plain' : 'text/csv');
+      showToast(
+        isAnki
+          ? `Saved ${pluralPhrases(shown.length)}. In Anki, choose File > Import and pick the file.`
+          : `Saved ${pluralPhrases(shown.length)}.`
+      );
+    }
   });
 
-  practiceStarredBtn.addEventListener('click', () => runReviewQueue(starredCards));
+  function saveFile(name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
 
   const handleRowClick = async (e) => {
     const btn = e.target.closest('[data-action]');
@@ -364,12 +453,18 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
     if (action === 'known') {
       await markWordKnown(card.word);
       await refresh();
+      const { starredAt, ...saved } = card;
+      showToast(`${card.word} won't come up again.`, {
+        onAction: async () => {
+          await unmarkWordKnown(card.word);
+          await restoreDeckCard(card.word, saved);
+          if (!destroyed) refresh();
+        },
+      });
     }
   };
-  [starredListEl, deckListEl].forEach((list) => {
-    bindSayButtons(list);
-    list.addEventListener('click', handleRowClick);
-  });
+  bindSayButtons(deckListEl);
+  deckListEl.addEventListener('click', handleRowClick);
 
   refresh();
 

@@ -1,3 +1,4 @@
+import { getLevel, wordsOutside } from '../level.js';
 import { analyzeTranscript } from '../analyzer.js';
 import { openQuizModal } from '../components/quizModal.js';
 import {
@@ -946,7 +947,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         videoTitle: video?.title || '',
         knownWords,
         seenWords,
-        excludeWords: sessionExcludedWords,
+        excludeWords: new Set([...sessionExcludedWords, ...wordsOutside(lexicon, await getLevel())]),
         feedbackMap,
         targetCount,
         minSpacingSeconds,
