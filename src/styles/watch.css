@@ -1,1 +1,41 @@
 /* The player, transcript and word card */
+
+.buffering-sign {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius);
+  background: rgba(26, 25, 23, 0.9);
+  color: #EDE7DA;
+  font-size: 0.9rem;
+  pointer-events: none;
+}
+
+.buffering-sign svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-dasharray: 34 17;
+  animation: bufferingTurn 900ms linear infinite;
+}
+
+@keyframes bufferingTurn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buffering-sign svg {
+    display: none;
+  }
+}
+
+.line-card-actions:not(:has([data-replay])) {
+  grid-template-columns: 1fr;
+}

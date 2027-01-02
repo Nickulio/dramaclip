@@ -12,6 +12,7 @@ export function loadYouTubeAPI() {
   ytApiPromise = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       ytApiPromise = null;
+      document.querySelector('script[src*="youtube.com/iframe_api"]')?.remove(); // so that trying again asks for it again
       reject(new Error('Timed out loading YouTube IFrame API'));
     }, 12000);
 
@@ -102,10 +103,13 @@ export async function probeVideo(videoId) {
 }
 
 /**
- * Mount a YouTube IFrame Player with iPad-friendly playsinline config.
+ * Mount a YouTube IFrame Player with iPad-friendly playsinline config. Aborting `callbacks.signal` takes it
+ * away again, also while it is still loading, and nothing is heard from it after that.
  */
 export async function createYouTubeController(elementId, videoId, callbacks = {}) {
+  const { signal } = callbacks;
   const YT = await loadYouTubeAPI();
+  signal.throwIfAborted();
 
   let player = null;
   let ready = false;
@@ -167,6 +171,16 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
   }
 
   await new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => {
+      ready = false;
+      try {
+        player?.destroy?.();
+      } catch {
+        // Ignore teardown errors
+      }
+      player = null;
+      reject(signal.reason);
+    });
     try {
       player = new YT.Player(elementId, {
         videoId,
@@ -187,6 +201,7 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
         },
         events: {
           onReady: (event) => {
+            if (signal.aborted) return;
             ready = true;
             const iframe = event.target.getIframe?.();
             if (iframe) {
@@ -206,9 +221,11 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
             resolve();
           },
           onApiChange: (event) => {
+            if (signal.aborted) return;
             applyCaptionsPreference(event.target);
           },
           onStateChange: (event) => {
+            if (signal.aborted) return;
             if (event.data === YT_STATE.PLAYING) {
               applyCaptionsPreference(event.target);
               applyPlaybackRatePreference(event.target);
@@ -216,7 +233,7 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
             callbacks.onStateChange?.(event.data, event);
           },
           onError: (event) => {
-            callbacks.onError?.(event.data);
+            if (!signal.aborted) callbacks.onError?.(event.data);
           },
         },
       });
@@ -376,15 +393,6 @@ export async function createYouTubeController(elementId, videoId, callbacks = {}
       } catch {
         return null;
       }
-    },
-    destroy() {
-      ready = false;
-      try {
-        player?.destroy?.();
-      } catch {
-        // Ignore teardown errors
-      }
-      player = null;
     },
   };
 }

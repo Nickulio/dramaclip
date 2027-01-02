@@ -8,7 +8,8 @@ import { splitLine } from '../words.js';
 
 /**
  * One subtitle line, taken apart: tap a word for its meaning and put it in Review.
- * `line` is { text, start, end, english }, and `phrases` are words to keep in one piece. `onReplay` plays the line once more.
+ * `line` is { text, start, end, english }, and `phrases` are words to keep in one piece. `onReplay` plays the line once
+ * more, and is null when there is no video to play it.
  */
 export function openLineCard({ videoId, line, syllable = null, phrases = new Set(), onReplay, onClose }) {
   let closed = false;
@@ -34,7 +35,7 @@ export function openLineCard({ videoId, line, syllable = null, phrases = new Set
       ${line.english ? `<p class="line-english">${escapeHtml(line.english)}</p>` : ''}
       <div class="line-word" aria-live="polite"></div>
       <div class="line-card-actions">
-        <button type="button" class="btn btn-secondary" data-replay>${icon('repeat', 16)}<span>Replay line</span></button>
+        ${onReplay ? `<button type="button" class="btn btn-secondary" data-replay>${icon('repeat', 16)}<span>Replay line</span></button>` : ''}
         <button type="button" class="btn btn-primary" data-close><span>Keep watching</span>${icon('arrow-right', 16)}</button>
       </div>
     </div>`;
@@ -156,7 +157,7 @@ export function openLineCard({ videoId, line, syllable = null, phrases = new Set
     else if (e.target.closest('[data-save]')) toggleSaved();
     else if (e.target.closest('[data-replay]')) {
       close({ isReplay: true });
-      onReplay?.();
+      onReplay();
     }
   });
   document.addEventListener('keydown', onKey, true);

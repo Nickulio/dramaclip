@@ -27,7 +27,7 @@ import { textBetween } from '../subtitles.js';
 import { keepImprovingTiming } from '../timing.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { escapeHtml, formatTime, gradeLabel } from '../utils.js';
-import { createYouTubeController, loadYouTubeAPI, YT_STATE } from '../youtube.js';
+import { createYouTubeController, YT_STATE } from '../youtube.js';
 
 const POLL_INTERVAL_MS = 250;
 const BAR_IDLE_MS = 3000; // full screen: how long a bar stays after the last movement
@@ -38,6 +38,7 @@ const START_WAIT_MS = 4000;
 const HELP_WAIT_MS = 10000;
 const STARTED_AFTER_SECONDS = 5;
 const LOG_EVERY_SECONDS = 20;
+const BUFFERING_SIGN_MS = 700;
 const YOUTUBE_ICON_MS = 4500;
 const CENTER_REACH_PX = 48;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
@@ -283,7 +284,7 @@ function detectIntroWindows(lines) {
   return [];
 }
 
-export function renderPlayerView(container, { videoId, initialTime = null, onBack, onAnalyze, onRetry }) {
+export function renderPlayerView(container, { videoId, initialTime = null, onBack, onAnalyze }) {
   let video = null;
   let clips = [];
   let listeningStops = [];
@@ -295,6 +296,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let introWindows = [];
   let manualSkipDismissed = false;
   let ytController = null;
+  let playerLoad = null; // aborting it takes the player away, loaded or not
+  let isSetUp = false; // the episode's own settings and phrases are in
   let quizMode = true;
   let studyMode = 'reading'; // 'reading' | 'listening'
   let savedReadingEnCC = true;
@@ -352,10 +355,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       <div class="immersive-video-stage">
         <!-- YouTube is far wider than this frame, so its title, share and logo land outside. The picture and captions stay. -->
         <div class="yt-frame">
-          <div id="yt-holder">
-            <div id="yt-player-mount" class="yt-player-mount"></div>
-          </div>
+          <div id="yt-holder"></div>
           <svg id="center-state" class="center-state" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="12" /><path class="center-play" d="M8 6.7v10.6L18.1 12z" /><path class="center-pause" d="M7.8 6.8h2.6v10.4H7.8zM13.6 6.8h2.6v10.4h-2.6z" /></svg>
+          <div id="buffering-sign" class="buffering-sign" role="status" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" /></svg>Loading…</div>
           <button type="button" id="video-poster" class="video-poster">
             <img id="video-poster-img" alt="" />
             <span class="btn btn-primary video-poster-cta">
@@ -716,6 +718,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const jumpNextQuizTime = container.querySelector('#jump-next-quiz-time');
   const ytFallbackEl = container.querySelector('#yt-player-fallback');
   const playbackHelpEl = container.querySelector('#playback-help');
+  const bufferingEl = container.querySelector('#buffering-sign');
 
   const drawerBackdropEl = container.querySelector('#stops-drawer-backdrop');
   const drawerSubtitleEl = container.querySelector('#drawer-subtitle');
@@ -923,6 +926,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   // --- When the video will not come ---
 
   let loadingSince = null;
+  let hasFailed = false;
+  let bufferingTimer = null;
+
+  /** A player that is not there yet, or broke down, says 0:00. The learner is still where they were. */
+  function timeNow() {
+    const state = ytController?.getPlayerState() ?? YT_STATE.UNSTARTED;
+    const isLost = hasFailed || state === YT_STATE.UNSTARTED || state === YT_STATE.CUED;
+    return isLost ? currentTimeDisplay : ytController.getCurrentTime();
+  }
+
+  const isBroken = () => hasFailed || !playbackHelpEl.hidden;
 
   const renderPlaybackActions = () => `
     <div class="playback-actions">
@@ -932,6 +946,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         ${icon('external-link', 15)}<span>Open on YouTube</span>
       </a>
     </div>`;
+
+  /** Our own small sign, once the picture has been gone for a moment. Before the first start the poster says it. */
+  function watchBuffering(isBuffering) {
+    window.clearTimeout(bufferingTimer);
+    bufferingEl.hidden = true;
+    if (!isBuffering) return;
+    bufferingTimer = window.setTimeout(() => {
+      bufferingEl.hidden = !posterEl.hidden || !videoCovered || isBroken();
+    }, BUFFERING_SIGN_MS);
+  }
 
   /** An ad counts as playing, so this only speaks up when nothing at all is happening. */
   function watchForStall() {
@@ -947,6 +971,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (needsHelp !== playbackHelpEl.hidden) return;
     playbackHelpEl.hidden = !needsHelp;
     if (needsHelp) {
+      watchBuffering(false);
       playbackHelpEl.innerHTML = `<p>The video is taking a while. It could be your connection, or YouTube itself.</p>${renderPlaybackActions()}`;
     }
   }
@@ -955,7 +980,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const stallTimer = window.setInterval(watchForStall, 1000);
 
   shellEl.addEventListener('click', (e) => {
-    if (e.target.closest('[data-retry-video]')) onRetry?.(currentTimeDisplay);
+    if (!e.target.closest('[data-retry-video]')) return;
+    if (!isSetUp) {
+      window.location.reload(); // not even the episode itself has come in
+      return;
+    }
+    if (activeReplay) endReplay();
+    playWanted = true;
+    loadPlayer(currentTimeDisplay);
   });
 
   function clearStartTimer() {
@@ -985,22 +1017,28 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   function onVideoRunning() {
     clearStartTimer();
     hasPlayed = true;
+    hasFailed = false;
+    ytFallbackEl.hidden = true;
     posterEl.classList.remove('is-tap-through');
     posterEl.hidden = true;
     setCovered(true);
   }
 
   // Safari on iPad and iPhone only starts a video from a tap inside YouTube itself, so there the first tap passes through
-  posterEl.classList.toggle('is-tap-through', isAppleTouch);
   posterEl.addEventListener('click', startPlayback);
   // A missing large picture comes back as a tiny grey one instead of an error
   posterImg.addEventListener('load', () => {
     if (posterImg.naturalWidth < 200) posterImg.src = `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
   });
   posterImg.src = `https://img.youtube.com/vi/${videoId}/hq720.jpg`;
-  setCovered(true);
-  videoCoverEl.hidden = isAppleTouch;
-  ytHolderEl.inert = !isAppleTouch;
+  function coverForStart() {
+    setCovered(true);
+    posterEl.classList.toggle('is-tap-through', isAppleTouch);
+    videoCoverEl.hidden = isAppleTouch;
+    ytHolderEl.inert = !isAppleTouch;
+    if (playWanted) showPoster('Loading…');
+  }
+  coverForStart();
 
   // A quiz stays open behind a replay, but then the player is free to use
   const isCardOpen = () => Boolean(activeModal) && !activeReplay;
@@ -1048,7 +1086,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       videoId,
       line,
       syllable,
-      onReplay: () => playLine(line),
+      onReplay: isBroken() ? null : () => playLine(line),
       onClose: ({ isReplay }) => {
         activeModal = null;
         if (destroyed) return;
@@ -1090,6 +1128,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   const transcriptPanel = createTranscriptPanel(container.querySelector('#transcript-panel'), {
     onPlay: (line) => {
+      if (isBroken()) {
+        openWords(line);
+        return;
+      }
       setDrawerOpen(false);
       playLine(line);
     },
@@ -1123,7 +1165,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   function setDrawerOpen(open) {
     if (open) setCCMenuOpen(false);
     const changed = open !== drawerOpen;
-    if (changed && open) drawerOpenedAt = ytController?.isReady?.() ? ytController.getCurrentTime() : currentTimeDisplay;
+    if (changed && open) drawerOpenedAt = timeNow();
     drawerOpen = open;
     drawerBackdropEl.hidden = !open;
     if (changed && open) showDrawerTab(drawerTab);
@@ -1658,12 +1700,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     activeReplay = null;
     pendingSeek = null;
     ytController?.pause();
-    if (ytController?.isReady?.()) {
-      const cur = ytController.getCurrentTime();
-      currentTimeDisplay = cur;
-      lastPolledTime = cur;
-      showTime(cur);
-    }
+    currentTimeDisplay = timeNow();
+    lastPolledTime = currentTimeDisplay;
+    showTime(currentTimeDisplay);
     syncSpeedUI();
     done?.();
   }
@@ -1783,7 +1822,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       ...(sceneLines.length >= 2 ? { sceneLines, sceneStart, sceneEnglish } : {}),
     };
 
-    const interruptedAt = ytController?.isReady?.() ? ytController.getCurrentTime() : null;
+    const interruptedAt = timeNow();
     let hasReplayed = false;
     const replay = (opts, forceCC) => {
       hasReplayed = true;
@@ -1794,8 +1833,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       clip: enrichedClip,
       studyMode,
       countLabel: `${getActiveStops().findIndex((c) => c.id === clip.id) + 1} of ${getActiveStops().length}`,
-      onReplayLine: (opts) => replay(opts, false),
-      onReplayWithCC: (opts) => replay(opts, true),
+      onReplayLine: isBroken() ? undefined : (opts) => replay(opts, false),
+      onReplayWithCC: isBroken() ? undefined : (opts) => replay(opts, true),
       onGraded(updatedClip) {
         const idx = clips.findIndex((c) => c.id === updatedClip.id);
         if (idx >= 0) {
@@ -1820,8 +1859,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         activeReplay = null;
         pendingSeek = null;
         if (ytController?.isReady?.()) {
-          let cur = ytController.getCurrentTime();
-          if (hasReplayed && interruptedAt != null) {
+          let cur = timeNow();
+          if (hasReplayed) {
             // A replay leaves the video somewhere else: pick up exactly where the quiz interrupted
             cur = interruptedAt;
             pendingSeek = { target: cur, expiresAt: Date.now() + 1200 };
@@ -1893,6 +1932,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function pollPlayback() {
     if (destroyed || !ytController || !ytController.isReady()) return;
+    // A player that broke down is back at 0:00, and the learner is not
+    if (hasFailed || (!pendingSeek && ytController.getPlayerState() === YT_STATE.UNSTARTED)) return;
 
     const rawTime = ytController.getCurrentTime();
     const nowMs = Date.now();
@@ -2265,7 +2306,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   function getSeekBase() {
     if (pendingSeek) return pendingSeek.target;
-    return ytController?.isReady() ? ytController.getCurrentTime() : currentTimeDisplay;
+    return timeNow();
   }
 
   const seekByDelta = (deltaSeconds) => seekToTime(getSeekBase() + deltaSeconds);
@@ -2388,6 +2429,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const clip = clips.find((c) => c.id === clipId);
     if (!clip) return;
 
+    if (action === 'quiz' || (action === 'seek' && isBroken())) {
+      triggerQuizForClip(clip, { resumeAfter: false });
+      return;
+    }
+
     if (action === 'seek') {
       const seekTarget = Math.max(0, clip.lineStart != null ? clip.lineStart : clip.timestamp);
       recentlyCompletedClipId = null;
@@ -2409,11 +2455,6 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       setDrawerOpen(false);
       ytController?.seekTo(seekTarget, true);
       ytController?.play();
-      return;
-    }
-
-    if (action === 'quiz') {
-      triggerQuizForClip(clip, { resumeAfter: false });
       return;
     }
 
@@ -2596,6 +2637,130 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     });
   });
 
+  /** Puts in a fresh player. After a failure everything around it stays: the place, the phrases asked, the open panel. */
+  async function loadPlayer(resumeTime) {
+    playerLoad?.abort();
+    playerLoad = new AbortController();
+    const { signal } = playerLoad;
+    ytController = null;
+    hasPlayed = false;
+    hasFailed = false;
+    loadingSince = null;
+    ytFallbackEl.hidden = true;
+    playbackHelpEl.hidden = true;
+    ytHolderEl.innerHTML = '<div id="yt-player-mount" class="yt-player-mount"></div>';
+    coverForStart();
+
+    // Before the player is there, so that it has no moment to say that the episode is at 0:00
+    for (const c of getActiveStops()) {
+      if (c.timestamp <= resumeTime) triggeredClipIds.add(c.id);
+    }
+    const holdPlace = () => {
+      pendingSeek = resumeTime > 0 ? { target: resumeTime, expiresAt: Date.now() + 1200 } : null;
+      lastPolledTime = resumeTime;
+      currentTimeDisplay = resumeTime;
+      showTime(resumeTime);
+    };
+    holdPlace();
+
+    try {
+      ytController = await createYouTubeController(container.querySelector('#yt-player-mount'), videoId, {
+        signal,
+        initialEnglishCC: englishCCEnabled,
+        initialMuted: playerMuted,
+        initialVolume: playerVolume,
+        initialPlaybackRate: playbackRatePref,
+        onStateChange: handlePlayerState,
+        onError: (code) =>
+          showFailure(
+            `YouTube couldn't play this video right now (error ${code}).`,
+            "If trying again doesn't help, the owner may not allow it outside YouTube."
+          ),
+      });
+      if (signal.aborted) return;
+
+      ytController.setPlaybackRate(playbackRatePref);
+
+      const ytTitle = ytController.getVideoTitle();
+      const ytDuration = ytController.getDuration();
+      const shouldUpdateTitle =
+        ytTitle && (!video.title || /^YouTube Video \(/.test(video.title));
+      if (shouldUpdateTitle || (ytDuration > 0 && ytDuration !== video.duration)) {
+        video = await saveVideo({
+          ...video,
+          title: shouldUpdateTitle ? ytTitle : video.title,
+          duration: ytDuration || video.duration || 0,
+        });
+        if (signal.aborted) return;
+        titleEl.textContent = String(video.title || '').replace(/\s*—\s*/g, ' · ');
+      }
+
+      holdPlace();
+      updateSubtitleDisplay(resumeTime);
+      updateSkipIntroButton(resumeTime);
+      updateNextQuizButton(resumeTime);
+      if (resumeTime > 0) ytController.seekTo(resumeTime, true);
+
+      // Coming from a Watch button, the choice is made: start. After a reload the browser wants a tap first.
+      if (!hasFailed && !isCardOpen() && (playWanted || navigator.userActivation?.hasBeenActive)) startPlayback();
+      startPolling();
+    } catch {
+      if (!signal.aborted) showFailure("Couldn't load the YouTube player.", 'Check your connection and try again.');
+    }
+  }
+
+  function handlePlayerState(state) {
+    const isReset = state === YT_STATE.UNSTARTED || state === YT_STATE.CUED;
+    if (!pendingSeek && !isReset) {
+      const t = ytController?.getCurrentTime() ?? currentTimeDisplay;
+      currentTimeDisplay = t;
+      showTime(t);
+      updateSubtitleDisplay(t);
+      updateSkipIntroButton(t);
+    }
+    if (state === YT_STATE.PLAYING) {
+      lastAdvanceAt = Date.now();
+      onVideoRunning();
+    } else if (state === YT_STATE.ENDED) {
+      showPoster('Watch again');
+    } else if (state === YT_STATE.UNSTARTED && hasPlayed) {
+      stepAside();
+    } else if (state === YT_STATE.BUFFERING && !hasPlayed && isAppleTouch && !startTimer) {
+      waitForStart();
+    }
+    watchBuffering(state === YT_STATE.BUFFERING);
+
+    if (state === YT_STATE.PLAYING) {
+      updatePlayPauseUI(true);
+      onIconStart();
+      if (barsShowing()) hideBarsAfter(BAR_IDLE_MS);
+      startSubtitleSyncLoop();
+    } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
+      updatePlayPauseUI(false);
+      onIconPause();
+      if (isPaused()) showBars({ top: true, bottom: true });
+      if (!activeReplay?.forceCC) {
+        stopSubtitleSyncLoop();
+      }
+      if (hasWatched()) {
+        saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration() || 0).catch(() => {});
+      }
+    }
+  }
+
+  function showFailure(message, hint) {
+    hasFailed = true;
+    clearStartTimer();
+    watchBuffering(false);
+    updatePlayPauseUI(false);
+    stepAside();
+    ytFallbackEl.hidden = false;
+    ytFallbackEl.innerHTML = `
+      <p>${escapeHtml(message)}</p>
+      <p class="muted-small">${escapeHtml(hint)} Meanwhile <strong>Phrases</strong> above still works, and so does the transcript in it.</p>
+      ${renderPlaybackActions()}`;
+  }
+
   async function init() {
     // Somebody who opens a shared link has nothing to watch with yet, so there it is worth a longer wait
     const hasLines = (await getTranscript(videoId).catch(() => null))?.lines?.length > 0;
@@ -2736,122 +2901,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       onImproved: showImprovedTiming,
     });
 
-    try {
-      // The API script can take seconds: never mount into the page that replaced this one
-      await loadYouTubeAPI();
-      if (destroyed) return;
-      ytController = await createYouTubeController(container.querySelector('#yt-player-mount'), videoId, {
-        initialEnglishCC: englishCCEnabled,
-        initialMuted: playerMuted,
-        initialVolume: playerVolume,
-        initialPlaybackRate: playbackRatePref,
-        onStateChange: (state) => {
-          if (destroyed) return;
-          const t = ytController?.getCurrentTime?.() ?? currentTimeDisplay;
-          if (!pendingSeek) {
-            currentTimeDisplay = t;
-            showTime(t);
-            updateSubtitleDisplay(t);
-            updateSkipIntroButton(t);
-          }
-          if (state === YT_STATE.PLAYING) {
-            lastAdvanceAt = Date.now();
-            onVideoRunning();
-          } else if (state === YT_STATE.ENDED) {
-            showPoster('Watch again');
-          } else if (state === YT_STATE.UNSTARTED && hasPlayed) {
-            stepAside();
-          } else if (state === YT_STATE.BUFFERING && !hasPlayed && isAppleTouch && !startTimer) {
-            waitForStart();
-          }
-
-          if (state === YT_STATE.PLAYING) {
-            updatePlayPauseUI(true);
-            onIconStart();
-            if (barsShowing()) hideBarsAfter(BAR_IDLE_MS);
-            startSubtitleSyncLoop();
-          } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
-            updatePlayPauseUI(false);
-            onIconPause();
-            if (isPaused()) showBars({ top: true, bottom: true });
-            if (!activeReplay?.forceCC) {
-              stopSubtitleSyncLoop();
-            }
-            if (hasWatched()) {
-              saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
-            }
-          }
-        },
-        onError: (code) => {
-          if (destroyed) return;
-          clearStartTimer();
-          stepAside();
-          ytFallbackEl.hidden = false;
-          ytFallbackEl.innerHTML = `
-            <p>YouTube couldn't play this video right now (error ${escapeHtml(code)}).</p>
-            <p class="muted-small">If trying again doesn't help, the owner may not allow it outside YouTube. You can still open <strong>Phrases</strong> above to practice this episode's phrases.</p>
-            ${renderPlaybackActions()}
-          `;
-        },
-      });
-      if (destroyed) return;
-
-      ytController?.setPlaybackRate?.(playbackRatePref);
-
-      const ytTitle = ytController?.getVideoTitle();
-      const ytDuration = ytController?.getDuration?.() || 0;
-      const shouldUpdateTitle =
-        ytTitle && (!video.title || /^YouTube Video \(/.test(video.title));
-      if (shouldUpdateTitle || (ytDuration > 0 && ytDuration !== video.duration)) {
-        video = await saveVideo({
-          ...video,
-          title: shouldUpdateTitle ? ytTitle : video.title,
-          duration: ytDuration || video.duration || 0,
-        });
-        if (!destroyed) titleEl.textContent = String(video.title || '').replace(/\s*—\s*/g, ' · ');
-      }
-
-      const resumeTime =
-        initialTime != null && Number.isFinite(initialTime) && initialTime >= 0
-          ? initialTime
-          : video?.lastPosition >= 15
-            ? video.lastPosition
-            : null;
-
-      if (resumeTime != null) {
-        // Mark stops before resume point as already passed so resuming mid-episode doesn't pop old quizzes
-        for (const c of clips) {
-          if (c.timestamp <= resumeTime) {
-            triggeredClipIds.add(c.id);
-          }
-        }
-        pendingSeek = { target: resumeTime, expiresAt: Date.now() + 1200 };
-        lastPolledTime = resumeTime;
-        currentTimeDisplay = resumeTime;
-        showTime(resumeTime);
-        updateSubtitleDisplay(resumeTime);
-        updateSkipIntroButton(resumeTime);
-        updateNextQuizButton(resumeTime);
-        ytController.seekTo(resumeTime, true);
-      } else {
-        const cur = ytController.getCurrentTime();
-        currentTimeDisplay = cur;
-        updateSkipIntroButton(cur);
-      }
-
-      // Coming from a Watch button, the choice is made: start. After a reload the browser wants a tap first.
-      if (playWanted || navigator.userActivation?.hasBeenActive) startPlayback();
-      startPolling();
-    } catch {
-      if (destroyed) return;
-      stepAside();
-      ytFallbackEl.hidden = false;
-      ytFallbackEl.innerHTML = `
-        <p>Couldn't load the YouTube player.</p>
-        <p class="muted-small">Check your connection and try again. You can still open <strong>Phrases</strong> above to practice its phrases.</p>
-        ${renderPlaybackActions()}
-      `;
-    }
+    isSetUp = true;
+    await loadPlayer(previewResumeTime);
   }
 
   init();
@@ -2871,6 +2922,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       clearStartTimer();
       window.clearInterval(stallTimer);
       window.clearTimeout(iconTimer);
+      window.clearTimeout(bufferingTimer);
       barObserver.disconnect();
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       setFullscreen(false);
@@ -2881,7 +2933,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       restoreReplayState();
       activeReplay = null;
       document.body.classList.remove('modal-open');
-      ytController?.destroy?.();
+      playerLoad?.abort();
       ytController = null;
     },
   };
