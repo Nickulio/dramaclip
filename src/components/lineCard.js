@@ -8,9 +8,9 @@ import { splitLine } from '../words.js';
 
 /**
  * One subtitle line, taken apart: tap a word for its meaning and put it in Review.
- * `line` is { text, start, end, english }. `onReplay` plays the line once more.
+ * `line` is { text, start, end, english }, and `phrases` are words to keep in one piece. `onReplay` plays the line once more.
  */
-export function openLineCard({ videoId, line, syllable = null, onReplay, onClose }) {
+export function openLineCard({ videoId, line, syllable = null, phrases = new Set(), onReplay, onClose }) {
   let closed = false;
   let lexicon = null;
   let words = splitLine(line.text);
@@ -170,7 +170,11 @@ export function openLineCard({ videoId, line, syllable = null, onReplay, onClose
     .then((loaded) => {
       if (closed) return;
       lexicon = loaded;
-      words = splitLine(line.text, (text) => Boolean(loaded.lookupWord(text)));
+      words = splitLine(
+        line.text,
+        (text) => Boolean(loaded.lookupWord(text)),
+        (text) => phrases.has(text) || Boolean(loaded.hsk[text] && loaded.lookupWord(text))
+      );
       selected = wordOfSyllable(syllable);
       renderWords();
       renderWord();

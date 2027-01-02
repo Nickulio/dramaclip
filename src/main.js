@@ -1,4 +1,7 @@
 import './styles.css';
+import './styles/watch.css';
+import './styles/learn.css';
+import './styles/discover.css';
 import { resetUserProgressForFreshStart } from './db.js';
 import { pageOfEpisode } from './series.js';
 import { initTheme } from './theme.js';
