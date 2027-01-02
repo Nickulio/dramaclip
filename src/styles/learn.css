@@ -206,3 +206,15 @@
 .deck-nothing .btn {
   min-height: 44px;
 }
+
+/* ---------- Words & Subtitles ---------- */
+
+@media (max-width: 600px) {
+  .study-mode-strip .study-mode-group {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .study-mode-strip .cc-pos-btn {
+    padding: 0 6px;
+  }
+}

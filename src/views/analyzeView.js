@@ -9,13 +9,17 @@ import {
   getTranscript,
   getVideo,
   listClipsForVideo,
+  getDeckCard,
   markWordKnown,
   replaceAutoClipsForVideo,
+  restoreDeckCard,
   saveTranscript,
   saveVideo,
   setSetting,
+  unmarkWordKnown,
 } from '../db.js';
 import { loadLexicalData } from '../dictionary.js';
+import { showToast } from '../components/toast.js';
 import { CAN_READ } from '../edition.js';
 import { CLOSE_LOOK_TIMING_VERSION } from '../closeLook.js';
 import { CAPTION_TIMING_VERSION } from '../episodeReader.js';
@@ -31,6 +35,9 @@ import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { keepImprovingTiming } from '../timing.js';
 import { escapeHtml, formatTime } from '../utils.js';
 import { probeVideo } from '../youtube.js';
+
+const MOST_SUBTITLE_BYTES = 5 * 1024 * 1024; // the longest episodes have less than half of one
+const TOO_BIG = 'That is too big to be the subtitles of one episode. Nothing was changed. Choose an .srt or .vtt file.';
 
 function highlightWordInSentence(sentence, word) {
   if (!sentence) return '';
@@ -50,7 +57,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   let lexicon = null;
   let targetCount = 15;
   let minSpacingSeconds = 90;
-  let studyMode = 'reading'; // 'reading' | 'listening'
+  let studyMode = 'reading'; // 'reading' | 'listening' | 'watching', as in the popup before an episode
   let spoilerFree = false;
   let ipadMode = false;
   let previewStops = [];
@@ -301,6 +308,10 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
                 <button type="button" class="cc-pos-btn" data-study-mode-btn="listening" aria-pressed="false">
                   ${icon('headphones', 14)}
                   <span>Listening</span>
+                </button>
+                <button type="button" class="cc-pos-btn" data-study-mode-btn="watching" aria-pressed="false">
+                  ${icon('play', 14)}
+                  <span>Just watch</span>
                 </button>
               </div>
             </div>
@@ -704,7 +715,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
 
     const startVerb = studyMode === 'listening' ? 'Start Listening' : 'Start Watching';
     footerStartLabel.textContent =
-      total > 0 ? `${startVerb} (${describeCount(total, ownClips.length)})` : startVerb;
+      total > 0 && studyMode !== 'watching' ? `${startVerb} (${describeCount(total, ownClips.length)})` : startVerb;
     const headerStartSpan = headerStartBtn.querySelector('span');
     if (headerStartSpan) headerStartSpan.textContent = startVerb;
 
@@ -988,13 +999,26 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     }
   }
 
+  function showSubtitleError(message) {
+    uploadParseErrorEl.textContent = message;
+    uploadParseErrorEl.hidden = false;
+  }
+
   async function handleSubtitleContent(rawText, source) {
     uploadParseErrorEl.hidden = true;
+    if (rawText.length > MOST_SUBTITLE_BYTES) {
+      showSubtitleError(TOO_BIG);
+      return;
+    }
     const lines = parseSrtOrVtt(rawText);
     if (!lines || lines.length === 0) {
-      uploadParseErrorEl.textContent =
-        "We couldn't find any timestamped lines in there. Try a standard .srt or .vtt file, or put times like 01:15 before each line.";
-      uploadParseErrorEl.hidden = false;
+      showSubtitleError(
+        "We couldn't find any timestamped lines in there. Try a standard .srt or .vtt file, or put times like 01:15 before each line."
+      );
+      return;
+    }
+    if (!CAN_READ && !lines.some((l) => hasChinese(l.text))) {
+      showSubtitleError('There is no Chinese in these subtitles. Choose a file with the Chinese lines. Nothing was changed.');
       return;
     }
     if (!lines.some((l) => hasChinese(l.text))) {
@@ -1084,11 +1108,14 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     const file = fileInput.files?.[0];
     if (!file) return;
     try {
+      if (file.size > MOST_SUBTITLE_BYTES) {
+        showSubtitleError(TOO_BIG);
+        return;
+      }
       const text = decodeSubtitleBytes(await file.arrayBuffer());
       await handleSubtitleContent(text, 'upload');
     } catch {
-      uploadParseErrorEl.textContent = "Couldn't read that file. Please try choosing it again.";
-      uploadParseErrorEl.hidden = false;
+      showSubtitleError("Couldn't read that file. Please try choosing it again.");
     } finally {
       fileInput.value = '';
     }
@@ -1109,7 +1136,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
   });
 
   parsePastedBtn.addEventListener('click', async () => {
-    await handleSubtitleContent(pasteInput.value, 'paste');
+    try {
+      await handleSubtitleContent(pasteInput.value, 'paste');
+    } catch {
+      showSubtitleError("Couldn't save these lines on this device. Please try again.");
+    }
   });
 
   skipToPlayerBtn.addEventListener('click', () => {
@@ -1174,8 +1205,11 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (studyModeDescEl) {
       studyModeDescEl.textContent = isListening
         ? 'Subtitles hidden on first pass. Ear-first context check, then replay the scene with CC.'
-        : 'Subtitles on. Low-stress reading, pinyin, and phrase quizzes.';
+        : studyMode === 'watching'
+          ? 'No quizzes. Tap a subtitle whenever you want to look up a word. The phrases below are kept for later.'
+          : 'Subtitles on. Low-stress reading, pinyin, and phrase quizzes.';
     }
+    footerSkipAllBtn.hidden = studyMode === 'watching';
     if (spoilerFreeToggleBtn) {
       spoilerFreeToggleBtn.hidden = !isListening;
       spoilerFreeToggleBtn.classList.toggle('is-active', isListening && spoilerFree);
@@ -1194,12 +1228,16 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     renderPreviewList();
   });
 
+  async function chooseMode(mode) {
+    studyMode = mode;
+    await setSetting('studyMode', mode === 'listening' ? 'listening' : 'reading');
+    await setSetting('quizModeEnabled', mode !== 'watching');
+  }
+
   studyModeBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const next = btn.dataset.studyModeBtn === 'listening' ? 'listening' : 'reading';
-      if (next === studyMode) return;
-      studyMode = next;
-      await setSetting('studyMode', studyMode);
+      if (btn.dataset.studyModeBtn === studyMode) return;
+      await chooseMode(btn.dataset.studyModeBtn);
       renderPreviewList();
     });
   });
@@ -1209,6 +1247,12 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     await setSetting('ipadMode', ipadMode);
     renderPreviewList();
   });
+
+  function putBack(stop) {
+    if (destroyed || previewStops.includes(stop)) return;
+    previewStops = [...previewStops, stop].sort((a, b) => a.timestamp - b.timestamp);
+    renderPreviewList();
+  }
 
   previewListEl.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-action]');
@@ -1245,6 +1289,8 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     if (action === 'mark-known') {
       if (btn.disabled) return;
       btn.disabled = true;
+      const card = await getDeckCard(stop.hanzi).catch(() => null);
+      const statsBefore = episodeStats && { ...episodeStats };
       try {
         await markWordKnown(stop.hanzi);
       } catch {
@@ -1270,27 +1316,40 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
         }
       }
       renderPreviewList();
+      showToast(`${stop.hanzi} won't come up again.`, {
+        onAction: async () => {
+          await unmarkWordKnown(stop.hanzi);
+          if (card) await restoreDeckCard(stop.hanzi, card);
+          if (statsBefore) episodeStats = statsBefore;
+          putBack(stop);
+        },
+      });
       return;
     }
 
     if (action === 'remove') {
       previewStops.splice(idx, 1);
       renderPreviewList();
+      showToast('Removed from this episode.', { onAction: () => putBack(stop) });
     }
   });
 
   headerStartBtn.addEventListener('click', () => saveAndWatch(previewStops));
   footerStartBtn.addEventListener('click', () => saveAndWatch(previewStops));
-  footerSkipAllBtn.addEventListener('click', () => saveAndWatch([]));
+  footerSkipAllBtn.addEventListener('click', async () => {
+    await chooseMode('watching'); // the phrases stay, for when quizzes are wanted again
+    await saveAndWatch(previewStops);
+  });
 
   // --- Boot flow ---
 
   async function init() {
-    const [savedVideo, savedCount, savedSpacing, savedStudyMode, savedIpadMode, savedReading, savedTr] = await Promise.all([
+    const [savedVideo, savedCount, savedSpacing, savedStudyMode, hasQuizzes, savedIpadMode, savedReading, savedTr] = await Promise.all([
       getVideo(videoId),
       getSetting('autoStopCount', 15),
       getSetting('minSpacingSeconds', 90),
       getSetting('studyMode', 'reading'),
+      getSetting('quizModeEnabled', true),
       getSetting('ipadMode', false),
       getSetting(ocrProgressKey, null),
       getTranscript(videoId),
@@ -1301,7 +1360,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
     syncThemeButton();
     targetCount = Number(savedCount) || 15;
     minSpacingSeconds = Number(savedSpacing) || 90;
-    studyMode = savedStudyMode === 'listening' ? 'listening' : 'reading';
+    studyMode = hasQuizzes === false ? 'watching' : savedStudyMode === 'listening' ? 'listening' : 'reading';
     ipadMode = savedIpadMode === true;
     syncStudyModeUI();
     // Settings allows any count from 5 to 30, so list the saved one if it is missing here

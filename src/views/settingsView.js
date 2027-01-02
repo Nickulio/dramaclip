@@ -1,4 +1,5 @@
 import { fitStops, getLevel, LEVELS } from '../level.js';
+import { MOST_BACKUP_BYTES, parseBackup } from '../backup.js';
 import { formatMinutes, readSummary } from '../studyLog.js';
 import { showToast } from '../components/toast.js';
 import { describePacing } from '../pacing.js';
@@ -877,14 +878,14 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
     const file = importInput.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const counts = await importAllData(parsed);
+      if (file.size > MOST_BACKUP_BYTES) throw new Error('That file is too big to be a Dramaclip backup. Nothing was changed.');
+      const counts = await importAllData(parseBackup(await file.text()));
       backupStatusEl.textContent = `Restored ${pluralize(counts.videos || 0, 'episode')}, ${pluralize(counts.reviewDeck || 0, 'review card')}, and ${pluralize(counts.knownWords || 0, 'known word')}.`;
       backupStatusEl.hidden = false;
       await refresh();
-    } catch {
-      backupStatusEl.textContent = "That file isn't a Dramaclip backup. Choose one you exported here.";
+    } catch (err) {
+      // The browser's own errors, such as a full disk, are no help to anybody
+      backupStatusEl.textContent = err instanceof DOMException ? "The backup couldn't be saved on this device. Nothing was changed." : err.message;
       backupStatusEl.hidden = false;
     } finally {
       importInput.value = '';
