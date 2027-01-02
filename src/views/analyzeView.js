@@ -1206,7 +1206,7 @@ export function renderAnalyzeView(container, { videoId, onBack, onStartWatching 
       studyModeDescEl.textContent = isListening
         ? 'Subtitles hidden on first pass. Ear-first context check, then replay the scene with CC.'
         : studyMode === 'watching'
-          ? 'No quizzes. Tap a subtitle whenever you want to look up a word. The phrases below are kept for later.'
+          ? 'Watch with subtitles. No quizzes. The phrases below are kept for later.'
           : 'Subtitles on. Low-stress reading, pinyin, and phrase quizzes.';
     }
     footerSkipAllBtn.hidden = studyMode === 'watching';

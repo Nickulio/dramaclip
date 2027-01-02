@@ -754,7 +754,7 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
   const MODE_TEXTS = {
     reading: 'Reading: subtitles on, with quizzes on phrases.',
     listening: 'Listening: subtitles off first, a question about the scene, then a replay with CC.',
-    watching: 'Just watch: no quizzes. Tap a subtitle to look up its words.',
+    watching: 'Just watch: watch with subtitles, no quizzes.',
   };
 
   function syncStudyModeUI(mode) {

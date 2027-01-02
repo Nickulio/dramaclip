@@ -21,7 +21,7 @@ const MODES = [
     name: 'Just watch',
     cta: 'Start watching',
     icon: 'play',
-    about: 'No quizzes. Tap a subtitle whenever you want to look up a word.',
+    about: 'Watch with subtitles. No quizzes.',
   },
 ];
 
