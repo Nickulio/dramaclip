@@ -795,6 +795,36 @@ button {
   z-index: 3;
 }
 
+.playback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.playback-actions a {
+  text-decoration: none;
+}
+
+.playback-help.paper-sheet {
+  animation: overlayFade 150ms ease-out;
+  position: absolute;
+  top: calc(var(--clear-t, var(--bar-t)) + 16px);
+  left: 50%;
+  z-index: 29;
+  width: min(420px, calc(100vw - 32px));
+  padding: 14px 18px;
+  transform: translateX(-50%);
+  text-align: center;
+  font-size: 0.92rem;
+}
+
+/* Until the episode's own settings are in, the controls would show the wrong ones */
+.immersive-shell.is-loading :is(.player-header-controls, .status-left, .status-right) {
+  visibility: hidden;
+}
+
 .player-status-bar {
   display: flex;
   align-items: center;
@@ -4094,6 +4124,11 @@ button {
 }
 
 /* ---------- Hero Featured Slider, Library Shelf, Drawer & Range Sliders ---------- */
+
+/* The page keeps its width when something opens over it and the scrollbar goes */
+html:has(.home-shell) {
+  scrollbar-gutter: stable;
+}
 
 body.drawer-open {
   overflow: hidden;

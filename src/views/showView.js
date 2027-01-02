@@ -14,6 +14,18 @@ const FILTERS = {
   new: { label: 'Not started', has: (video) => !isStarted(video), empty: 'You started every episode of this show.' },
 };
 
+const LAYOUT_KEY = 'dramaclip-episode-layout';
+function savedLayout() {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'grid' ? 'grid' : 'shelf';
+  } catch {
+    return 'shelf';
+  }
+}
+
+// How each show's page was left, for the way back from an episode
+const places = new Map();
+
 const pad = (n) => String(n).padStart(2, '0');
 const badgeOf = ({ num }) => `EP ${pad(num)}`;
 const titleOf = ({ title, num }) => title || `Episode ${num}`;
@@ -235,14 +247,15 @@ function renderDrawer(show) {
 }
 
 /** Everything about one show: its episodes, and a few phrases from it. */
-export function renderShowView(container, { showId, onNavigate, onOpenVideo, onAnalyzeVideo }) {
+export function renderShowView(container, { showId, isReturning = false, onNavigate, onOpenVideo, onAnalyzeVideo }) {
   let destroyed = false;
   let show = null;
   let videos = new Map(); // what is saved on this device, by video
-  let filter = 'all';
-  let layout = 'shelf';
-  let slide = 0;
-  let phrase = 0;
+  const place = (isReturning && places.get(showId)) || {};
+  let filter = place.filter || 'all';
+  let layout = savedLayout();
+  let slide = place.slide || 0;
+  let phrase = place.phrase || 0;
   let isPinyinShown = false;
   let chooser = null;
   let releaseDrawerFocus = null;
@@ -289,6 +302,10 @@ export function renderShowView(container, { showId, onNavigate, onOpenVideo, onA
     find('#hero-slide-index').textContent = `${pad(slide + 1)} / ${pad(count)}`;
     find('#hero-prev-btn').disabled = slide === 0;
     find('#hero-next-btn').disabled = slide === count - 1;
+    // The ones out of sight are out of reach for the Tab key too
+    [...track.children].forEach((el, i) => {
+      el.inert = i !== slide;
+    });
     findAll('[data-hero-goto]').forEach((btn, i) => {
       btn.classList.toggle('is-active', i === slide);
       btn.setAttribute('aria-selected', String(i === slide));
@@ -325,7 +342,8 @@ export function renderShowView(container, { showId, onNavigate, onOpenVideo, onA
     const grid = find('#video-grid');
     const shown = show.episodes.map(describeEpisode).filter(FILTERS[filter].has);
     grid.className = layout === 'shelf' ? 'video-shelf' : 'video-grid';
-    find('#library-count').textContent = show.episodes.length === 1 ? '1 episode' : `${show.episodes.length} episodes`;
+    const total = show.episodes.length === 1 ? '1 episode' : `${show.episodes.length} episodes`;
+    find('#library-count').textContent = filter === 'all' ? total : `${shown.length} of ${total}`;
     findAll('[data-filter]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.filter === filter);
       btn.setAttribute('aria-selected', String(btn.dataset.filter === filter));
@@ -457,6 +475,11 @@ export function renderShowView(container, { showId, onNavigate, onOpenVideo, onA
     },
     '[data-layout]': (el) => {
       layout = el.dataset.layout;
+      try {
+        localStorage.setItem(LAYOUT_KEY, layout);
+      } catch {
+        // Private browsing: it lasts until the page is left
+      }
       find('#video-grid').scrollLeft = 0;
       renderEpisodes();
     },
@@ -514,19 +537,27 @@ export function renderShowView(container, { showId, onNavigate, onOpenVideo, onA
     }
     find('#show-page').innerHTML = renderPage(show);
     drawerEl.innerHTML = renderDrawer(show);
-    showSlide(0, false);
-    renderEpisodes();
+    showSlide(slide, false);
     if (show.phrases?.length > 0) {
       find('#phrase-spotlight').hidden = false;
       renderPhrase();
     }
     await refresh();
+    if (destroyed) return;
+    jumpTo(find('#hero-slider-track'), slide * find('#hero-slider-track').clientWidth);
+    jumpTo(find('#video-grid'), place.shelfLeft || 0);
+    window.scrollTo({ top: place.scrollY || 0, behavior: 'instant' });
   }
+
+  const jumpTo = (el, left) => el.scrollTo({ left, behavior: 'instant' });
 
   init();
 
   return {
     destroy() {
+      if (show) {
+        places.set(showId, { filter, slide, phrase, scrollY: window.scrollY, shelfLeft: find('#video-grid').scrollLeft });
+      }
       destroyed = true;
       window.clearTimeout(scrollTimer);
       window.removeEventListener('keydown', handleKeydown);

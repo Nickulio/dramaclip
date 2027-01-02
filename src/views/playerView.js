@@ -31,6 +31,8 @@ const BAR_LEAVE_MS = 500; // full screen: how long a bar stays after the pointer
 const EDGE_ZONE_PX = 110; // full screen: how close to an edge brings its bar in
 const STALL_MS = 3000;
 const START_WAIT_MS = 4000;
+const HELP_WAIT_MS = 10000;
+const STARTED_AFTER_SECONDS = 5;
 const YOUTUBE_ICON_MS = 4500;
 const CENTER_REACH_PX = 48;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
@@ -274,7 +276,7 @@ function detectIntroWindows(lines) {
   return [];
 }
 
-export function renderPlayerView(container, { videoId, initialTime = null, onBack, onAnalyze }) {
+export function renderPlayerView(container, { videoId, initialTime = null, onBack, onAnalyze, onRetry }) {
   let video = null;
   let clips = [];
   let listeningStops = [];
@@ -310,6 +312,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let quizMarksHtml = '';
   let videoCovered = true;
   let lastRawTime = -1;
+  let watchedSeconds = 0; // on this visit, with the picture moving
   let lastAdvanceAt = 0;
   let isPlayingState = false;
   let drawerOpen = false;
@@ -336,7 +339,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     getTheme() === 'dark' ? 'Switch to light paper' : 'Switch to dark paper';
 
   container.innerHTML = `
-    <div class="immersive-shell" id="immersive-shell" data-sub-pos="center">
+    <div class="immersive-shell is-loading" id="immersive-shell" data-sub-pos="center">
       <!-- Full-viewport edge-to-edge YouTube stage (no native YouTube fullscreen) -->
       <div class="immersive-video-stage">
         <!-- YouTube is far wider than this frame, so its title, share and logo land outside. The picture and captions stay. -->
@@ -349,12 +352,15 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             <img id="video-poster-img" alt="" />
             <span class="btn btn-primary video-poster-cta">
               ${icon('play', 18)}
-              <span id="video-poster-label">Play</span>
+              <span id="video-poster-label">Loading…</span>
             </span>
           </button>
         </div>
         <div id="yt-player-fallback" class="yt-player-fallback" hidden></div>
       </div>
+
+      <!-- Comes up when the video has been loading for a while. YouTube stays visible behind it, in case it is asking for something -->
+      <div id="playback-help" class="playback-help paper-sheet" role="status" hidden></div>
 
       <!-- Sits over the video once it has started, so YouTube never sees the pointer and shows none of its own buttons -->
       <div id="video-cover" class="video-cover" hidden></div>
@@ -673,6 +679,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const jumpNextQuizBtn = container.querySelector('#jump-next-quiz-btn');
   const jumpNextQuizTime = container.querySelector('#jump-next-quiz-time');
   const ytFallbackEl = container.querySelector('#yt-player-fallback');
+  const playbackHelpEl = container.querySelector('#playback-help');
 
   const drawerBackdropEl = container.querySelector('#stops-drawer-backdrop');
   const drawerSubtitleEl = container.querySelector('#drawer-subtitle');
@@ -876,6 +883,44 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const dy = e.clientY - (box.top + box.height / 2);
     return Math.hypot(dx, dy) <= CENTER_REACH_PX;
   }
+
+  // --- When the video will not come ---
+
+  let loadingSince = null;
+
+  const renderPlaybackActions = () => `
+    <div class="playback-actions">
+      <button type="button" class="btn btn-primary btn-sm" data-retry-video>${icon('refresh-cw', 15)}<span>Try again</span></button>
+      <a class="btn btn-secondary btn-sm" data-open-youtube target="_blank" rel="noopener noreferrer"
+        href="https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&t=${Math.floor(currentTimeDisplay)}s">
+        ${icon('external-link', 15)}<span>Open on YouTube</span>
+      </a>
+    </div>`;
+
+  /** An ad counts as playing, so this only speaks up when nothing at all is happening. */
+  function watchForStall() {
+    const isReady = Boolean(ytController?.isReady());
+    const state = isReady ? ytController.getPlayerState() : YT_STATE.UNSTARTED;
+    const isLoading =
+      !isReady ||
+      // On iPad it may simply be waiting for a tap
+      state === YT_STATE.BUFFERING || (playWanted && !isAppleTouch && !hasPlayed && state !== YT_STATE.PLAYING && state !== YT_STATE.PAUSED);
+    if (!isLoading || activeModal) loadingSince = null;
+    else loadingSince ??= Date.now();
+    const needsHelp = loadingSince !== null && Date.now() - loadingSince > HELP_WAIT_MS && ytFallbackEl.hidden;
+    if (needsHelp !== playbackHelpEl.hidden) return;
+    playbackHelpEl.hidden = !needsHelp;
+    if (needsHelp) {
+      playbackHelpEl.innerHTML = `<p>The video is taking a while. It could be your connection, or YouTube itself.</p>${renderPlaybackActions()}`;
+    }
+  }
+
+  // On its own clock: the player may never get as far as being ready
+  const stallTimer = window.setInterval(watchForStall, 1000);
+
+  shellEl.addEventListener('click', (e) => {
+    if (e.target.closest('[data-retry-video]')) onRetry?.(currentTimeDisplay);
+  });
 
   function clearStartTimer() {
     window.clearTimeout(startTimer);
@@ -1700,6 +1745,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     }
   }
 
+  // Looking around in an episode does not start it
+  const hasWatched = () => watchedSeconds >= STARTED_AFTER_SECONDS;
+
   function pollPlayback() {
     if (destroyed || !ytController || !ytController.isReady()) return;
 
@@ -1708,6 +1756,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     // "Playing" with a clock that stands still is an ad: step aside until the episode moves again
     if (rawTime !== lastRawTime) {
+      const moved = rawTime - lastRawTime;
+      if (moved > 0 && moved < 2.5 && ytController.isPlaying()) watchedSeconds += moved;
       lastRawTime = rawTime;
       lastAdvanceAt = nowMs;
       if (!videoCovered && ytController.isPlaying()) onVideoRunning();
@@ -1739,7 +1789,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     }
 
     // Periodically save playback progress (every 5s) so reopening an episode resumes where you left off
-    if (!pendingSeek && nowTime >= 5 && nowMs - lastSavedProgressAt >= 5000) {
+    if (!pendingSeek && hasWatched() && nowTime >= 5 && nowMs - lastSavedProgressAt >= 5000) {
       lastSavedProgressAt = nowMs;
       saveVideoProgress(videoId, nowTime, ytController.getDuration()).catch(() => {});
     }
@@ -2477,6 +2527,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
     updateQuizToggleUI();
     updateCaptionsUI();
+    shellEl.classList.remove('is-loading');
     updateSkipIntroButton(previewResumeTime);
     updateSubtitleDisplay(previewResumeTime);
     stopImproving = keepImprovingTiming(videoId, {
@@ -2525,7 +2576,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             if (!activeReplay?.forceCC) {
               stopSubtitleSyncLoop();
             }
-            saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
+            if (hasWatched()) {
+              saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
+            }
           }
         },
         onError: (code) => {
@@ -2535,7 +2588,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           ytFallbackEl.hidden = false;
           ytFallbackEl.innerHTML = `
             <p>YouTube couldn't play this video right now (error ${escapeHtml(code)}).</p>
-            <p class="muted-small">Go back to the Library and open it again. If it still won't play, the owner may not allow it outside YouTube. You can still open <strong>Stops</strong> above to practice this episode's phrases.</p>
+            <p class="muted-small">If trying again doesn't help, the owner may not allow it outside YouTube. You can still open <strong>Stops</strong> above to practice this episode's phrases.</p>
+            ${renderPlaybackActions()}
           `;
         },
       });
@@ -2593,7 +2647,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       ytFallbackEl.hidden = false;
       ytFallbackEl.innerHTML = `
         <p>Couldn't load the YouTube player.</p>
-        <p class="muted-small">Check your connection, go back to the Library, and open this episode again. You can still open <strong>Stops</strong> above to practice its phrases.</p>
+        <p class="muted-small">Check your connection and try again. You can still open <strong>Stops</strong> above to practice its phrases.</p>
+        ${renderPlaybackActions()}
       `;
     }
   }
@@ -2606,12 +2661,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       stopImproving?.();
       document.removeEventListener('click', handleDocumentClick);
       window.removeEventListener('keydown', handleKeydown);
-      if (currentTimeDisplay >= 5 && !pendingSeek) {
+      if (hasWatched() && currentTimeDisplay >= 5 && !pendingSeek) {
         saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
       }
       unsubTheme();
       clearBarTimer();
       clearStartTimer();
+      window.clearInterval(stallTimer);
       window.clearTimeout(iconTimer);
       barObserver.disconnect();
       document.removeEventListener('fullscreenchange', handleFullscreenChange);

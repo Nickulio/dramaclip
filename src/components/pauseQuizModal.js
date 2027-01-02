@@ -729,12 +729,11 @@ export function openPauseQuizModal({
       stopVoiceRecognition();
 
       const typed = answerInput.value.trim();
+      // An empty box is a slip, not a missed phrase
       if (!typed) {
-        enterTeachCard({
-          userAnswer: '',
-          verdict: 'unknown',
-          feedback: 'Take a quick look at the meaning and how it sounded in the line.',
-        });
+        updateMicButtonUI();
+        setVoiceStatus(`Write your guess first, or tap "${dontKnowBtn.textContent.trim()}".`);
+        answerInput.focus();
         return;
       }
 

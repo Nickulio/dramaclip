@@ -1,3 +1,4 @@
+import { describePacing } from '../pacing.js';
 import { renderAppHeader } from '../components/appNav.js';
 import { analyzeTranscript } from '../analyzer.js';
 import {
@@ -82,7 +83,7 @@ export function renderSettingsView(container, { onNavigate }) {
             <span id="settings-saved-note" class="muted-count" role="status" aria-live="polite" hidden>Saved</span>
           </div>
           <p id="pacing-summary-line" class="muted-small editorial-intro">
-            About one quiz every 3 min in a 45-min episode. Moving a slider picks new phrases for episodes that have subtitles; ones you already answered or added stay.
+            Moving a slider picks new phrases for episodes that have subtitles; ones you already answered or added stay.
           </p>
 
           <div class="settings-rows">
@@ -90,9 +91,9 @@ export function renderSettingsView(container, { onNavigate }) {
               <div class="settings-slider-top">
                 <div>
                   <label class="settings-label" for="setting-stop-count">Phrases per episode</label>
-                  <p class="muted-small">How many pause cards Dramaclip picks across each episode (15 recommended for full cdramas).</p>
+                  <p class="muted-small">The most quizzes an episode gets. A long gap below can mean fewer (15 works well for full episodes).</p>
                 </div>
-                <span id="setting-stop-count-value" class="slider-live-value">15 phrases</span>
+                <span id="setting-stop-count-value" class="slider-live-value">Up to 15</span>
               </div>
               <div class="editorial-range-wrap">
                 <div class="editorial-range-track">
@@ -327,8 +328,8 @@ export function renderSettingsView(container, { onNavigate }) {
   function updatePacingSummary() {
     if (!pacingSummaryEl) return;
     const count = Math.max(5, Math.min(30, Number(stopCountInput.value) || 15));
-    const avgMin = Math.max(1, Math.round((45 / count) * 10) / 10);
-    pacingSummaryEl.textContent = `About one quiz every ${avgMin} min in a 45-min episode. Moving a slider picks new phrases for episodes that have subtitles; ones you already answered or added stay.`;
+const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
+    pacingSummaryEl.textContent = `${describePacing(count, gap)} Moving a slider picks new phrases for episodes that have subtitles; ones you already answered or added stay.`;
   }
 
   let repickSeq = 0;
@@ -407,7 +408,7 @@ export function renderSettingsView(container, { onNavigate }) {
   function syncStopSliderUI(val) {
     const num = Math.max(5, Math.min(30, Number(val) || 15));
     stopCountInput.value = String(num);
-    stopCountValueEl.textContent = `${num} phrases`;
+    stopCountValueEl.textContent = `Up to ${num}`;
     const pct = ((num - 5) / 25) * 100;
     stopCountFillEl.style.width = `${pct}%`;
     updatePacingSummary();

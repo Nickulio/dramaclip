@@ -26,8 +26,12 @@ appRoot.addEventListener(
 );
 let activeView = null;
 let newVersionReady = false;
+let wasInEpisode = false;
+// Each page decides where it starts. The browser would put the scroll position of one page on another.
+window.history.scrollRestoration = 'manual';
 
-function mountRoute() {
+/** `startAt` opens the episode at another moment than its address says. */
+function mountRoute({ startAt = null } = {}) {
   if (newVersionReady) {
     window.location.reload();
     return;
@@ -36,6 +40,9 @@ function mountRoute() {
     activeView.destroy?.();
     activeView = null;
   }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  const isReturning = wasInEpisode;
+  wasInEpisode = /^#\/video\//.test(window.location.hash);
 
   const rawHash = window.location.hash || '#/';
   const [hashPath, hashQuery = ''] = rawHash.split('?');
@@ -58,7 +65,8 @@ function mountRoute() {
     const initialTime = tParam !== null && tParam !== '' ? Number(tParam) : null;
     activeView = renderPlayerView(appRoot, {
       videoId,
-      initialTime: Number.isFinite(initialTime) ? initialTime : null,
+      initialTime: startAt ?? (Number.isFinite(initialTime) ? initialTime : null),
+      onRetry: (time) => mountRoute({ startAt: time }),
       onBack: () => navigate(pageOfEpisode(videoId)),
       onAnalyze: () => navigate(`#/video/${videoId}/analyze`),
     });
@@ -81,7 +89,7 @@ function mountRoute() {
       onAnalyzeVideo: (videoId) => navigate(`#/video/${videoId}/analyze`),
     };
     activeView = showMatch
-      ? renderShowView(appRoot, { showId: decodeURIComponent(showMatch[1]), ...actions })
+      ? renderShowView(appRoot, { showId: decodeURIComponent(showMatch[1]), isReturning, ...actions })
       : renderHomeView(appRoot, actions);
   }
 }
@@ -94,7 +102,7 @@ function navigate(hash) {
   }
 }
 
-window.addEventListener('hashchange', mountRoute);
+window.addEventListener('hashchange', () => mountRoute());
 
 async function boot() {
   let needsFreshReset = false;
