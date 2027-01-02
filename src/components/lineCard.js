@@ -11,7 +11,7 @@ import { splitLine } from '../words.js';
  * `line` is { text, start, end, english }, and `phrases` are words to keep in one piece. `onReplay` plays the line once
  * more, and is null when there is no video to play it.
  */
-export function openLineCard({ videoId, line, syllable = null, phrases = new Set(), onReplay, onClose }) {
+export function openLineCard({ videoId, line, syllable = null, phrases = new Set(), closeLabel = 'Keep watching', onReplay, onClose }) {
   let closed = false;
   let lexicon = null;
   let words = splitLine(line.text);
@@ -29,14 +29,14 @@ export function openLineCard({ videoId, line, syllable = null, phrases = new Set
           <h2 class="flashcard-kicker">Words in this line</h2>
           <span class="flashcard-time">${formatTime(line.start)}</span>
         </div>
-        <button type="button" class="icon-btn" data-close aria-label="Close and keep watching">${icon('x', 17)}</button>
+        <button type="button" class="icon-btn" data-close aria-label="${closeLabel}">${icon('x', 17)}</button>
       </div>
       <div class="line-words" lang="zh-CN"></div>
       ${line.english ? `<p class="line-english">${escapeHtml(line.english)}</p>` : ''}
       <div class="line-word" aria-live="polite"></div>
       <div class="line-card-actions">
         ${onReplay ? `<button type="button" class="btn btn-secondary" data-replay>${icon('repeat', 16)}<span>Replay line</span></button>` : ''}
-        <button type="button" class="btn btn-primary" data-close><span>Keep watching</span>${icon('arrow-right', 16)}</button>
+        <button type="button" class="btn btn-primary" data-close><span>${closeLabel}</span>${icon('arrow-right', 16)}</button>
       </div>
     </div>`;
   const wordsEl = backdrop.querySelector('.line-words');

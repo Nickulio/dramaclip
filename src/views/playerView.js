@@ -657,9 +657,23 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           </div>
 
           <div id="clips-list" class="clips-list drawer-clips-list" data-drawer-page="phrases"></div>
-          <div id="transcript-panel" class="transcript-panel" data-drawer-page="transcript" hidden></div>
+          <div id="drawer-transcript" class="drawer-transcript" data-drawer-page="transcript" hidden>
+            <button type="button" id="side-transcript-btn" class="btn btn-secondary btn-sm side-transcript-btn">
+              ${icon('panel-right', 15)}
+              <span>Keep it beside the video</span>
+            </button>
+            <div id="transcript-panel" class="transcript-panel"></div>
+          </div>
         </aside>
       </div>
+
+      <!-- On a wide screen the transcript can stay open here, and the video makes room for it -->
+      <aside id="side-transcript" class="side-transcript" aria-label="Transcript" hidden>
+        <div class="side-transcript-head">
+          <h2 class="modal-title">Transcript</h2>
+          <button type="button" id="side-transcript-close" class="icon-btn" aria-label="Close the transcript">${icon('x', 17)}</button>
+        </div>
+      </aside>
     </div>
   `;
 
@@ -832,7 +846,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   shellEl.addEventListener('pointermove', (e) => {
     hasMouse = e.pointerType !== 'touch';
-    if (!isFullscreen || !hasMouse) return;
+    if (!isFullscreen || !hasMouse || e.target.closest('.side-transcript')) return;
     isDragging = e.buttons !== 0 && barsShowing();
     const top = e.clientY <= Math.max(EDGE_ZONE_PX, topBarEl.offsetHeight + 16);
     const bottom = e.clientY >= window.innerHeight - Math.max(EDGE_ZONE_PX, bottomBarEl.offsetHeight + 16);
@@ -1076,24 +1090,30 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   // --- Looking up words ---
 
   /** Pauses, opens the words of a line, and goes on from the same place afterwards. */
-  function openWords(line, { syllable = null, resumeAt = null } = {}) {
+  function openWords(line, { syllable = null } = {}) {
     if (activeModal) return;
     const wasPlaying = Boolean(ytController?.isPlaying?.());
     setCCMenuOpen(false);
-    setDrawerOpen(false);
     ytController?.pause();
     activeModal = openLineCard({
       videoId,
       line,
       syllable,
-      onReplay: isBroken() ? null : () => playLine(line),
+      closeLabel: drawerOpen ? 'Back to transcript' : 'Keep watching',
+      onReplay: isBroken()
+        ? null
+        : () => {
+            setDrawerOpen(false);
+            playLine(line);
+          },
       onClose: ({ isReplay }) => {
         activeModal = null;
         if (destroyed) return;
         lastSubtitleText = '';
         updateSubtitleDisplay(currentTimeDisplay);
         updateSkipIntroButton(currentTimeDisplay);
-        if (!isReplay && (wasPlaying || resumeAt !== null)) ytController?.play();
+        document.body.classList.toggle('modal-open', drawerOpen);
+        if (!isReplay && wasPlaying) ytController?.play();
       },
     });
     updateSubtitleDisplay(currentTimeDisplay);
@@ -1126,7 +1146,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     );
   });
 
-  const transcriptPanel = createTranscriptPanel(container.querySelector('#transcript-panel'), {
+  const transcriptRoot = container.querySelector('#transcript-panel');
+  const sideEl = container.querySelector('#side-transcript');
+  const drawerTabsEl = container.querySelector('.drawer-tabs');
+  const transcriptPanel = createTranscriptPanel(transcriptRoot, {
     onPlay: (line) => {
       if (isBroken()) {
         openWords(line);
@@ -1148,13 +1171,43 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     container.querySelectorAll('[data-drawer-page]').forEach((el) => {
       el.hidden = el.dataset.drawerPage !== tab;
     });
-    if (tab !== 'transcript') return;
+    followTranscript({ isOpening: true });
+  }
+  let drawerTab = 'phrases';
+
+  /** Marks the line being said, when the transcript is somewhere to be seen. */
+  function followTranscript({ isOpening = false } = {}) {
+    if (sideEl.hidden && !(drawerOpen && drawerTab === 'transcript')) return;
     // A thousand lines: only put together once somebody looks at them
     if (panelLines !== transcriptLines) transcriptPanel.setLines(transcriptLines, englishLines);
     panelLines = transcriptLines;
-    transcriptPanel.follow(currentTimeDisplay - subtitleSyncOffset, true);
+    transcriptPanel.follow(currentTimeDisplay - subtitleSyncOffset, isOpening);
   }
-  let drawerTab = 'phrases';
+
+  /** In the drawer, or beside the video when that is wanted and there is room. */
+  const wideScreen = window.matchMedia('(min-width: 1100px)');
+  let wantsSideTranscript = false;
+  function placeTranscript() {
+    const isBeside = wantsSideTranscript && wideScreen.matches;
+    if (isBeside === !sideEl.hidden) return;
+    sideEl.hidden = !isBeside;
+    shellEl.classList.toggle('has-side', isBeside);
+    drawerTabsEl.hidden = isBeside;
+    (isBeside ? sideEl : container.querySelector('#drawer-transcript')).append(transcriptRoot);
+    if (isBeside) showDrawerTab('phrases');
+    followTranscript({ isOpening: true });
+  }
+  wideScreen.addEventListener('change', placeTranscript);
+
+  function setSideTranscript(isWanted) {
+    wantsSideTranscript = isWanted;
+    setSetting('sideTranscript', isWanted);
+    setDrawerOpen(false);
+    placeTranscript();
+  }
+  container.querySelector('#side-transcript-btn').addEventListener('click', () => setSideTranscript(true));
+  container.querySelector('#side-transcript-close').addEventListener('click', () => setSideTranscript(false));
+
   container.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
     btn.addEventListener('click', () => showDrawerTab(btn.dataset.drawerTab));
   });
@@ -1713,6 +1766,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     replayControlsEl.hidden = false;
     replayLabelEl.textContent = `Replaying ${formatTime(activeReplay.start)} to ${formatTime(activeReplay.end)}`;
     openDrawerBtn.disabled = true;
+    sideEl.inert = true;
     quizToggleBtn.disabled = true;
     syncSpeedUI();
     showBars({ bottom: true });
@@ -1722,6 +1776,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     shellEl.classList.remove('is-replaying');
     replayControlsEl.hidden = true;
     openDrawerBtn.disabled = false;
+    sideEl.inert = false;
     quizToggleBtn.disabled = false;
     setCCMenuOpen(false);
   }
@@ -1985,6 +2040,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     updateSubtitleDisplay(nowTime);
     updateSkipIntroButton(nowTime);
     updateNextQuizButton(nowTime);
+    followTranscript();
 
     // Reset triggered stops if user sought back past them (keep the just-completed stop suppressed
     // until playback actually passes it or the user explicitly rewinds via seek controls)
@@ -2787,6 +2843,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       savedPlaybackRate,
       savedSubSize,
       savedSubBack,
+      savedSideTranscript,
       cachedTr,
     ] = await Promise.all([
       getVideo(videoId),
@@ -2806,6 +2863,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       getSetting('playerPlaybackRate', 1),
       getSetting('subtitleSize', 'medium'),
       getSetting('subtitleBack', 'solid'),
+      getSetting('sideTranscript', false),
       getTranscript(videoId),
     ]);
     if (destroyed) return;
@@ -2896,6 +2954,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     shellEl.classList.remove('is-loading');
     updateSkipIntroButton(previewResumeTime);
     updateSubtitleDisplay(previewResumeTime);
+    wantsSideTranscript = savedSideTranscript === true;
+    placeTranscript();
     stopImproving = keepImprovingTiming(videoId, {
       getPosition: () => currentTimeDisplay,
       onImproved: showImprovedTiming,
@@ -2918,6 +2978,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
       }
       unsubTheme();
+      wideScreen.removeEventListener('change', placeTranscript);
       clearBarTimer();
       clearStartTimer();
       window.clearInterval(stallTimer);
