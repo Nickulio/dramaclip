@@ -1,8 +1,11 @@
 import { getLevel, LEVELS, wordsOutside } from '../level.js';
+import { formatMinutes, readSummary } from '../studyLog.js';
+import { showToast } from '../components/toast.js';
 import { describePacing } from '../pacing.js';
 import { renderAppHeader } from '../components/appNav.js';
 import { analyzeTranscript } from '../analyzer.js';
 import {
+  listReviewDeck,
   markTranscriptsStale,
   exportAllData,
   getKnownWordsSet,
@@ -79,10 +82,29 @@ export function renderSettingsView(container, { onNavigate }) {
           </div>
         </section>
 
-        <section class="settings-section">
+        <section class="settings-section" aria-label="Your progress">
           <div class="section-header">
-            <h2 class="section-title">Episode Pacing</h2>
-            <span id="settings-saved-note" class="muted-count" role="status" aria-live="polite" hidden>Saved</span>
+            <h2 class="section-title">Your Progress</h2>
+            <span id="progress-total" class="muted-count"></span>
+          </div>
+          <div id="progress-body"></div>
+        </section>
+
+        <nav class="settings-nav" aria-label="Settings">
+          ${[
+            ['learning', 'Learning'],
+            ['video', 'Video & subtitles'],
+            ['writing', 'Writing'],
+            ['ai', 'Offline AI'],
+            ['data', 'Your data'],
+          ]
+            .map(([id, label]) => `<button type="button" class="btn btn-ghost btn-sm" data-jump="settings-${id}">${escapeHtml(label)}</button>`)
+            .join('')}
+        </nav>
+
+        <section id="settings-learning" class="settings-section">
+          <div class="section-header">
+            <h2 class="section-title">Learning</h2>
           </div>
           <p id="pacing-summary-line" class="muted-small editorial-intro">
             Moving a slider picks new phrases for episodes that have subtitles; ones you already answered or added stay.
@@ -165,6 +187,7 @@ export function renderSettingsView(container, { onNavigate }) {
               <div class="cc-pos-group study-mode-group" role="group" aria-label="Default study mode">
                 <button type="button" class="cc-pos-btn is-active" data-setting-study-mode="reading" aria-pressed="true">Reading</button>
                 <button type="button" class="cc-pos-btn" data-setting-study-mode="listening" aria-pressed="false">Listening</button>
+                <button type="button" class="cc-pos-btn" data-setting-study-mode="watching" aria-pressed="false">Just watch</button>
               </div>
             </div>
 
@@ -181,6 +204,60 @@ export function renderSettingsView(container, { onNavigate }) {
               </div>
             </div>
 
+          </div>
+        </section>
+
+        <section id="settings-video" class="settings-section">
+          <div class="section-header">
+            <h2 class="section-title">Video &amp; Subtitles</h2>
+          </div>
+          <div class="settings-rows">
+            <div class="settings-row">
+              <div>
+                <span class="settings-label">Overlay position</span>
+                <p class="muted-small">Where the pinyin and Chinese overlays sit on the video. Center keeps them clear of YouTube&rsquo;s captions.</p>
+              </div>
+              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Default subtitle overlay position">
+                <button type="button" class="cc-pos-btn" data-setting-sub-pos="top" aria-pressed="false">Top</button>
+                <button type="button" class="cc-pos-btn is-active" data-setting-sub-pos="center" aria-pressed="true">Center</button>
+                <button type="button" class="cc-pos-btn" data-setting-sub-pos="low" aria-pressed="false">Low</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div>
+                <span class="settings-label">Overlay size</span>
+                <p class="muted-small">How big the pinyin and Chinese on the video are.</p>
+              </div>
+              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Overlay size" data-choice="subtitleSize">
+                <button type="button" class="cc-pos-btn" data-value="small" aria-pressed="false">S</button><button type="button" class="cc-pos-btn" data-value="medium" aria-pressed="false">M</button><button type="button" class="cc-pos-btn" data-value="large" aria-pressed="false">L</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div>
+                <span class="settings-label">Overlay background</span>
+                <p class="muted-small">What is behind the words.</p>
+              </div>
+              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Overlay background" data-choice="subtitleBack">
+                <button type="button" class="cc-pos-btn" data-value="solid" aria-pressed="false">Solid</button><button type="button" class="cc-pos-btn" data-value="light" aria-pressed="false">Light</button><button type="button" class="cc-pos-btn" data-value="none" aria-pressed="false">None</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div>
+                <span class="settings-label">Playback speed</span>
+                <p class="muted-small">For every episode, until you change it.</p>
+              </div>
+              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Playback speed" data-choice="playerPlaybackRate">
+                <button type="button" class="cc-pos-btn" data-value="0.5" aria-pressed="false">0.5×</button><button type="button" class="cc-pos-btn" data-value="0.75" aria-pressed="false">0.75×</button><button type="button" class="cc-pos-btn" data-value="1" aria-pressed="false">1×</button><button type="button" class="cc-pos-btn" data-value="1.25" aria-pressed="false">1.25×</button><button type="button" class="cc-pos-btn" data-value="1.5" aria-pressed="false">1.5×</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="settings-writing" class="settings-section">
+          <div class="section-header">
+            <h2 class="section-title">Writing</h2>
+          </div>
+          <div class="settings-rows">
             <div class="settings-row">
               <div>
                 <span class="settings-label">iPad &amp; Apple Pencil Mode</span>
@@ -199,24 +276,22 @@ export function renderSettingsView(container, { onNavigate }) {
 
             <div class="settings-row">
               <div>
-                <span class="settings-label">Overlay position</span>
-                <p class="muted-small">Where the pinyin and Chinese overlays sit on the video. Center keeps them clear of YouTube&rsquo;s captions.</p>
+                <span class="settings-label">Start writing with</span>
+                <p class="muted-small">Trace shows the character to go over. From memory gives you an empty box.</p>
               </div>
-              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Default subtitle overlay position">
-                <button type="button" class="cc-pos-btn" data-setting-sub-pos="top" aria-pressed="false">Top</button>
-                <button type="button" class="cc-pos-btn is-active" data-setting-sub-pos="center" aria-pressed="true">Center</button>
-                <button type="button" class="cc-pos-btn" data-setting-sub-pos="low" aria-pressed="false">Low</button>
+              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Start writing with" data-choice="writingMode">
+                <button type="button" class="cc-pos-btn" data-value="trace" aria-pressed="false">Trace</button><button type="button" class="cc-pos-btn" data-value="memory" aria-pressed="false">From memory</button>
               </div>
             </div>
           </div>
         </section>
 
-        <section class="settings-section">
+        <section id="settings-ai" class="settings-section">
           <div class="section-header">
-            <h2 class="section-title">Answer Check</h2>
+            <h2 class="section-title">Offline AI</h2>
           </div>
           <p class="muted-small editorial-intro">
-            Your answers are checked by an AI on this device. Nothing you type is sent anywhere.
+            Your answers are checked by an AI on this device. Nothing you type is sent anywhere. <span id="ai-storage"></span>
           </p>
           <div class="settings-rows">
             <div class="settings-row">
@@ -224,19 +299,19 @@ export function renderSettingsView(container, { onNavigate }) {
                 <span class="settings-label">Checks your answers</span>
                 <p class="muted-small">Comes by itself with your first quiz (90 MB, once).</p>
               </div>
-              <span id="small-ai-status" class="muted-count"></span>
+              <div id="small-ai-status" class="ai-status"></div>
             </div>
             <div class="settings-row">
               <div>
                 <span class="settings-label">Tutor</span>
                 <p id="tutor-about" class="muted-small">Checks more sharply and comments on what you wrote. Comes by itself with your first quiz too (470 MB, once).</p>
               </div>
-              <span id="tutor-status" class="muted-count"></span>
+              <div id="tutor-status" class="ai-status"></div>
             </div>
           </div>
         </section>
 
-        <section class="settings-section">
+        <section id="settings-data" class="settings-section">
           <div class="section-header">
             <h2 class="section-title">Backup &amp; Restore</h2>
           </div>
@@ -316,7 +391,6 @@ export function renderSettingsView(container, { onNavigate }) {
   const ipadModeBtn = container.querySelector('#setting-ipad-mode');
   const ipadModeLabel = container.querySelector('#setting-ipad-mode-label');
   const subPosBtns = [...container.querySelectorAll('[data-setting-sub-pos]')];
-  const savedNoteEl = container.querySelector('#settings-saved-note');
   let studyMode = 'reading';
   let listeningGapSeconds = 45;
   let ipadMode = false;
@@ -342,7 +416,6 @@ export function renderSettingsView(container, { onNavigate }) {
     if (!destroyed) flashSaved('Saved. Each episode gets new phrases when you open it');
   });
 
-  let savedTimer = null;
   let knownStatusTimer = null;
   let feedbackStatusTimer = null;
 
@@ -446,12 +519,83 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
   }
 
   function flashSaved(label = 'Saved') {
-    savedNoteEl.textContent = label;
-    savedNoteEl.hidden = false;
-    if (savedTimer) window.clearTimeout(savedTimer);
-    savedTimer = window.setTimeout(() => {
-      if (!destroyed) savedNoteEl.hidden = true;
-    }, 1800);
+    showToast(label);
+  }
+
+  // --- Settings that are one choice out of a few ---
+
+  const CHOICES = { subtitleSize: 'medium', subtitleBack: 'solid', playerPlaybackRate: 1, writingMode: 'trace' };
+  const choiceGroups = [...container.querySelectorAll('[data-choice]')];
+
+  async function syncChoice(group) {
+    const value = String(await getSetting(group.dataset.choice, CHOICES[group.dataset.choice]));
+    group.querySelectorAll('[data-value]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.value === value);
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === value));
+    });
+  }
+
+  choiceGroups.forEach((group) =>
+    group.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-value]');
+      if (!btn) return;
+      const { choice } = group.dataset;
+      await setSetting(choice, typeof CHOICES[choice] === 'number' ? Number(btn.dataset.value) : btn.dataset.value);
+      await syncChoice(group);
+      flashSaved('Saved');
+    })
+  );
+
+  container.querySelector('.settings-nav').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-jump]')?.dataset.jump;
+    if (id) container.querySelector(`#${id}`).scrollIntoView({ block: 'start' });
+  });
+
+  // --- Progress ---
+
+  async function renderProgress() {
+    const [{ week, total, answers, accuracy }, deck] = await Promise.all([readSummary(), listReviewDeck()]);
+    if (destroyed) return;
+    const most = Math.max(60, ...week.map((day) => day.seconds));
+    const weak = deck.filter((card) => card.lastRating === 'again').slice(0, 8);
+    container.querySelector('#progress-total').textContent = answers > 0 || total.seconds > 0 ? `${formatMinutes(total.seconds)} watched in all` : '';
+    container.querySelector('#progress-body').innerHTML =
+      answers === 0 && total.seconds === 0
+        ? '<p class="muted-small">Watch an episode and your week shows up here: time watched, how your quizzes went, and the words to go over again.</p>'
+        : `
+      <div class="progress-grid">
+        <div>
+          <h3 class="progress-heading">Minutes watched, last 7 days</h3>
+          <ol class="week-bars">
+            ${week
+              .map(({ date, seconds }) => {
+                const minutes = Math.round(seconds / 60);
+                const name = date.toLocaleDateString('en-US', { weekday: 'long' });
+                return `<li aria-label="${name}: ${minutes} minutes">
+                  <span class="week-value">${minutes || ''}</span>
+                  <span class="week-bar" style="height:${Math.round((seconds / most) * 72)}px"></span>
+                  <span class="week-day">${name.slice(0, 2)}</span>
+                </li>`;
+              })
+              .join('')}
+          </ol>
+        </div>
+        <div>
+          <h3 class="progress-heading">Quiz answers</h3>
+          <p class="progress-big">${accuracy === null ? 'None yet' : `${accuracy}% right`}</p>
+          <p class="muted-small">${total.right} right, ${total.almost} almost, ${total.missed} missed</p>
+        </div>
+        <div>
+          <h3 class="progress-heading">Go over these again</h3>
+          ${
+            weak.length > 0
+              ? `<p class="weak-words" lang="zh-CN">${weak.map((card) => `<span title="${escapeHtml(card.meaning || '')}">${escapeHtml(card.hanzi)}</span>`).join('')}</p>
+                 <button type="button" class="btn btn-secondary btn-sm" id="weak-review-btn">Open Review</button>`
+              : '<p class="muted-small">Nothing you missed last time. Nice.</p>'
+          }
+        </div>
+      </div>`;
+    container.querySelector('#weak-review-btn')?.addEventListener('click', () => onNavigate('#/review'));
   }
 
   function flashKnownStatus(message) {
@@ -538,19 +682,20 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
       .join('');
   }
 
+  const MODE_TEXTS = {
+    reading: 'Reading: subtitles on, with quizzes on phrases.',
+    listening: 'Listening: subtitles off first, a question about the scene, then a replay with CC.',
+    watching: 'Just watch: no quizzes. Tap a subtitle to look up its words.',
+  };
+
   function syncStudyModeUI(mode) {
-    studyMode = mode === 'listening' ? 'listening' : 'reading';
+    studyMode = MODE_TEXTS[mode] ? mode : 'reading';
     studyModeBtns.forEach((btn) => {
       const active = btn.dataset.settingStudyMode === studyMode;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
-    if (studyModeDescEl) {
-      studyModeDescEl.textContent =
-        studyMode === 'listening'
-          ? 'Listening: subtitles off first, scene context check, then replay with CC.'
-          : 'Reading: subtitles on with low-stress phrase checks.';
-    }
+    studyModeDescEl.textContent = MODE_TEXTS[studyMode];
   }
 
   function syncListenGapUI(sec) {
@@ -601,7 +746,10 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
 
     syncStopSliderUI(countSetting || 15);
     syncGapSliderUI(gapSecondsToIndex(spacingSetting || 90));
-    syncStudyModeUI(savedStudyMode);
+    syncStudyModeUI((await getSetting('quizModeEnabled', true)) === false ? 'watching' : savedStudyMode);
+    await Promise.all(choiceGroups.map(syncChoice));
+    await renderProgress();
+    if (destroyed) return;
     syncListenGapUI(savedListenGap);
     syncIpadUI(savedIpadMode);
     syncSubPosUI(savedSubPos);
@@ -637,10 +785,10 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
 
   studyModeBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const next = btn.dataset.settingStudyMode === 'listening' ? 'listening' : 'reading';
-      syncStudyModeUI(next);
-      await setSetting('studyMode', studyMode);
-      flashSaved(studyMode === 'listening' ? 'Listening Mode default' : 'Reading Mode default');
+      syncStudyModeUI(btn.dataset.settingStudyMode);
+      await setSetting('studyMode', studyMode === 'listening' ? 'listening' : 'reading');
+      await setSetting('quizModeEnabled', studyMode !== 'watching');
+      flashSaved('Saved');
     });
   });
 
@@ -653,22 +801,59 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
     });
   });
 
-  const stateLabel = ({ state, progress }) =>
-    ({ loading: `Downloading ${progress}%`, ready: 'Ready', failed: 'Could not be loaded' })[state] || '';
-  const stopStatuses = [
-    smallAi.onStatus((status) => {
-      container.querySelector('#small-ai-status').textContent = stateLabel(status);
-    }),
-    tutor.onStatus((status) => {
-      container.querySelector('#tutor-status').textContent = stateLabel(status);
-    }),
+  // --- Offline AI ---
+
+  const AIS = [
+    { ai: smallAi, el: container.querySelector('#small-ai-status'), file: 'nli-deberta' },
+    { ai: tutor, el: container.querySelector('#tutor-status'), file: 'Qwen' },
   ];
 
-  canHaveTutor().then((isPossible) => {
-    if (isPossible || destroyed) return;
-    container.querySelector('#tutor-about').textContent =
-      'Comments on what you wrote. Only on laptops and tablets that are strong enough for it.';
+  /** Whether its files are in the browser already, from an earlier visit. */
+  async function isDownloaded(file) {
+    try {
+      const keys = await (await caches.open('transformers-cache')).keys();
+      return keys.some(({ url }) => url.includes(file) && /\.onnx/.test(url));
+    } catch {
+      return false;
+    }
+  }
+
+  const stopStatuses = AIS.map(({ ai, el, file }) => {
+    let isHere = false;
+    let isImpossible = false;
+    const render = ({ state, progress }) => {
+      const text = isImpossible
+        ? 'Not on this device'
+        : {
+            loading: isHere ? 'Starting…' : `Downloading ${progress}%`,
+            ready: 'Ready',
+            failed: 'Could not be loaded. It tries again with your next quiz',
+            off: isHere ? 'Downloaded, starts with your next quiz' : 'Not downloaded yet',
+          }[state];
+      const hasBar = state === 'loading' && !isHere;
+      el.innerHTML = `<span>${text}</span>${hasBar ? `<span class="ai-bar" role="progressbar" aria-valuenow="${progress}" aria-valuemin="0" aria-valuemax="100"><span style="width:${progress}%"></span></span>` : ''}`;
+    };
+    isDownloaded(file).then((found) => {
+      isHere = found;
+      render(ai.status());
+    });
+    if (ai === tutor) {
+      canHaveTutor().then((isPossible) => {
+        if (isPossible || destroyed) return;
+        isImpossible = true;
+        render(ai.status());
+        container.querySelector('#tutor-about').textContent =
+          'Comments on what you wrote. Only on laptops and tablets that are strong enough for it.';
+      });
+    }
+    return ai.onStatus(render);
   });
+
+  navigator.storage?.estimate?.().then(({ usage, quota }) => {
+    if (destroyed || !quota) return;
+    const gb = (bytes) => (bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
+    container.querySelector('#ai-storage').textContent = `Dramaclip uses ${gb(usage)} on this device, and up to ${gb(quota)} is free for it.`;
+  }).catch(() => {});
 
   ipadModeBtn.addEventListener('click', async () => {
     syncIpadUI(!ipadMode);
@@ -779,7 +964,6 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
     destroy() {
       destroyed = true;
       stopStatuses.forEach((stop) => stop());
-      if (savedTimer) window.clearTimeout(savedTimer);
       if (knownStatusTimer) window.clearTimeout(knownStatusTimer);
       if (feedbackStatusTimer) window.clearTimeout(feedbackStatusTimer);
       navCtrl.destroy();

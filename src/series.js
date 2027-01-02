@@ -20,6 +20,7 @@ const DAY = 24 * 60 * 60 * 1000;
 let catalog = null; // { at, series }, as this session last heard
 
 export const isNew = (series) => Date.now() - Date.parse(series.updatedAt) < NEW_DAYS * DAY;
+export const formatDay = (date) => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 export const pageOfSeries = ({ id }) => `#/show/${encodeURIComponent(id)}`;
 export const thumbnailOf = (videoId, size = 'hqdefault') => `https://img.youtube.com/vi/${videoId}/${size}.jpg`;
 export const episodeTag = ({ num }) => `EP${String(num).padStart(2, '0')}`;

@@ -1,10 +1,11 @@
 import { renderAppHeader } from '../components/appNav.js';
-import { COLOPHON, isStarted, renderEpisodeCard } from '../components/episodeCard.js';
+import { COLOPHON, isFinished, isStarted, renderEpisodeCard } from '../components/episodeCard.js';
 import { openModeChooser } from '../components/modeChooser.js';
-import { deleteVideo, listVideosWithClipCounts } from '../db.js';
+import { deleteVideo, listVideosWithClipCounts, markTranscriptsStale, setSetting } from '../db.js';
 import { CAN_READ } from '../edition.js';
 import { icon } from '../icons.js';
-import { episodeTag, findEpisode, isNew, listSeries, openEpisode, pageOfSeries, thumbnailOf } from '../series.js';
+import { getLevel, LEVELS } from '../level.js';
+import { episodeTag, findEpisode, formatDay, isNew, listSeries, openEpisode, pageOfSeries, thumbnailOf } from '../series.js';
 import { escapeHtml, formatTime } from '../utils.js';
 
 const countEpisodes = (count) => (count === 1 ? '1 episode' : `${count} episodes`);
@@ -21,6 +22,15 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
     <div class="home-shell">
       ${header.html}
       <main class="home-main">
+        <section id="intro" class="intro" aria-label="How it works" hidden></section>
+
+        <section id="continue-section" class="library-section" aria-label="Continue watching" hidden>
+          <div class="section-header">
+            <h2 class="section-title">Continue Watching</h2>
+          </div>
+          <div id="continue-list" class="continue-list"></div>
+        </section>
+
         <section class="library-section" aria-label="Shows">
           <div class="section-header library-header">
             <div class="library-header-left">
@@ -45,81 +55,92 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   const navCtrl = header.bind(container);
   const countEl = container.querySelector('#show-count');
   const showListEl = container.querySelector('#show-list');
+  const introEl = container.querySelector('#intro');
+  const continueSection = container.querySelector('#continue-section');
   const ownSection = container.querySelector('#own-section');
   const ownGrid = container.querySelector('#own-grid');
 
-  /** The episode of this show that was watched last and is not over yet. */
-  function findUnfinished(series) {
-    const started = videos
-      .map((video) => ({ video, episode: series.episodes.find((ep) => ep.videoId === video.id) }))
-      .filter(({ video, episode }) => episode && isStarted(video) && !(video.lastPosition > episode.duration - 60));
-    return started.sort((a, b) => (b.video.updatedAt || 0) - (a.video.updatedAt || 0))[0] || null;
+  /** What was begun in any show, the latest first. An episode that is over gives way to the next one. */
+  function findContinues() {
+    const byId = new Map(videos.map((video) => [video.id, video]));
+    return list
+      .map((series) => {
+        const last = series.episodes
+          .map((episode, i) => ({ i, video: byId.get(episode.videoId) }))
+          .filter(({ video }) => video && (isStarted(video) || video.finishedAt))
+          .sort((a, b) => (b.video.updatedAt || 0) - (a.video.updatedAt || 0))[0];
+        if (!last) return null;
+        const episode = series.episodes[last.i + (isFinished(last.video) ? 1 : 0)];
+        return episode && { series, episode, video: byId.get(episode.videoId), at: last.video.updatedAt || 0 };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 3);
   }
 
-  const describeProgress = ({ video, episode }) => `Continue ${episodeTag(episode)} · ${formatTime(video.lastPosition)}`;
-
-  function renderLeadShow(series) {
-    const { name, hanzi, cast, note, episodes } = series;
-    const [{ videoId }] = episodes;
-    const unfinished = findUnfinished(series);
-    const page = escapeHtml(pageOfSeries(series));
+  function renderContinue({ series, episode, video }, isFirst) {
+    const isBegun = Boolean(video) && isStarted(video);
+    const percent = isBegun ? Math.max(3, Math.round((video.lastPosition / (video.duration || episode.duration)) * 100)) : 0;
     return `
-      <article class="starter-card show-lead">
-        <button type="button" class="starter-thumb-btn" data-page="${page}" aria-label="Open ${escapeHtml(name)}">
-          <img
-            class="starter-thumb"
-            src="${escapeHtml(thumbnailOf(videoId, 'maxresdefault'))}"
-            data-fallback="${escapeHtml(thumbnailOf(videoId))}"
-            alt=""
-          />
-        </button>
-        <div class="starter-body">
-          <div class="starter-kicker-row">
-            ${isNew(series) ? '<span class="tag tag-accent">New episodes</span>' : ''}
-            <span class="muted-small">${escapeHtml([countEpisodes(episodes.length), cast].filter(Boolean).join(' · '))}</span>
-          </div>
-          <h3 class="starter-hanzi" ${hanzi ? 'lang="zh-CN"' : ''}>${escapeHtml(hanzi || name)}</h3>
-          ${hanzi ? `<p class="starter-english">${escapeHtml(name)}</p>` : ''}
-          ${note ? `<p class="starter-note">${escapeHtml(note)}</p>` : ''}
-          <div class="starter-actions">
-            <button type="button" class="btn btn-primary" data-page="${page}">
-              <span>Choose an episode</span>
-              ${icon('arrow-right', 16)}
-            </button>
-            ${
-              unfinished
-                ? `<button type="button" class="btn btn-secondary" data-continue="${escapeHtml(unfinished.video.id)}">
-                    ${icon('play', 15)}
-                    <span>${escapeHtml(describeProgress(unfinished))}</span>
-                  </button>`
-                : ''
-            }
-          </div>
-        </div>
-      </article>
-    `;
+      <button type="button" class="continue-card" data-continue="${escapeHtml(episode.videoId)}">
+        <span class="video-thumb-wrap">
+          <img class="video-thumb" src="${escapeHtml(thumbnailOf(episode.videoId))}" alt="" />
+          ${percent ? `<span class="video-resume-track" aria-hidden="true"><span class="video-resume-fill" style="width:${percent}%"></span></span>` : ''}
+        </span>
+        <span class="continue-body">
+          <span class="continue-title">${escapeHtml(series.name)}</span>
+          <span class="muted-small">Episode ${episode.num}${isBegun ? ` · ${formatTime(video.lastPosition)} of ${formatTime(video.duration || episode.duration)}` : ' · next up'}</span>
+          <span class="btn ${isFirst ? 'btn-primary' : 'btn-secondary'} btn-sm">${icon('play', 14)}<span>${isBegun ? 'Continue' : 'Watch'}</span></span>
+        </span>
+      </button>`;
   }
 
   function renderShow(series) {
-    const { name, hanzi, episodes } = series;
-    const unfinished = findUnfinished(series);
+    const { name, hanzi, cast, note, episodes } = series;
+    const [{ videoId }] = episodes;
     return `
-      <article class="video-item">
-        <button type="button" class="video-card-open" data-page="${escapeHtml(pageOfSeries(series))}">
-          <div class="video-thumb-wrap">
-            <img class="video-thumb" src="${escapeHtml(thumbnailOf(episodes[0].videoId))}" alt="" loading="lazy" />
-          </div>
-          <div class="video-item-body">
-            <h3 class="show-hanzi" ${hanzi ? 'lang="zh-CN"' : ''}>${escapeHtml(hanzi || name)}</h3>
-            ${hanzi ? `<p class="show-name">${escapeHtml(name)}</p>` : ''}
-            <p class="show-meta">
-              ${isNew(series) ? '<span class="tag tag-accent">New</span>' : ''}
-              <span>${escapeHtml(unfinished ? describeProgress(unfinished) : countEpisodes(episodes.length))}</span>
-            </p>
-          </div>
+      <article class="show-card">
+        <button type="button" class="show-card-open" data-page="${escapeHtml(pageOfSeries(series))}">
+          <span class="video-thumb-wrap">
+            <img
+              class="video-thumb"
+              src="${escapeHtml(thumbnailOf(videoId, 'maxresdefault'))}"
+              data-fallback="${escapeHtml(thumbnailOf(videoId))}"
+              alt=""
+            />
+          </span>
+          <span class="show-card-body">
+            <span class="starter-kicker-row">
+              ${isNew(series) ? `<span class="tag tag-accent">New ${formatDay(series.updatedAt)}</span>` : ''}
+              <span class="muted-small">${escapeHtml([countEpisodes(episodes.length), cast].filter(Boolean).join(' · '))}</span>
+            </span>
+            <span class="show-card-hanzi" ${hanzi ? 'lang="zh-CN"' : ''}>${escapeHtml(hanzi || name)}</span>
+            ${hanzi ? `<span class="show-card-name">${escapeHtml(name)}</span>` : ''}
+            ${note ? `<span class="show-card-note">${escapeHtml(note)}</span>` : ''}
+            <span class="show-card-cta">See episodes ${icon('arrow-right', 15)}</span>
+          </span>
         </button>
-      </article>
-    `;
+      </article>`;
+  }
+
+  /** For somebody who has never watched anything here. */
+  function renderIntro() {
+    return `
+      <div class="intro-text">
+        <h2 class="intro-title">Learn Mandarin from real Chinese dramas</h2>
+        <ol class="intro-steps">
+          <li><strong>Watch.</strong> Pick a show. Pinyin and English are already there.</li>
+          <li><strong>Guess.</strong> Every few minutes it pauses on a phrase people really say.</li>
+          <li><strong>Remember.</strong> What you miss comes back in Review, right before you forget it.</li>
+        </ol>
+      </div>
+      <div class="intro-level">
+        <label class="settings-label" for="intro-level-select">How much Chinese do you know?</label>
+        <select id="intro-level-select" class="text-input">
+          ${LEVELS.map(({ level, label }) => `<option value="${level}">${level ? label : 'Not sure, show me everything'}</option>`).join('')}
+        </select>
+        <p class="muted-small">Quizzes will fit that level. You can change it in Settings.</p>
+      </div>`;
   }
 
   /** Episodes that are not part of a show: added by the learner, before or in the owner's own copy. */
@@ -145,11 +166,20 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   async function refresh() {
     [list, videos] = await Promise.all([listSeries(), listVideosWithClipCounts()]);
     if (destroyed) return;
-    const [lead, ...others] = list;
+    const continues = findContinues();
+    continueSection.hidden = continues.length === 0;
+    container.querySelector('#continue-list').innerHTML = continues.map((item, i) => renderContinue(item, i === 0)).join('');
+    const isNewcomer = list.length > 0 && !videos.some((video) => isStarted(video) || video.finishedAt);
+    if (isNewcomer && introEl.hidden) {
+      introEl.innerHTML = renderIntro();
+      introEl.querySelector('select').value = String(await getLevel());
+    }
+    introEl.hidden = !isNewcomer;
     countEl.textContent = list.length === 1 ? '1 show' : `${list.length} shows`;
-    showListEl.innerHTML = lead
-      ? `${renderLeadShow(lead)}${others.length > 0 ? `<div class="video-grid">${others.map(renderShow).join('')}</div>` : ''}`
-      : `<div class="empty-state">
+    showListEl.innerHTML =
+      list.length > 0
+        ? list.map(renderShow).join('')
+        : `<div class="empty-state">
           <div class="empty-hanzi" lang="zh-CN">开始看剧</div>
           <p class="empty-title">The shows could not be loaded</p>
           <p class="empty-desc">Check your connection and open Dramaclip again.</p>
@@ -172,12 +202,18 @@ export function renderHomeView(container, { onNavigate, onOpenVideo, onAnalyzeVi
   }
 
   showListEl.addEventListener('click', (e) => {
-    const continueBtn = e.target.closest('[data-continue]');
-    if (continueBtn) watch(continueBtn.dataset.continue);
-    else {
-      const page = e.target.closest('[data-page]')?.dataset.page;
-      if (page) onNavigate(page);
-    }
+    const page = e.target.closest('[data-page]')?.dataset.page;
+    if (page) onNavigate(page);
+  });
+
+  continueSection.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-continue]');
+    if (card) watch(card.dataset.continue);
+  });
+
+  introEl.addEventListener('change', async (e) => {
+    await setSetting('hskLevel', Number(e.target.value));
+    await markTranscriptsStale();
   });
 
   ownGrid.addEventListener('click', async (e) => {

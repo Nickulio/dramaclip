@@ -1,34 +1,36 @@
 import { renderAppHeader } from '../components/appNav.js';
-import { COLOPHON, countPhrases, isStarted, renderEpisodeCard } from '../components/episodeCard.js';
+import { COLOPHON, countPhrases, isFinished, isStarted, renderEpisodeCard } from '../components/episodeCard.js';
 import { openModeChooser } from '../components/modeChooser.js';
 import { deleteVideo, listVideosWithClipCounts } from '../db.js';
 import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
-import { episodeTag, isNew, listSeries, openEpisode, thumbnailOf } from '../series.js';
+import { episodeTag, formatDay, isNew, listSeries, openEpisode, thumbnailOf } from '../series.js';
 import { escapeHtml, formatTime } from '../utils.js';
 
 const SLIDES = 3;
 const FILTERS = {
   all: { label: 'All', has: () => true },
-  started: { label: 'Started', has: isStarted, empty: 'Episodes you started show up here, ready to continue.' },
-  new: { label: 'Not started', has: (video) => !isStarted(video), empty: 'You started every episode of this show.' },
+  started: { label: 'Started', has: (video) => isStarted(video) && !isFinished(video), empty: 'Episodes you started show up here, ready to continue.' },
+  new: { label: 'Not started', has: (video) => !isStarted(video) && !isFinished(video), empty: 'You started every episode of this show.' },
+  done: { label: 'Watched', has: isFinished, empty: 'Episodes you watched to the end show up here.' },
 };
 
 const LAYOUT_KEY = 'dramaclip-episode-layout';
 function savedLayout() {
   try {
-    return localStorage.getItem(LAYOUT_KEY) === 'grid' ? 'grid' : 'shelf';
+    return localStorage.getItem(LAYOUT_KEY) === 'shelf' ? 'shelf' : 'grid';
   } catch {
-    return 'shelf';
+    return 'grid';
   }
 }
 
 // How each show's page was left, for the way back from an episode
 const places = new Map();
 
+const glide = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+
 const pad = (n) => String(n).padStart(2, '0');
 const badgeOf = ({ num }) => `EP ${pad(num)}`;
-const titleOf = ({ title, num }) => title || `Episode ${num}`;
 const describeLength = ({ duration }) => (duration > 0 ? formatTime(duration) : 'Full episode');
 
 function highlight(sentence, word) {
@@ -51,7 +53,7 @@ const renderArrows = (id, what) => `
 function renderSlide(show, episode, i) {
   const { name, hanzi, cast, note, playlistUrl, episodes } = show;
   const isLead = i === 0;
-  const kicker = isLead ? (isNew(show) ? 'New episodes' : '') : `Episode ${pad(episode.num)}`;
+  const kicker = isLead ? (episode.num > 1 ? `Up next: episode ${episode.num}` : isNew(show) ? `New ${formatDay(show.updatedAt)}` : '') : `Episode ${pad(episode.num)}`;
   const english = isLead ? (hanzi ? name : '') : `${name} · ${episodeTag(episode)}`;
   const about = isLead ? note : episode.title;
   return `
@@ -86,7 +88,7 @@ function renderSlide(show, episode, i) {
             ${icon('play', 16)}
             <span data-watch-label="${escapeHtml(episode.videoId)}">Watch ${episodeTag(episode)}</span>
           </button>
-          <button type="button" class="btn btn-secondary" data-open-drawer aria-expanded="false" aria-controls="episode-drawer">
+          <button type="button" class="btn btn-ghost" data-open-drawer aria-expanded="false" aria-controls="episode-drawer">
             <span>All ${episodes.length} episodes</span>
             ${icon('chevron-right', 15)}
           </button>
@@ -96,8 +98,8 @@ function renderSlide(show, episode, i) {
   `;
 }
 
-function renderPage(show) {
-  const slides = show.episodes.slice(0, SLIDES);
+function renderPage(show, firstSlide) {
+  const slides = show.episodes.slice(firstSlide, firstSlide + SLIDES);
   return `
     <div class="show-back-row">
       <button type="button" class="btn btn-ghost btn-sm" data-page="#/">
@@ -222,7 +224,8 @@ function renderDrawer(show) {
           <div class="starter-ep-row">
             <span class="starter-ep-num">${badgeOf(episode)}</span>
             <div class="starter-ep-info">
-              <span class="starter-ep-title" ${episode.title ? 'lang="zh-CN"' : ''}>${escapeHtml(titleOf(episode))}</span>
+              <span class="starter-ep-title">Episode ${episode.num}</span>
+              ${episode.title ? `<span class="video-item-subtitle" lang="zh-CN">${escapeHtml(episode.title)}</span>` : ''}
               <span class="starter-ep-meta">${escapeHtml(`${describeLength(episode)} · ${countPhrases(episode.phraseCount)}`)}</span>
             </div>
             <button type="button" class="btn btn-secondary btn-sm starter-ep-btn" data-watch="${escapeHtml(episode.videoId)}" aria-label="Open episode ${episode.num}">
@@ -293,6 +296,16 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
     });
   }
 
+  /** The episode to go on with: the one begun last, or the one after the last that was watched. */
+  function findNext() {
+    const seen = show.episodes
+      .map((episode, i) => ({ i, video: videos.get(episode.videoId) }))
+      .filter(({ video }) => video && (isStarted(video) || video.finishedAt))
+      .sort((a, b) => (b.video.updatedAt || 0) - (a.video.updatedAt || 0))[0];
+    if (!seen) return 0;
+    return Math.min(seen.i + (isFinished(seen.video) ? 1 : 0), show.episodes.length - 1);
+  }
+
   // --- Featured ---
 
   function showSlide(next, isScrolling = true) {
@@ -310,7 +323,7 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
       btn.classList.toggle('is-active', i === slide);
       btn.setAttribute('aria-selected', String(i === slide));
     });
-    if (isScrolling) track.scrollTo({ left: slide * track.clientWidth, behavior: 'smooth' });
+    if (isScrolling) track.scrollTo({ left: slide * track.clientWidth, behavior: glide() });
   }
 
   function updateWatchLabels() {
@@ -329,7 +342,9 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
     const saved = videos.get(episode.videoId);
     return {
       id: episode.videoId,
-      title: titleOf(episode),
+      title: `Episode ${episode.num}`,
+      subtitle: episode.title,
+      finishedAt: saved?.finishedAt || null,
       badge: badgeOf(episode),
       clipCount: saved?.clipCount || episode.phraseCount,
       lastPosition: saved?.lastPosition || 0,
@@ -452,8 +467,8 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
   const clicks = {
     '#hero-prev-btn': () => showSlide(slide - 1),
     '#hero-next-btn': () => showSlide(slide + 1),
-    '#shelf-prev-btn': () => find('#video-grid').scrollBy({ left: -2 * stepOf(find('#video-grid')), behavior: 'smooth' }),
-    '#shelf-next-btn': () => find('#video-grid').scrollBy({ left: 2 * stepOf(find('#video-grid')), behavior: 'smooth' }),
+    '#shelf-prev-btn': () => find('#video-grid').scrollBy({ left: -2 * stepOf(find('#video-grid')), behavior: glide() }),
+    '#shelf-next-btn': () => find('#video-grid').scrollBy({ left: 2 * stepOf(find('#video-grid')), behavior: glide() }),
     '#phrase-prev-btn': () => stepPhrase(-1),
     '#phrase-next-btn': () => stepPhrase(1),
     '#spotlight-next-inline': () => stepPhrase(1),
@@ -535,7 +550,11 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
         </div>`;
       return;
     }
-    find('#show-page').innerHTML = renderPage(show);
+    videos = new Map((await listVideosWithClipCounts()).map((video) => [video.id, video]));
+    if (destroyed) return;
+    find('#show-page').innerHTML = renderPage(show, findNext());
+    // Somebody new to a show gets a taste of it before the list
+    find('#show-page').classList.toggle('is-unseen', !show.episodes.some(({ videoId }) => videos.has(videoId)));
     drawerEl.innerHTML = renderDrawer(show);
     showSlide(slide, false);
     if (show.phrases?.length > 0) {

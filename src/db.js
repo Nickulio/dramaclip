@@ -125,6 +125,7 @@ export async function saveVideo(video) {
       video.lastPosition != null ? Math.max(0, Number(video.lastPosition) || 0) : existing?.lastPosition || 0,
     duration:
       video.duration != null ? Math.max(0, Number(video.duration) || 0) : existing?.duration || 0,
+    finishedAt: existing?.finishedAt || null,
     addedAt: existing?.addedAt || now,
     updatedAt: now,
   };
@@ -144,6 +145,8 @@ export async function saveVideoProgress(videoId, lastPosition, duration = 0) {
   await db.put('videos', {
     ...existing,
     lastPosition: effectivePos,
+    // The end of an episode is its closing credits
+    finishedAt: dur > 600 && pos >= dur - 120 ? Date.now() : existing.finishedAt || null,
     duration: dur,
     updatedAt: Date.now(),
   });

@@ -22,6 +22,7 @@ import { icon } from '../icons.js';
 import { stopTiming } from '../retimeStops.js';
 import { mergeOcrLines } from '../ocrLines.js';
 import { openIfReady } from '../series.js';
+import { addToLog } from '../studyLog.js';
 import { textBetween } from '../subtitles.js';
 import { keepImprovingTiming } from '../timing.js';
 import { getTheme, onThemeChange, toggleTheme } from '../theme.js';
@@ -36,6 +37,7 @@ const STALL_MS = 3000;
 const START_WAIT_MS = 4000;
 const HELP_WAIT_MS = 10000;
 const STARTED_AFTER_SECONDS = 5;
+const LOG_EVERY_SECONDS = 20;
 const YOUTUBE_ICON_MS = 4500;
 const CENTER_REACH_PX = 48;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
@@ -318,6 +320,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let videoCovered = true;
   let lastRawTime = -1;
   let watchedSeconds = 0; // on this visit, with the picture moving
+  let unloggedSeconds = 0;
   let lastAdvanceAt = 0;
   let isPlayingState = false;
   let drawerOpen = false;
@@ -1881,6 +1884,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   }
 
   // Looking around in an episode does not start it
+  function logWatching() {
+    if (unloggedSeconds > 0) addToLog({ seconds: Math.round(unloggedSeconds) });
+    unloggedSeconds = 0;
+  }
+
   const hasWatched = () => watchedSeconds >= STARTED_AFTER_SECONDS;
 
   function pollPlayback() {
@@ -1892,7 +1900,11 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     // "Playing" with a clock that stands still is an ad: step aside until the episode moves again
     if (rawTime !== lastRawTime) {
       const moved = rawTime - lastRawTime;
-      if (moved > 0 && moved < 2.5 && ytController.isPlaying()) watchedSeconds += moved;
+      if (moved > 0 && moved < 2.5 && ytController.isPlaying()) {
+        watchedSeconds += moved;
+        unloggedSeconds += moved;
+      }
+      if (unloggedSeconds >= LOG_EVERY_SECONDS) logWatching();
       lastRawTime = rawTime;
       lastAdvanceAt = nowMs;
       if (!videoCovered && ytController.isPlaying()) onVideoRunning();
@@ -2847,6 +2859,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   return {
     destroy() {
       destroyed = true;
+      logWatching();
       stopImproving?.();
       document.removeEventListener('click', handleDocumentClick);
       window.removeEventListener('keydown', handleKeydown);

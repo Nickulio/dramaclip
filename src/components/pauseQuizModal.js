@@ -18,6 +18,7 @@ import { icon } from '../icons.js';
 import { listen } from '../listen.js';
 import { bindSayButtons, sayButton, stopSpeaking } from '../speak.js';
 import { escapeHtml, extractHanziChars, formatTime } from '../utils.js';
+import { addToLog, kindOfVerdict } from '../studyLog.js';
 import { openQuizModal } from './quizModal.js';
 import { showToast } from './toast.js';
 
@@ -141,6 +142,7 @@ export function openPauseQuizModal({
   let hasReplayedWithCC = false;
   let lastUserAnswer = '';
   let lastResult = null; // { verdict, feedback }
+  let loggedKind = null; // how this answer was counted, in case the learner corrects it
   let stopTutorStatus = () => {};
   let cardBefore = null; // the review card before this answer, to take a verdict back
   let isReplaying = false;
@@ -356,6 +358,9 @@ export function openPauseQuizModal({
 
   async function saveResult(verdict) {
     const grade = verdict === 'correct' ? 'perfect' : verdict === 'close' ? 'okay' : 'missed';
+    if (loggedKind) addToLog({ [loggedKind]: -1 });
+    loggedKind = kindOfVerdict(verdict);
+    addToLog({ [loggedKind]: 1 });
     cardBefore = await getDeckCard(clip.hanzi).catch(() => null);
     // A storage hiccup must never strand the learner on the question
     const [updated, deckUpdated] = await Promise.all([
