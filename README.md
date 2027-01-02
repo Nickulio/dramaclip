@@ -108,7 +108,8 @@ npm run add-series -- "<YouTube playlist link>" --name "Hidden Love" --push
 It finds the episodes in the playlist, leaves out trailers, reads and times every episode, picks its phrases, translates their lines and writes the answers to compare with. A phrase comes up at most twice in a season, at least eight episodes apart. Then it puts the whole season in the app at once, and `--push` sends it to the live site.
 
 - It can take more than a day. When Gemini's free limit is used up it waits for the next day, and it can be stopped at any time. `npm run add-series -- hidden-love --push` carries on where it was.
-- The plan of a season is in `scripts/series/<id>.json`. Add the Chinese title (`hanzi`), the `cast` and a `note` there, or fix an episode. `--prepare` only writes this file.
+- The plan of a season is in `scripts/series/<id>.json`. Add the Chinese title (`hanzi`), the `cast`, a `note`, `genres`, a `contentNote` and a `difficulty` there, and for an episode `titleEn`, `about` and `difficulty`. `--prepare` only writes this file.
+- After changing a plan or an episode by hand, run `node scripts/build-catalog.mjs` and `node scripts/build-scenes.mjs`.
 - Many official channels print English in the picture and have real Chinese captions. Add `--captions` for those: an episode then takes three requests to Gemini instead of about 300. Set `"hasPrintedEnglish": true` in the plan to keep YouTube's English captions from doubling it.
 - `--ready` adds the episodes that are finished without waiting for the rest.
 

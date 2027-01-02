@@ -5,7 +5,15 @@
    "name": "Twelve Letters",
    "hanzi": "十二封信",
    "cast": "Zhou Yiran · Wang Yinglu",
-   "note": "A bittersweet love story told in letters between 1991 and 2026. Has some violence.",
+   "note": "In 2026 a daughter looks for her missing father, and an old mailbox starts passing letters to and from 1991. A bittersweet love story with a mystery inside.",
+   "genres": [
+    "Romance",
+    "Mystery",
+    "Time slip",
+    "Crime"
+   ],
+   "contentNote": "Violence, including domestic violence and gang fights. Also death, suicide, kidnapping, sexual harassment, bullying, gambling and smoking.",
+   "difficulty": "Medium",
    "playlistUrl": "https://www.youtube.com/playlist?list=PLyX_50Z72L2xy9JZy0UjqbFF155KOYE14",
    "addedAt": "2026-12-30T20:55:02.394Z",
    "updatedAt": "2026-12-30T20:55:02.394Z",
@@ -14,97 +22,133 @@
      "videoId": "7PlTCbmFsZI",
      "num": 1,
      "title": "",
+     "titleEn": "The Man Who Mailed Letters",
+     "about": "A father who waits by an old mailbox goes missing in 2026, and in 1991 a debt collector named Tang Yixun starts at Ye Haitang's school.",
+     "difficulty": "Medium",
      "duration": 3294,
      "phraseCount": 15,
-     "edition": "85f4c264"
+     "edition": "d09fa238"
     },
     {
      "videoId": "2DjpW55q-Ug",
      "num": 2,
      "title": "",
+     "titleEn": "The Love Letter",
+     "about": "Haitang is pushed to the edge by her father and Yixun steps in, while Yu Nian hears something odd about her own dad.",
+     "difficulty": "Easier",
      "duration": 2608,
      "phraseCount": 15,
-     "edition": "904661c7"
+     "edition": "079a3ba0"
     },
     {
      "videoId": "fZ_1WRBzjDw",
      "num": 3,
      "title": "",
+     "titleEn": "Time and the Boy",
+     "about": "Rumors and a fight get Yixun into trouble at school, and Yu Nian follows a letter south, where she meets Shen Cheng.",
+     "difficulty": "Harder",
      "duration": 2861,
      "phraseCount": 15,
-     "edition": "6e7a98ba"
+     "edition": "c3ee3f31"
     },
     {
      "videoId": "bD4QVgsemhw",
      "num": 4,
      "title": "",
+     "titleEn": "An Umbrella Made of Clouds",
+     "about": "Haitang and Yixun keep watch over the mailbox to find out who sent the love letter in his name.",
+     "difficulty": "Easier",
      "duration": 2885,
      "phraseCount": 15,
-     "edition": "54a56d38"
+     "edition": "18092181"
     },
     {
      "videoId": "9EYpjeiwztc",
      "num": 5,
      "title": "",
+     "titleEn": "Hello, Stranger",
+     "about": "Both sides work out how the mailbox sends its letters, and the first answers cross between 1991 and 2026.",
+     "difficulty": "Medium",
      "duration": 2657,
      "phraseCount": 15,
-     "edition": "8aef0ab6"
+     "edition": "9fa4d92c"
     },
     {
      "videoId": "v_8aE-785Io",
      "num": 6,
      "title": "",
+     "titleEn": "Family",
+     "about": "Haitang is suddenly missing from school, and Yixun sets out to find her.",
+     "difficulty": "Easier",
      "duration": 3587,
      "phraseCount": 15,
-     "edition": "74d330e4"
+     "edition": "4760aaa6"
     },
     {
      "videoId": "0M3hFF2cZcs",
      "num": 7,
      "title": "",
+     "titleEn": "Xun, I'm Here",
+     "about": "Shen Cheng gets terrible news about his mother, and in 1991 Haitang and Yixun try to make a home of their own.",
+     "difficulty": "Medium",
      "duration": 3368,
      "phraseCount": 15,
-     "edition": "ed392c5b"
+     "edition": "ce9cf789"
     },
     {
      "videoId": "9Aq9RIVslHk",
      "num": 8,
      "title": "",
+     "titleEn": "A Spring Never Seen Again",
+     "about": "Haitang and Yixun make a birthday promise, and the years that follow put it to the test.",
+     "difficulty": "Easier",
      "duration": 3897,
      "phraseCount": 15,
-     "edition": "32de3278"
+     "edition": "a6da25e1"
     },
     {
      "videoId": "NOuTYY-m_jk",
      "num": 9,
      "title": "",
+     "titleEn": "If",
+     "about": "A warning arrives from 2026 just as Bao's men start turning up wherever Haitang and Yixun go.",
+     "difficulty": "Medium",
      "duration": 2926,
      "phraseCount": 14,
-     "edition": "f21ed539"
+     "edition": "ed21aac3"
     },
     {
      "videoId": "Y9BYkwlpzYs",
      "num": 10,
      "title": "",
+     "titleEn": "Fate",
+     "about": "An old friend tells what happened in 1991, when one last job for Bao puts everyone in danger.",
+     "difficulty": "Medium",
      "duration": 4122,
      "phraseCount": 15,
-     "edition": "820331e8"
+     "edition": "60d6a7eb"
     },
     {
      "videoId": "6XfG_NNrflQ",
      "num": 11,
      "title": "",
+     "titleEn": "Coming to You in Spring",
+     "about": "Life looks up for Haitang and Yixun, and they start to ask what really happened to her mother.",
+     "difficulty": "Easier",
      "duration": 3163,
      "phraseCount": 15,
-     "edition": "9c47263d"
+     "edition": "477bbb6a"
     },
     {
      "videoId": "psz3VXAj5HM",
      "num": 12,
      "title": "",
+     "titleEn": "The Twelfth Letter",
+     "about": "The mailbox is about to be torn down, and one last letter has to get through in time.",
+     "difficulty": "Medium",
      "duration": 2988,
      "phraseCount": 15,
-     "edition": "e504da1e"
+     "edition": "08c6c826"
     }
    ],
    "phrases": [
@@ -113,7 +157,7 @@
      "epNum": 1,
      "hanzi": "心疼",
      "pinyin": "xīn téng",
-     "meaning": "feel deep affection and pity for",
+     "meaning": "to feel sorry for (someone you care about)",
      "sentence": "你心疼心疼我行不",
      "note": "Expresses a sharp emotional ache when seeing someone you care about suffer.",
      "timestamp": 254.3,
@@ -124,9 +168,9 @@
      "epNum": 2,
      "hanzi": "实在",
      "pinyin": "shí zài",
-     "meaning": "really; genuinely; honestly",
+     "meaning": "really; truly",
      "sentence": "实在不行 我就把那钱还给她",
-     "note": "Placed before an action to emphasize a pragmatic or reluctantly honest choice.",
+     "note": "实在不行 is a set phrase: if nothing else works.",
      "timestamp": 512.63,
      "lineStart": 510
     },
@@ -157,7 +201,7 @@
      "epNum": 5,
      "hanzi": "骗子",
      "pinyin": "piàn zi",
-     "meaning": "a fraud; a con artist",
+     "meaning": "scammer; con artist",
      "sentence": "是骗子窝点",
      "note": "Commonly used in casual speech to call out someone being dishonest or suspicious.",
      "timestamp": 469.27,
@@ -168,7 +212,7 @@
      "epNum": 6,
      "hanzi": "没事",
      "pinyin": "méi shì",
-     "meaning": "it's okay / no problem / nothing",
+     "meaning": "it's nothing; no problem",
      "sentence": "谢谢鑫姐 没事",
      "note": "The most versatile phrase in Chinese for brushing off an apology or minor issue.",
      "timestamp": 23.07,
@@ -179,7 +223,7 @@
      "epNum": 7,
      "hanzi": "至于吗",
      "pinyin": "zhì yú ma",
-     "meaning": "is it really that serious?",
+     "meaning": "is that called for?; is it that serious?",
      "sentence": "给你们吓成这样至于吗",
      "note": "Use this to call out someone for overreacting or being overly dramatic about a minor issue.",
      "timestamp": 42.43,
@@ -190,7 +234,7 @@
      "epNum": 8,
      "hanzi": "放心",
      "pinyin": "fàng xīn",
-     "meaning": "don't worry / rest assured",
+     "meaning": "not to worry; to rest assured",
      "sentence": "你可以放心",
      "note": "Native speakers constantly drop this to ease someone's anxiety on the spot.",
      "timestamp": 39.3,
@@ -201,7 +245,7 @@
      "epNum": 9,
      "hanzi": "带来",
      "pinyin": "dài lái",
-     "meaning": "to bring about; cause",
+     "meaning": "to bring; to cause",
      "sentence": "什么叫我会给你带来危险啊",
      "note": "Used both for physical items and abstract things like trouble, danger, or good luck.",
      "timestamp": 52.8,
@@ -223,7 +267,7 @@
      "epNum": 11,
      "hanzi": "想象",
      "pinyin": "xiǎng xiàng",
-     "meaning": "to imagine; imagination",
+     "meaning": "to imagine",
      "sentence": "如果未来跟我们想象的不一样",
      "note": "Essential verb when talking about future possibilities or hypothetical scenarios.",
      "timestamp": 53.2,
@@ -247,7 +291,15 @@
    "name": "Love Story in the 1970s",
    "hanzi": "纯真年代的爱情",
    "cast": "Chen Feiyu · Sun Qian",
-   "note": "My starter recommendation!",
+   "note": "A cotton mill worker who dreams of college nurses a young painter who has lost his memory. Warm, funny and my starter recommendation.",
+   "genres": [
+    "Romance",
+    "Comedy",
+    "Family",
+    "Historical"
+   ],
+   "contentNote": "Mostly gentle. Injuries and illness, an earthquake with deaths, drinking, some shouting and shoving, mentions of suicide and domestic violence, and mild romance.",
+   "difficulty": "Medium",
    "playlistUrl": "https://www.youtube.com/playlist?list=PLImlNw2DkPDk",
    "addedAt": "2026-12-30T01:30:49.580Z",
    "updatedAt": "2026-12-30T16:06:12.454Z",
@@ -256,233 +308,320 @@
      "videoId": "EGYAJh8Z8Pc",
      "num": 1,
      "title": "开年大戏！陈飞宇孙千春日必磕慢煮爱情",
+     "titleEn": "The Hero in the Storm",
+     "about": "Mill worker Fei Ni wants to go to college, and offers to nurse the stranger who pulled people out of falling houses in a storm.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 13,
-     "edition": "9f3f4a6b"
+     "edition": "da4fcb33"
     },
     {
      "videoId": "SZdcB6TUgfo",
      "num": 2,
      "title": "陈飞宇孙千双向治愈老式浪漫",
+     "titleEn": "Wake Up, Old Classmate",
+     "about": "Fei Ni looks after the sleeping Fang Muyang, because her chance at college now depends on him getting well.",
+     "difficulty": "Easier",
      "duration": 2740,
      "phraseCount": 16,
-     "edition": "e64463ab"
+     "edition": "62a905ca"
     },
     {
      "videoId": "6cOHRQd5lGw",
      "num": 3,
      "title": "费霓为方穆扬康复动用上学基金",
+     "titleEn": "The Recovery Plan",
+     "about": "Fei Ni teaches Muyang everyday life all over again, and starts to charge him for every lesson.",
+     "difficulty": "Easier",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "6ce292d2"
+     "edition": "9b130c0b"
     },
     {
      "videoId": "lYynu2QJR30",
      "num": 4,
      "title": "方穆扬神秘女友现身",
+     "titleEn": "The Rehearsed Speech",
+     "about": "Fei Ni meets the woman from Muyang's past and coaches him to pass as fully recovered.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 14,
-     "edition": "eaa46f62"
+     "edition": "2802197c"
     },
     {
      "videoId": "wTJVf_klnEo",
      "num": 5,
      "title": "费霓叶峰约会？方穆扬：相亲我也可以",
+     "titleEn": "Two Guests for Dinner",
+     "about": "Fei Ni gives blind dates a try with Ye Feng from the basketball team, and Muyang turns up too.",
+     "difficulty": "Easier",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "726bf31f"
+     "edition": "900fe9fb"
     },
     {
      "videoId": "7T6AAla29Ac",
      "num": 6,
      "title": "方穆扬费霓叶峰修罗场",
+     "titleEn": "One Last Goodbye",
+     "about": "Things get serious with Ye Feng, so Fei Ni tries to say goodbye to Muyang, who has plans of his own.",
+     "difficulty": "Easier",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "43460394"
+     "edition": "887a0ec8"
     },
     {
      "videoId": "lKUmAsHg938",
      "num": 7,
      "title": "我们结婚！方穆扬费霓油菜花田合约搭伙",
+     "titleEn": "A Deal in the Flower Field",
+     "about": "A cold dinner at Ye Feng's home and the factory's housing rules give Fei Ni a bold idea.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "fab61721"
+     "edition": "fecbfa24"
     },
     {
      "videoId": "n6jol2WO3ZI",
      "num": 8,
      "title": "方穆扬上门提亲攻略老丈人",
+     "titleEn": "Winning Over Her Parents",
+     "about": "Muyang takes on Fei Ni's parents with chess, tai chi and a lot of nerve, and his sister gets a very direct proposal.",
+     "difficulty": "Harder",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "9689c05a"
+     "edition": "95d58e2e"
     },
     {
      "videoId": "Ktk29jKXfZg",
      "num": 9,
      "title": "暗恋成真！方穆扬费霓成功领证",
+     "titleEn": "The Marriage Certificate",
+     "about": "Fei Ni and Muyang try to make it official, but her family, her brother and the housing office all have something to say.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "e78cb2ad"
+     "edition": "09e072a0"
     },
     {
      "videoId": "XX1hyryrf5A",
      "num": 10,
      "title": "谁是妍妍？方穆静瞿桦大婚",
+     "titleEn": "A Home of Their Own",
+     "about": "The newlyweds fix up their first home on a tiny budget, and Muyang's sister finds out why her husband chose her.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 14,
-     "edition": "74abeccc"
+     "edition": "9e77bac6"
     },
     {
      "videoId": "kkVebwsdNcE",
      "num": 11,
      "title": "姐夫亮结婚证护妻",
+     "titleEn": "Truth in Wine",
+     "about": "Fei Ni asks for Lin Mei's hand for her brother, and her father tries to get the truth out of Muyang with a bottle.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "fe2b9106"
+     "edition": "83019436"
     },
     {
      "videoId": "X6hvOAhAJGk",
      "num": 12,
      "title": "方穆扬为费霓操办食堂婚礼",
+     "titleEn": "A Wedding in the Canteen",
+     "about": "Muyang prepares a surprise for Fei Ni at the factory, and then has to explain how he paid for it.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 13,
-     "edition": "f0340780"
+     "edition": "94464fcf"
     },
     {
      "videoId": "CWB6NkRtyTg",
      "num": 13,
      "title": "方穆扬费霓上下铺夫妻爆笑摇床自证",
+     "titleEn": "The Squeaky Bunk Bed",
+     "about": "A suspicious coworker wants proof that the marriage is real, and Fei Ni needs a television ticket for her brother's job.",
+     "difficulty": "Harder",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "a2b9a572"
+     "edition": "dc21b505"
     },
     {
      "videoId": "0erPCzzF0AM",
      "num": 14,
      "title": "方穆扬为大舅哥工作手搓电视",
+     "titleEn": "The Homemade Television",
+     "about": "Muyang builds a television out of old parts, and his sister leaves for a new post without telling her husband in time.",
+     "difficulty": "Easier",
      "duration": 2740,
      "phraseCount": 13,
-     "edition": "f091d6d7"
+     "edition": "f2570cf5"
     },
     {
      "videoId": "wjoj2rU4N7k",
      "num": 15,
      "title": "浪漫天才！方穆扬费霓高低铺变大床",
+     "titleEn": "Thirty-Six Legs",
+     "about": "Lin Mei's parents ask for a houseful of furniture, and Fei Ting struggles to write his first article.",
+     "difficulty": "Harder",
      "duration": 2740,
      "phraseCount": 13,
-     "edition": "fbf8b201"
+     "edition": "36b19fd2"
     },
     {
      "videoId": "vH1g-iFKl5E",
      "num": 16,
      "title": "",
+     "titleEn": "Finding North",
+     "about": "Fei Ni designs clothes and a blackboard newspaper, and Muyang's sister runs into an old boyfriend at work.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "85020531"
+     "edition": "82536ef0"
     },
     {
      "videoId": "vLHnyvhW4B8",
      "num": 17,
      "title": "",
+     "titleEn": "Real or Fake?",
+     "about": "Fei Ni's parents find a paper they were never meant to see, and everybody is called home to explain.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 13,
-     "edition": "33ee7cbc"
+     "edition": "e6f59e3a"
     },
     {
      "videoId": "7b7-yxpu1G0",
      "num": 18,
      "title": "",
+     "titleEn": "Visiting Family",
+     "about": "New Year brings the families together, but Lin Mei is sure that Fei Ting is hiding something.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 14,
-     "edition": "fa7899f3"
+     "edition": "d898efd0"
     },
     {
      "videoId": "9QSwYpYA4RQ",
      "num": 19,
      "title": "",
+     "titleEn": "Whose Words?",
+     "about": "Fei Ni writes an essay for the newspaper and finds it printed under somebody else's name.",
+     "difficulty": "Harder",
      "duration": 2740,
      "phraseCount": 14,
-     "edition": "64896934"
+     "edition": "472f24f1"
     },
     {
      "videoId": "PmchtL-xsd4",
      "num": 20,
      "title": "",
+     "titleEn": "Not Cut Out for the Job",
+     "about": "Fei Ting gets into trouble at work and keeps it from Lin Mei, and Muyang draws a book that leaves out his name.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "6a7fac27"
+     "edition": "494b91b9"
     },
     {
      "videoId": "JAHshq4HmC4",
      "num": 21,
      "title": "",
+     "titleEn": "The Forbidden Books",
+     "about": "A search of their home gets Fei Ni and Muyang into serious trouble, and then the ground begins to shake.",
+     "difficulty": "Harder",
      "duration": 2740,
      "phraseCount": 14,
-     "edition": "d79a2987"
+     "edition": "fae18711"
     },
     {
      "videoId": "5P9JjYdnJ_4",
      "num": 22,
      "title": "",
+     "titleEn": "To the Epicenter",
+     "about": "Muyang leaves to help where the earthquake hit hardest, and back home Fei Ni waits for news.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "9bd1ede0"
+     "edition": "1f0f7454"
     },
     {
      "videoId": "xcJRJyBOHnE",
      "num": 23,
      "title": "",
+     "titleEn": "True Stories",
+     "about": "Muyang is asked to change the real people in his earthquake comic, and the factory gets a new boss.",
+     "difficulty": "Harder",
      "duration": 2740,
      "phraseCount": 13,
-     "edition": "6de08b72"
+     "edition": "06891e48"
     },
     {
      "videoId": "Xfnl8WASORs",
      "num": 24,
      "title": "",
+     "titleEn": "The Parents Come Home",
+     "about": "Jobs change hands at the factory, and Muyang travels to fetch his parents after many years apart.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "ea054e1f"
+     "edition": "a2e52cb3"
     },
     {
      "videoId": "l4RLNr-QtJk",
      "num": 25,
      "title": "",
+     "titleEn": "Good News in Pairs",
+     "about": "Fei Ni gets the news she has waited years for, and Qu Hua has to decide if he can operate again.",
+     "difficulty": "Harder",
      "duration": 2740,
      "phraseCount": 13,
-     "edition": "a158cc6f"
+     "edition": "80d56fa8"
     },
     {
      "videoId": "DxlqqcLxQ2c",
      "num": 26,
      "title": "",
+     "titleEn": "The Waiter Who Draws",
+     "about": "Muyang starts work in his favorite restaurant, and Lin Mei is left holding a bag of money that is not hers.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 13,
-     "edition": "5af08d30"
+     "edition": "0109c76c"
     },
     {
      "videoId": "iBYDRnGJgzk",
      "num": 27,
      "title": "",
+     "titleEn": "Drawing a Line",
+     "about": "Muyang's sister tries to win back her mother, and Ye Feng and Ling Yi find out how far apart they have grown.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 15,
-     "edition": "894692f7"
+     "edition": "5f2065b7"
     },
     {
      "videoId": "CKwV22F1wvg",
      "num": 28,
      "title": "",
+     "titleEn": "Torn and Mended",
+     "about": "Qu Hua speaks up for his wife, and Feng Lin's visit to check on Fei Ni does not go as planned.",
+     "difficulty": "Harder",
      "duration": 2740,
      "phraseCount": 14,
-     "edition": "7e49b7a9"
+     "edition": "47381a52"
     },
     {
      "videoId": "6UntzDPumiw",
      "num": 29,
      "title": "",
+     "titleEn": "A Letter from the University",
+     "about": "The college entrance exam is back, and everybody in the family has to decide what to dream of next.",
+     "difficulty": "Medium",
      "duration": 2740,
      "phraseCount": 14,
-     "edition": "803fd826"
+     "edition": "9c409fbc"
     }
    ],
    "phrases": [
@@ -491,9 +630,9 @@
      "epNum": 1,
      "hanzi": "放弃",
      "pinyin": "fàng qì",
-     "meaning": "give up",
+     "meaning": "to give up",
      "sentence": "永不放弃",
-     "note": "Dramatic emotional word used when letting go of dreams, goals, or fights.",
+     "note": "永不放弃, never give up, is a favorite cheer at matches.",
      "timestamp": 186.37,
      "lineStart": 182.6
     },
@@ -502,7 +641,7 @@
      "epNum": 2,
      "hanzi": "反正",
      "pinyin": "fǎn zhèng",
-     "meaning": "anyway; regardless",
+     "meaning": "anyway",
      "sentence": "反正他也吃不了",
      "note": "Great for pivoting your point or dismissing minor details in conversation.",
      "timestamp": 128.37,
@@ -513,7 +652,7 @@
      "epNum": 3,
      "hanzi": "到底",
      "pinyin": "dào dǐ",
-     "meaning": "after all; on earth",
+     "meaning": "in the end; really (in questions)",
      "sentence": "到底是对还是错",
      "note": "Added to questions or statements to show strong curiosity, frustration, or final conclusion.",
      "timestamp": 234.5,
@@ -557,7 +696,7 @@
      "epNum": 7,
      "hanzi": "出发",
      "pinyin": "chū fā",
-     "meaning": "set off; start a journey",
+     "meaning": "to set off",
      "sentence": "出发",
      "note": "Standard, natural verb used whenever you are physically leaving to go somewhere.",
      "timestamp": 259.4,
@@ -568,7 +707,7 @@
      "epNum": 8,
      "hanzi": "眼熟",
      "pinyin": "yǎn shú",
-     "meaning": "look familiar",
+     "meaning": "to look familiar",
      "sentence": "你没觉得这茶叶有点眼熟吗",
      "note": "A quick way to say 'I've seen this person or thing before, but I can't quite place it'.",
      "timestamp": 245.58,
@@ -577,13 +716,13 @@
     {
      "videoId": "Ktk29jKXfZg",
      "epNum": 9,
-     "hanzi": "委屈",
-     "pinyin": "wěi qu",
-     "meaning": "feel wronged or unfairly treated",
-     "sentence": "我就是不想让自己受委屈",
-     "note": "Essential emotional word when expressing grievances or standing up for oneself.",
-     "timestamp": 262.1,
-     "lineStart": 260.72
+     "hanzi": "没关系",
+     "pinyin": "méi guān xi",
+     "meaning": "to have nothing to do with (after 跟)",
+     "sentence": "跟方穆扬没关系",
+     "note": "跟 + somebody + 没关系 means they have nothing to do with it. Alone, 没关系 is 'it's fine'.",
+     "timestamp": 140.92,
+     "lineStart": 139.479
     },
     {
      "videoId": "XX1hyryrf5A",
@@ -601,7 +740,7 @@
      "epNum": 11,
      "hanzi": "为了",
      "pinyin": "wèi le",
-     "meaning": "for the sake of; in order to",
+     "meaning": "in order to; for",
      "sentence": "是为了尽新婚妻子的义务",
      "note": "Essential prepositional phrase for stating goals and motivations in speech.",
      "timestamp": 239.92,

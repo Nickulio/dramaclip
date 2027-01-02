@@ -34,13 +34,16 @@ export function addToCatalog(catalog, plan, episodes, now = new Date().toISOStri
   const others = (catalog?.series || []).filter(({ id }) => id !== plan.id);
   const before = catalog?.series.find(({ id }) => id === plan.id);
   const hasNews = !before || episodes.length > before.episodes.length;
-  const { id, name, hanzi, cast, note, playlistUrl } = plan;
+  const { id, name, hanzi, cast, note, genres, contentNote, difficulty, playlistUrl } = plan;
   const entry = {
     id,
     name,
     hanzi,
     cast,
     note,
+    genres,
+    contentNote,
+    difficulty,
     playlistUrl,
     addedAt: before?.addedAt || now,
     updatedAt: hasNews ? now : before.updatedAt,
@@ -48,6 +51,9 @@ export function addToCatalog(catalog, plan, episodes, now = new Date().toISOStri
       videoId: episode.videoId,
       num: episode.num,
       title: episode.title,
+      titleEn: episode.titleEn,
+      about: episode.about,
+      difficulty: episode.difficulty,
       duration: episode.duration,
       phraseCount: episode.stops.length,
       edition: editionOf(episode),
