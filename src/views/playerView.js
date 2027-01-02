@@ -19,6 +19,7 @@ import { openPauseQuizModal } from '../components/pauseQuizModal.js';
 import { openQuizModal } from '../components/quizModal.js';
 import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
+import { pauseBetween, stepLine } from '../lineStep.js';
 import { stopTiming } from '../retimeStops.js';
 import { mergeOcrLines } from '../ocrLines.js';
 import { openIfReady } from '../series.js';
@@ -39,6 +40,7 @@ const HELP_WAIT_MS = 10000;
 const STARTED_AFTER_SECONDS = 5;
 const LOG_EVERY_SECONDS = 20;
 const BUFFERING_SIGN_MS = 700;
+const HOVER_REST_MS = 150;
 const YOUTUBE_ICON_MS = 4500;
 const CENTER_REACH_PX = 48;
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
@@ -333,7 +335,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   let activeModal = null;
   let activeReplay = null; // { start, end, onDone, forceCC, restoreState, seekIssuedAt, seenBeforeEnd }
   let pendingSeek = null; // { target, expiresAt }
-  let recentlyCompletedClipId = null;
+  const quietClipIds = new Set(); // asked already, and going back a line does not ask them again
+  let autoPauseLines = false;
+  let hoverPause = false;
+  let pausedBy = null; // 'line' or 'hover' when the app paused and not the learner
+  let heldLine = null; // the line it paused after: its subtitle stays up
+  let skipPausesUntil = 0; // after a jump, the line before it may still be ending
+  let toggledAt = 0;
   let stopImproving = null;
   let clipsListHtml = '';
 
@@ -451,6 +459,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
               </button>
 
               <div class="cc-pos-row">
+                <span class="cc-pos-label">Pause</span>
+                <div class="cc-pos-group" role="group" aria-label="When to pause">
+                  <button type="button" class="cc-pos-btn" data-pause-setting="autoPauseLines" aria-pressed="false" title="Pause at the end of every line, until you press Space or play">After each line</button>
+                  <button type="button" class="cc-pos-btn hover-pause-btn" data-pause-setting="hoverPause" aria-pressed="false" title="Pause while the mouse rests on the subtitle">On hover</button>
+                </div>
+              </div>
+
+              <div class="cc-pos-row">
                 <span class="cc-pos-label">Overlay position</span>
                 <div class="cc-pos-group" role="group" aria-label="Subtitle overlay position">
                   <button type="button" class="cc-pos-btn" data-sub-pos-btn="top" aria-pressed="false">Top</button>
@@ -559,8 +575,14 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
             <button type="button" id="play-pause-btn" class="btn btn-secondary btn-sm play-pause-btn" aria-label="Play video" title="Play / Pause (Space)">
               ${icon('play', 15)}
             </button>
+            <button type="button" id="prev-line-btn" class="btn btn-ghost btn-sm line-step-btn" aria-label="Previous line" title="Previous line ([)">
+              ${icon('chevron-left', 18)}
+            </button>
             <button type="button" id="replay-sentence-btn" class="btn btn-ghost btn-sm replay-sentence-btn" aria-label="Replay the last line" title="Replay the last line (R)">
               ${icon('repeat', 16)}
+            </button>
+            <button type="button" id="next-line-btn" class="btn btn-ghost btn-sm line-step-btn" aria-label="Next line" title="Next line (])">
+              ${icon('chevron-right', 18)}
             </button>
             <button type="button" id="seek-back-10-btn" class="btn btn-ghost btn-sm seek-step-btn" aria-label="Rewind 10 seconds" title="Back 10 seconds (Left arrow)">
               ${icon('rotate-ccw', 15)}
@@ -805,7 +827,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   }
 
   // Paused by you, not by a quiz: both bars open and stay until the video plays again
-  const isPaused = () => hasPlayed && !isPlayingState && !isCardOpen();
+  const isPaused = () => hasPlayed && !isPlayingState && !pausedBy && !isCardOpen();
 
   function showBars({ top = false, bottom = false } = {}) {
     if (!isFullscreen) return;
@@ -841,6 +863,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   const handleFullscreenChange = () => {
     if (!document.fullscreenElement) setFullscreen(false);
+    else if (!isFullscreen) document.exitFullscreen().catch(() => {}); // it came in after a second, quick press
   };
   document.addEventListener('fullscreenchange', handleFullscreenChange);
 
@@ -922,7 +945,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   /** While paused, and while playing in full screen after a tap brought the bars in. */
   function syncCenterIcon() {
-    const isWanted = !isPlayingState || (isFullscreen && usesFinger && barsShowing());
+    const isWanted = (!isPlayingState && pausedBy !== 'hover') || (isFullscreen && usesFinger && barsShowing());
     const isShown = hasPlayed && videoCovered && posterEl.hidden && !youtubeShowsIcon && isWanted;
     centerStateEl.toggleAttribute('hidden', !isShown);
     centerStateEl.classList.toggle('is-playing', isPlayingState);
@@ -994,7 +1017,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   const stallTimer = window.setInterval(watchForStall, 1000);
 
   shellEl.addEventListener('click', (e) => {
-    if (!e.target.closest('[data-retry-video]')) return;
+    if (e.target.closest('[data-retry-video]')) retryVideo();
+  });
+
+  function retryVideo() {
     if (!isSetUp) {
       window.location.reload(); // not even the episode itself has come in
       return;
@@ -1002,7 +1028,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (activeReplay) endReplay();
     playWanted = true;
     loadPlayer(currentTimeDisplay);
-  });
+  }
 
   function clearStartTimer() {
     window.clearTimeout(startTimer);
@@ -1092,7 +1118,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   /** Pauses, opens the words of a line, and goes on from the same place afterwards. */
   function openWords(line, { syllable = null } = {}) {
     if (activeModal) return;
-    const wasPlaying = Boolean(ytController?.isPlaying?.());
+    const wasPlaying = isPlayingState || pausedBy === 'hover';
     setCCMenuOpen(false);
     ytController?.pause();
     activeModal = openLineCard({
@@ -1120,8 +1146,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     updateSkipIntroButton(currentTimeDisplay);
   }
 
-  function playLine(line) {
-    seekToTime(Math.max(0, line.start - 0.15));
+  /** Hearing a line once more does not ask its quiz once more. */
+  function playLine(line, { keepsAsked = true } = {}) {
+    seekToTime(Math.max(0, line.start - 0.15), { keepsAsked });
     if (hasPlayed) ytController?.play();
     else startPlayback();
   }
@@ -1133,6 +1160,28 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const line = transcriptLines.filter(({ start }) => start < now - 1).at(-1);
     if (line) playLine({ start: line.start + subtitleSyncOffset });
   }
+
+  function goToLine(step) {
+    if (activeReplay || isCardOpen()) return;
+    const line = stepLine(transcriptLines, getSeekBase() - subtitleSyncOffset, step);
+    if (line) playLine({ start: line.start + subtitleSyncOffset });
+  }
+
+  // Resting the mouse on a subtitle holds it there. A finger has no such thing
+  let hoverTimer = null;
+  subtitleLineBtn.addEventListener('pointerenter', (e) => {
+    if (!hoverPause || e.pointerType !== 'mouse') return;
+    window.clearTimeout(hoverTimer);
+    hoverTimer = window.setTimeout(() => {
+      if (!isPlayingState || activeReplay || activeModal) return;
+      pausedBy = 'hover';
+      ytController?.pause();
+    }, HOVER_REST_MS);
+  });
+  subtitleLineBtn.addEventListener('pointerleave', () => {
+    window.clearTimeout(hoverTimer);
+    if (pausedBy === 'hover' && !activeModal) ytController?.play();
+  });
 
   subtitleLineBtn.addEventListener('click', (e) => {
     if (activeReplay || isCardOpen()) return;
@@ -1156,7 +1205,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         return;
       }
       setDrawerOpen(false);
-      playLine(line);
+      playLine(line, { keepsAsked: false });
     },
     onWords: (line) => openWords(line),
   });
@@ -1292,7 +1341,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       pySubsDescEl.textContent = !hasZhLines
         ? 'Add or read subtitles first'
         : isBurnedIn
-          ? 'Appears and leaves with the Chinese on screen'
+          ? 'Comes and goes with the Chinese on screen'
           : 'Synced pinyin chunk matching what is spoken';
     }
 
@@ -1306,7 +1355,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (!hasZhLines) {
       zhSubsDescEl.textContent = 'Add or read subtitles first';
     } else if (isBurnedIn) {
-      zhSubsDescEl.textContent = 'Already burned in on screen. Toggle on if you want synced text';
+      zhSubsDescEl.textContent = 'The picture has its own Chinese already';
     } else {
       zhSubsDescEl.textContent = 'Synced Chinese line underneath';
     }
@@ -1361,7 +1410,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       return;
     }
     // Follow the player, not the request: until a seek lands, the old picture is still up
-    if (pendingSeek) {
+    if (pausedBy === 'line') timeSec = heldLine.start + 0.05 + subtitleSyncOffset;
+    else if (pendingSeek) {
       if (state === YT_STATE.BUFFERING) return;
       timeSec = ytController.getCurrentTime();
     }
@@ -1479,7 +1529,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   function jumpToQuiz(clip) {
     seekToTime(Math.max(0, clip.lineStart != null ? clip.lineStart - 1 : clip.timestamp - 3));
     triggeredClipIds.delete(clip.id);
-    recentlyCompletedClipId = null;
+    quietClipIds.delete(clip.id);
     updateNextQuizButton(currentTimeDisplay);
     if (hasPlayed) ytController?.play();
     else startPlayback();
@@ -1642,7 +1692,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (destroyed) return;
     // A stop that just moved a little later must not come up a second time
     const again = clips.find((c) => passed.has(c.id) && c.timestamp > now);
-    if (again) recentlyCompletedClipId = again.id;
+    if (again) quietClipIds.add(again.id);
     updateCaptionsUI();
   }
 
@@ -1793,7 +1843,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     setDrawerOpen(false);
     ytController?.pause();
     triggeredClipIds.add(clip.id);
-    recentlyCompletedClipId = clip.id;
+    quietClipIds.add(clip.id);
     subtitleOverlayEl.hidden = true;
 
     // Character clips open Apple Pencil handwriting directly (manual always, or auto stops marked Write in iPad Mode)
@@ -1926,7 +1976,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
           showTime(cur);
         }
         triggeredClipIds.add(clip.id);
-        recentlyCompletedClipId = clip.id;
+        quietClipIds.add(clip.id);
         updateSubtitleDisplay(currentTimeDisplay);
         updateSkipIntroButton(currentTimeDisplay);
         updateNextQuizButton(currentTimeDisplay);
@@ -2008,6 +2058,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       stepAside();
     }
 
+    const state = ytController.getPlayerState();
+    const isOn = state === YT_STATE.PLAYING;
+    if ((isOn || state === YT_STATE.PAUSED) && isOn !== isPlayingState && nowMs - toggledAt > 1000) updatePlayPauseUI(isOn);
+
     // Respect short pendingSeek window so rapid taps don't snap back to YouTube's stale time
     settlePendingSeek(rawTime);
     const nowTime = pendingSeek ? pendingSeek.target : rawTime;
@@ -2042,14 +2096,12 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     updateNextQuizButton(nowTime);
     followTranscript();
 
-    // Reset triggered stops if user sought back past them (keep the just-completed stop suppressed
+    // Reset triggered stops if user sought back past them (keep the ones asked just now suppressed
     // until playback actually passes it or the user explicitly rewinds via seek controls)
     const activeStops = getActiveStops();
     for (const clip of activeStops) {
-      if (clip.id === recentlyCompletedClipId) {
-        if (nowTime >= clip.timestamp + 0.5) {
-          recentlyCompletedClipId = null;
-        }
+      if (quietClipIds.has(clip.id)) {
+        if (nowTime >= clip.timestamp + 0.5) quietClipIds.delete(clip.id);
         continue;
       }
       if (triggeredClipIds.has(clip.id) && nowTime < clip.timestamp - 0.5) {
@@ -2065,15 +2117,35 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const from = lastPolledTime;
     const delta = nowTime - from;
     lastPolledTime = nowTime;
-    if (!quizMode || !isPlaying || activeModal || drawerOpen || pendingSeek) return;
+    if (!isPlaying || activeModal || drawerOpen || pendingSeek) return;
     if (delta < 0 || delta > 2.5) return;
-    const crossed = getActiveStops().find(
+    const crossed = quizMode && getActiveStops().find(
       (clip) =>
         !triggeredClipIds.has(clip.id) &&
         ((from < clip.timestamp && nowTime >= clip.timestamp) ||
           (clip.timestamp === 0 && from === 0 && nowTime >= 0.1))
     );
-    if (crossed) triggerQuizForClip(crossed, { resumeAfter: true });
+    if (crossed) {
+      triggerQuizForClip(crossed, { resumeAfter: true });
+      return;
+    }
+    const pause = linePauseBetween(from, nowTime);
+    if (!pause) return;
+    pausedBy = 'line';
+    heldLine = pause.line;
+    skipPausesUntil = pause.time + subtitleSyncOffset;
+    ytController.pause();
+  }
+
+  /** With "pause after each line" on: the end of a line, unless its quiz is about to pause there anyway. */
+  function linePauseBetween(from, to) {
+    if (!autoPauseLines) return null;
+    const pause = pauseBetween(transcriptLines, Math.max(from, skipPausesUntil) - subtitleSyncOffset, to - subtitleSyncOffset);
+    if (!pause) return null;
+    const time = pause.time + subtitleSyncOffset;
+    const hasQuiz =
+      quizMode && getActiveStops().some((c) => !triggeredClipIds.has(c.id) && c.timestamp >= time && c.timestamp < time + 0.6);
+    return hasQuiz ? null : pause;
   }
 
   let pollRafId = null;
@@ -2093,7 +2165,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     // Pause on the right frame: waiting for the 250ms poll lets the next card flash up first
     const isDue = activeReplay
       ? t >= activeReplay.end
-      : getActiveStops().some((c) => c.timestamp > lastPolledTime && c.timestamp <= t);
+      : getActiveStops().some((c) => c.timestamp > lastPolledTime && c.timestamp <= t) ||
+        Boolean(linePauseBetween(lastPolledTime, t));
     if (isDue && !pendingSeek) pollPlayback();
     pollRafId = window.requestAnimationFrame(subtitleSyncTick);
   }
@@ -2263,16 +2336,22 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   document.addEventListener('click', handleDocumentClick);
 
   function togglePlayPause() {
+    if (hasFailed) {
+      retryVideo();
+      return;
+    }
     if (!hasPlayed) {
       startPlayback();
       return;
     }
     if (!ytController?.isReady()) return;
-    if (ytController.isPlaying()) {
-      ytController.pause();
-    } else {
-      ytController.play();
-    }
+    // YouTube answers a moment later. Going by what was asked for last, quick presses never get lost
+    const wantsPlay = !isPlayingState;
+    toggledAt = Date.now();
+    pausedBy = null;
+    updatePlayPauseUI(wantsPlay);
+    if (wantsPlay) ytController.play();
+    else ytController.pause();
   }
 
   playPauseBtn.addEventListener('click', togglePlayPause);
@@ -2290,11 +2369,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       if (!isCardOpen()) showBars({ top: true, bottom: true }); // never tab through controls that are hidden
       return;
     }
+    if (e.metaKey || e.ctrlKey || e.altKey || isCardOpen()) return; // Alt and an arrow is the browser's own Back
     const active = document.activeElement;
     const isSlider = active?.type === 'range';
-    if ((/^(INPUT|TEXTAREA|SELECT)$/.test(active?.tagName) && !isSlider) || isCardOpen()) return;
+    if (!isSlider && (/^(INPUT|TEXTAREA|SELECT)$/.test(active?.tagName) || active?.isContentEditable)) return;
     if (isSlider && active !== progressInput && e.key.startsWith('Arrow')) return;
+    const isSwitch = e.code === 'Space' || /^[mf]$/i.test(e.key);
+    if (e.repeat && isSwitch) return; // held down, it would flicker
     if (e.code === 'Space') {
+      // Somebody going through a panel by keyboard means the button they are on
+      if (active?.matches(':is(.stops-drawer, .side-transcript, .cc-popover, .speed-menu) :is(button, a):focus-visible')) return;
       e.preventDefault();
       togglePlayPause();
     } else if (e.key === 'ArrowLeft') {
@@ -2303,13 +2387,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       seekByDelta(10);
-    } else if ((e.key === 'r' || e.key === 'R') && !e.metaKey && !e.ctrlKey) {
+    } else if (e.key === 'r' || e.key === 'R') {
       e.preventDefault();
       replaySentence();
+    } else if (e.key === '[' || e.key === ']') {
+      e.preventDefault();
+      goToLine(e.key === '[' ? -1 : 1);
     } else if (e.key === 'm' || e.key === 'M') {
       e.preventDefault();
       toggleMute();
-    } else if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey) {
+    } else if (e.key === 'f' || e.key === 'F') {
       e.preventDefault();
       toggleFullscreen();
     }
@@ -2325,16 +2412,20 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   drawerManualClipBtn.addEventListener('click', openManualClipDialog);
 
-  /** Quizzes behind the new position count as passed, and going back brings the later ones back. */
-  function seekToTime(seconds) {
+  /** Quizzes behind the new position count as passed, and going back brings the later ones back, unless `keepsAsked`. */
+  function seekToTime(seconds, { keepsAsked = false } = {}) {
     const base = getSeekBase();
     const duration = getDuration();
     const target = Math.max(0, duration > 0 ? Math.min(duration, seconds) : seconds);
 
     if (activeReplay) {
       // Looking around during a replay says nothing about which quizzes have been passed
+    } else if (target < base && keepsAsked) {
+      for (const c of getActiveStops()) {
+        if (c.timestamp > target && triggeredClipIds.has(c.id)) quietClipIds.add(c.id);
+      }
     } else if (target < base) {
-      recentlyCompletedClipId = null;
+      quietClipIds.clear();
       for (const c of getActiveStops()) {
         if (c.timestamp > target - 0.5) {
           triggeredClipIds.delete(c.id);
@@ -2344,11 +2435,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       for (const c of getActiveStops()) {
         if (c.timestamp <= target) {
           triggeredClipIds.add(c.id);
-          if (recentlyCompletedClipId === c.id) recentlyCompletedClipId = null;
+          quietClipIds.delete(c.id);
         }
       }
     }
 
+    pausedBy = null;
+    skipPausesUntil = target + 0.2;
     pendingSeek = { target, expiresAt: Date.now() + 1200 };
     lastPolledTime = target;
     currentTimeDisplay = target;
@@ -2443,6 +2536,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
   progressInput.addEventListener('change', () => seekToTime(Number(progressInput.value)));
 
   container.querySelector('#replay-sentence-btn').addEventListener('click', replaySentence);
+  container.querySelector('#prev-line-btn').addEventListener('click', () => goToLine(-1));
+  container.querySelector('#next-line-btn').addEventListener('click', () => goToLine(1));
   seekBack10Btn.addEventListener('click', () => seekByDelta(-10));
   seekFwd10Btn.addEventListener('click', () => seekByDelta(10));
 
@@ -2457,23 +2552,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const targetTime =
       duration > 0 ? Math.min(Math.max(0, duration - 1), rawTargetTime) : Math.max(0, rawTargetTime);
 
-    // Mark stops before targetTime as already passed so skipping the intro never pops old quizzes
-    for (const c of getActiveStops()) {
-      if (c.timestamp <= targetTime) {
-        triggeredClipIds.add(c.id);
-      } else {
-        triggeredClipIds.delete(c.id);
-      }
-    }
-
-    pendingSeek = { target: targetTime, expiresAt: Date.now() + 1200 };
-    lastPolledTime = targetTime;
-    currentTimeDisplay = targetTime;
-    showTime(targetTime);
-    updateSubtitleDisplay(targetTime);
-    updateSkipIntroButton(targetTime);
-    updateNextQuizButton(targetTime);
-    ytController?.seekTo(targetTime, true);
+    seekToTime(targetTime);
     ytController?.play();
   });
 
@@ -2486,31 +2565,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (!clip) return;
 
     if (action === 'quiz' || (action === 'seek' && isBroken())) {
-      triggerQuizForClip(clip, { resumeAfter: false });
+      triggerQuizForClip(clip, { resumeAfter: isPlayingState });
       return;
     }
 
     if (action === 'seek') {
-      const seekTarget = Math.max(0, clip.lineStart != null ? clip.lineStart : clip.timestamp);
-      recentlyCompletedClipId = null;
-      for (const c of clips) {
-        if (c.timestamp >= seekTarget) {
-          triggeredClipIds.delete(c.id);
-        }
-      }
-      if (clip.lineStart == null) {
-        triggeredClipIds.add(clip.id);
-      }
-      pendingSeek = { target: seekTarget, expiresAt: Date.now() + 1200 };
-      lastPolledTime = seekTarget;
-      currentTimeDisplay = seekTarget;
-      showTime(seekTarget);
-      updateSubtitleDisplay(seekTarget);
-      updateSkipIntroButton(seekTarget);
-      updateNextQuizButton(seekTarget);
       setDrawerOpen(false);
-      ytController?.seekTo(seekTarget, true);
-      ytController?.play();
+      seekToTime(clip.lineStart ?? clip.timestamp);
+      if (clip.lineStart != null) triggeredClipIds.delete(clip.id);
+      if (hasPlayed) ytController?.play();
+      else startPlayback();
       return;
     }
 
@@ -2672,6 +2736,23 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     });
   }
 
+  function syncPauseSettings() {
+    const isOn = { autoPauseLines, hoverPause };
+    container.querySelectorAll('[data-pause-setting]').forEach((btn) => {
+      btn.classList.toggle('is-active', isOn[btn.dataset.pauseSetting]);
+      btn.setAttribute('aria-pressed', String(isOn[btn.dataset.pauseSetting]));
+    });
+  }
+
+  ccPopover.addEventListener('click', (e) => {
+    const key = e.target.closest('[data-pause-setting]')?.dataset.pauseSetting;
+    if (!key) return;
+    if (key === 'autoPauseLines') autoPauseLines = !autoPauseLines;
+    else hoverPause = !hoverPause;
+    syncPauseSettings();
+    setSetting(key, key === 'autoPauseLines' ? autoPauseLines : hoverPause);
+  });
+
   ccPopover.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-sub-size], [data-sub-back]');
     if (!btn) return;
@@ -2775,6 +2856,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       updateSkipIntroButton(t);
     }
     if (state === YT_STATE.PLAYING) {
+      pausedBy = null;
       lastAdvanceAt = Date.now();
       onVideoRunning();
     } else if (state === YT_STATE.ENDED) {
@@ -2844,6 +2926,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       savedSubSize,
       savedSubBack,
       savedSideTranscript,
+      savedAutoPauseLines,
+      savedHoverPause,
       cachedTr,
     ] = await Promise.all([
       getVideo(videoId),
@@ -2864,6 +2948,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       getSetting('subtitleSize', 'medium'),
       getSetting('subtitleBack', 'solid'),
       getSetting('sideTranscript', false),
+      getSetting('autoPauseLines', false),
+      getSetting('hoverPause', false),
       getTranscript(videoId),
     ]);
     if (destroyed) return;
@@ -2914,6 +3000,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     subtitleSize = SUBTITLE_SIZES[savedSubSize] ? savedSubSize : 'medium';
     subtitleBack = SUBTITLE_BACKS[savedSubBack] ? savedSubBack : 'solid';
     applySubtitleLook();
+    autoPauseLines = savedAutoPauseLines === true;
+    hoverPause = savedHoverPause === true;
+    syncPauseSettings();
     syncVolumeUI();
     syncSpeedUI();
     applyTranscript(cachedTr);
@@ -2984,6 +3073,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       window.clearInterval(stallTimer);
       window.clearTimeout(iconTimer);
       window.clearTimeout(bufferingTimer);
+      window.clearTimeout(hoverTimer);
       barObserver.disconnect();
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       setFullscreen(false);

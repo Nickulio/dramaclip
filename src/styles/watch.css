@@ -139,3 +139,37 @@
     grid-template-columns: auto 1fr;
   }
 }
+
+/* ---------- Bottom bar ---------- */
+
+.line-step-btn {
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+}
+
+@media (max-width: 900px) {
+  .volume-slider-wrap {
+    display: none;
+  }
+}
+
+/* On a phone the line buttons earn the room. For longer jumps there is the progress bar */
+@media (max-width: 520px) {
+  .immersive-bottombar .seek-step-btn {
+    display: none;
+  }
+}
+
+@media (hover: none) {
+  .hover-pause-btn {
+    display: none;
+  }
+}
+
+/* The menu scrolls on a low screen, and its way out stays */
+.cc-popover-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
