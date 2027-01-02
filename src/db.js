@@ -363,6 +363,17 @@ export async function recordClipQuizResult(clipId, grade) {
   return updated;
 }
 
+export async function getClip(clipId) {
+  const db = await getDB();
+  return (await db.get('clips', clipId)) || null;
+}
+
+/** Puts a clip back the way getClip gave it. */
+export async function restoreClip(clip) {
+  const db = await getDB();
+  await db.put('clips', clip);
+}
+
 export async function deleteClip(clipId) {
   const db = await getDB();
   await db.delete('clips', clipId);

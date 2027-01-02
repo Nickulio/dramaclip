@@ -87,7 +87,7 @@ function stem(word) {
 }
 
 /** The words that carry the meaning of an answer, and whether it says that something is not so. */
-function parse(text) {
+export function parse(text) {
   let plain = ` ${clean(text)} `;
   for (const expression of EXPRESSIONS) {
     plain = plain.replaceAll(` ${expression} `, ` ${expression.replaceAll(' ', '')} `);
@@ -148,7 +148,7 @@ const hasExpression = (text) => EXPRESSIONS.some((e) => / or /.test(` ${e} `) &&
 const VERDICTS = {
   correct: 'Right meaning.',
   close: 'The full meaning is below.',
-  incorrect: 'Here is what it means.',
+  incorrect: 'A good try. Here is what it means.',
   unsure: 'Compare your answer with the meaning below. Did you have it?',
 };
 const give = (verdict, feedback = VERDICTS[verdict]) => ({ verdict, feedback });

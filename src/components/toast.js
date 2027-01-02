@@ -1,6 +1,8 @@
 import { escapeHtml } from '../utils.js';
 
-const SHOWN_MS = 6000;
+// Time to change one's mind, or just to read it
+const UNDO_MS = 5000;
+const readingTime = (message) => Math.max(2000, message.length * 60);
 let removeCurrent = null;
 
 /** A short message at the bottom of the screen, with a way to take back what just happened. */
@@ -10,7 +12,7 @@ export function showToast(message, { actionLabel = 'Undo', onAction = null } = {
   el.className = 'toast';
   el.setAttribute('role', 'status');
   el.innerHTML = `<span>${escapeHtml(message)}</span>${onAction ? `<button type="button">${escapeHtml(actionLabel)}</button>` : ''}`;
-  const timer = window.setTimeout(remove, SHOWN_MS);
+  const timer = window.setTimeout(remove, onAction ? UNDO_MS : readingTime(message));
   function remove() {
     window.clearTimeout(timer);
     el.remove();

@@ -371,6 +371,9 @@ export function renderReviewView(container, { onNavigate, onWatchMoment }) {
         onKnownUndone: () => {
           if (!destroyed) refresh();
         },
+        onTakenBack: () => {
+          if (!destroyed) refresh();
+        },
         onContinue: async (shouldAdvance, { dismissed = false } = {}) => {
           activeModal = null;
           if (!shouldAdvance || dismissed || destroyed) {

@@ -1,21 +1,30 @@
 import { pinyinItems } from '../pinyin.js';
 import { askTutor, tutor } from '../tutor.js';
+import { getAnswerList, loadAnswerLists } from '../answerLists.js';
+import { hintsFor, shortMeaning, whyNotRight, wordByWord } from '../cardHelp.js';
 import {
+  getClip,
   getDeckCard,
   getPhraseFeedback,
+  getSetting,
   getStarredPhrases,
   markWordKnown,
   recordClipQuizResult,
   recordDeckReview,
+  restoreClip,
   restoreDeckCard,
   setPhraseStar,
+  setSetting,
   unmarkWordKnown,
 } from '../db.js';
+import { loadLexicalData } from '../dictionary.js';
 import { clearPhraseFeedback, submitPhraseFeedback } from '../feedback.js';
 import { holdFocus } from '../focus.js';
 import { checkAnswer, prepareAnswerCheck } from '../answerCheck.js';
 import { icon } from '../icons.js';
 import { listen } from '../listen.js';
+import { createRecorder } from '../recorder.js';
+import { scenesWith } from '../scenes.js';
 import { bindSayButtons, sayButton, stopSpeaking } from '../speak.js';
 import { escapeHtml, extractHanziChars, formatTime } from '../utils.js';
 import { addToLog, kindOfVerdict } from '../studyLog.js';
@@ -106,6 +115,18 @@ function getSpeechRecognitionCtor() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
+const INTRO_KEY = 'quizIntroSeen';
+const COUNTED_AS = { correct: 'right', close: 'almost', incorrect: 'missed' };
+const INTRO_HTML = `
+  <div class="quiz-intro">
+    <p class="quiz-intro-title">How this works</p>
+    <p>The video waits. Say in your own words what the phrase means.</p>
+    <p>Not sure? Take a hint, or press "I don't know".</p>
+    <p>Phrases you miss come back in Review.</p>
+  </div>`;
+const MOST_WAIT_MS = 1500; // for the reason why an answer was wrong
+const DOUBLE_PRESS_MS = 500;
+
 /**
  * Open the Pause Quiz ("What does this mean?") → Teach Card flashcard overlay.
  * Slides up over a flat 40% black overlay on top of the paused video.
@@ -119,6 +140,7 @@ export function openPauseQuizModal({
   onGraded,
   onMarkedKnown,
   onKnownUndone,
+  onTakenBack, // an answer was undone after the card had closed
   onContinue,
   continueLabel = 'Continue',
   progressLabel = '',
@@ -144,7 +166,14 @@ export function openPauseQuizModal({
   let lastResult = null; // { verdict, feedback }
   let loggedKind = null; // how this answer was counted, in case the learner corrects it
   let stopTutorStatus = () => {};
-  let cardBefore = null; // the review card before this answer, to take a verdict back
+  let before = null; // { card, clip } before this answer, to take it back
+  let taughtAt = 0;
+  let lexicon = null;
+  let hints = null; // found when the first one is asked for
+  let hintsShown = 0;
+  let isFirstQuiz = false;
+  let scenes = [];
+  let openTool = ''; // what is unfolded on the study card: 'words' | 'scenes' | 'voice'
   let isReplaying = false;
   let isGrading = false;
   let isListening = false;
@@ -162,6 +191,9 @@ export function openPauseQuizModal({
   const hanziChars = extractHanziChars(clip.hanzi);
   const canPracticeWriting = hanziChars.length >= 1 && hanziChars.length <= 2;
 
+  const hasWordByWord = !isCheckpoint && hanziChars.length >= 2;
+  const recorder = createRecorder(() => renderTool());
+
   function stopVoiceRecognition() {
     stopListening?.();
     stopListening = null;
@@ -176,6 +208,7 @@ export function openPauseQuizModal({
     stopTutorStatus();
     stopSpeaking();
     stopVoiceRecognition();
+    recorder.close();
     if (cancelReplayFn) {
       cancelReplayFn();
       cancelReplayFn = null;
@@ -246,8 +279,9 @@ export function openPauseQuizModal({
     }
 
     if (e.key === 'Enter' && stage === 'teach' && !needsSelfCheck()) {
-      if (tag === 'BUTTON' || tag === 'A') return;
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return;
       e.preventDefault();
+      if (Date.now() - taughtAt < DOUBLE_PRESS_MS) return; // the second press was meant for the question
       cleanupAndClose(true);
     }
   }
@@ -285,6 +319,7 @@ export function openPauseQuizModal({
     if (!replayHandler) return;
     stopSpeaking();
     stopVoiceRecognition();
+    recorder.hush();
     isReplaying = true;
     if (effectiveWithCC) {
       hasReplayedWithCC = true;
@@ -347,21 +382,47 @@ export function openPauseQuizModal({
     if (closed || isReplaying || isGrading) return;
     isGrading = true;
     lastResult = { verdict: 'correct', feedback: 'Counted as right.' };
-    if (!isCheckpoint) {
-      const before = cardBefore;
-      await restoreDeckCard(clip.hanzi, before).catch(() => {});
-      await saveResult('correct');
-    }
+    if (!isCheckpoint) await saveResult('correct');
     isGrading = false;
     render();
   }
 
+  /** Everything is as it was before the answer: the review card, the phrase and the study log. */
+  async function takeBack() {
+    if (!before) return;
+    const { card, clip: savedClip } = before;
+    before = null;
+    addToLog({ [loggedKind]: -1 });
+    loggedKind = null;
+    await Promise.all([
+      // A phrase that was starred just now keeps its card
+      card || !isStarred ? restoreDeckCard(clip.hanzi, card).catch(() => {}) : null,
+      savedClip ? restoreClip(savedClip).catch(() => {}) : null,
+    ]);
+    if (savedClip) onGraded?.(savedClip, card);
+  }
+
+  /** "I don't know" was pressed by accident: back to the question. */
+  async function backToQuestion() {
+    if (closed || isReplaying || isGrading) return;
+    isGrading = true;
+    await takeBack();
+    isGrading = false;
+    lastResult = null;
+    stage = 'quiz';
+    render();
+  }
+
   async function saveResult(verdict) {
+    await takeBack(); // only one answer counts
     const grade = verdict === 'correct' ? 'perfect' : verdict === 'close' ? 'okay' : 'missed';
-    if (loggedKind) addToLog({ [loggedKind]: -1 });
+    const [card, savedClip] = await Promise.all([
+      getDeckCard(clip.hanzi).catch(() => null),
+      clip.id ? getClip(clip.id).catch(() => null) : null,
+    ]);
+    before = { card, clip: savedClip };
     loggedKind = kindOfVerdict(verdict);
     addToLog({ [loggedKind]: 1 });
-    cardBefore = await getDeckCard(clip.hanzi).catch(() => null);
     // A storage hiccup must never strand the learner on the question
     const [updated, deckUpdated] = await Promise.all([
       clip.id ? recordClipQuizResult(clip.id, grade).catch(() => null) : null,
@@ -370,12 +431,22 @@ export function openPauseQuizModal({
     if (updated || deckUpdated) onGraded?.(updated || deckUpdated, deckUpdated);
   }
 
-  async function enterTeachCard({ userAnswer = '', verdict = 'unknown', feedback = '' }) {
+  /** Why an answer was not it, when the lists or the dictionary can tell. */
+  async function explain(answer, verdict) {
+    if (isListeningMode || !['close', 'incorrect'].includes(verdict)) return '';
+    const tooLate = new Promise((resolve) => setTimeout(resolve, MOST_WAIT_MS, null));
+    const lists = await Promise.race([loadAnswerLists(), tooLate]);
+    await Promise.race([dictionary, tooLate]);
+    return whyNotRight(answer, clip, { verdict, lists: lists || {}, lookUp });
+  }
+
+  async function enterTeachCard({ userAnswer = '', verdict = 'unknown', feedback = '', isExplained = false }) {
     if (closed || isReplaying || stage === 'teach') return;
     stopVoiceRecognition();
     lastUserAnswer = userAnswer;
     lastResult = { verdict, feedback };
     stage = 'teach';
+    findScenes();
 
     const [existingFeedback, starred] = isCheckpoint
       ? [null, null]
@@ -389,8 +460,9 @@ export function openPauseQuizModal({
     feedbackNote = feedbackRating ? 'Noted' : '';
 
     if (closed) return;
+    taughtAt = Date.now();
     if (!isReplaying && !activeHandwritingModal) render();
-    addComment(lastResult);
+    if (!isExplained) addComment(lastResult); // what the data says for sure beats a comment
   }
 
   /** The tutor's words take the place of the standard ones while it writes. */
@@ -403,6 +475,14 @@ export function openPauseQuizModal({
       if (slot) slot.textContent = text;
     };
     show(await askTutor(lastUserAnswer, result.verdict, clip, show));
+  }
+
+  const lookUp = (word) => lexicon?.lookupWord(word) || null;
+
+  async function findScenes() {
+    if (isCheckpoint || scenes.length > 0) return;
+    scenes = await scenesWith(clip).catch(() => []);
+    if (!closed && stage === 'teach' && scenes.length > 0) renderTools();
   }
 
   function tutorNote() {
@@ -430,6 +510,17 @@ export function openPauseQuizModal({
         }
       },
     });
+  }
+
+  const canHint = !isListeningMode && !isCheckpoint;
+
+  function showHints() {
+    const slot = overlay.querySelector('#pause-hints');
+    const hintBtn = overlay.querySelector('#btn-hint');
+    if (!slot || !hintBtn || hintsShown === 0) return;
+    slot.innerHTML = hints.slice(0, hintsShown).map((hint) => `<p>${escapeHtml(hint)}</p>`).join('');
+    hintBtn.querySelector('span').textContent = 'Another hint';
+    hintBtn.hidden = hintsShown >= hints.length;
   }
 
   function renderQuizStage() {
@@ -473,6 +564,8 @@ export function openPauseQuizModal({
             }
           </div>
         </div>
+
+        ${isFirstQuiz ? INTRO_HTML : ''}
 
         ${
           hideTextNow
@@ -561,7 +654,16 @@ export function openPauseQuizModal({
                         }`
                       : ''
                   }
+                  ${
+                    canHint
+                      ? `<button type="button" id="btn-hint" class="btn btn-ghost btn-sm">
+                          ${icon('lightbulb', 15)}
+                          <span>Hint</span>
+                        </button>`
+                      : ''
+                  }
                 </div>
+                ${canHint ? '<div id="pause-hints" class="pause-hints" aria-live="polite"></div>' : ''}
               </div>
             `
         }
@@ -637,6 +739,16 @@ export function openPauseQuizModal({
     const checkBtn = overlay.querySelector('#btn-check-answer');
     const knownBtn = overlay.querySelector('#quiz-known-btn');
     const skipBtn = overlay.querySelector('#quiz-skip-btn');
+    const hintBtn = overlay.querySelector('#btn-hint');
+
+    showHints();
+    hintBtn?.addEventListener('click', async () => {
+      if (closed || isReplaying || isGrading || activeHandwritingModal) return;
+      hints ||= hintsFor(clip, await getAnswerList(clip.hanzi).catch(() => null));
+      hintsShown = Math.min(hints.length, hintsShown + 1);
+      showHints();
+      if (hints.length === 0) hintBtn.hidden = true;
+    });
 
     peekTextBtn?.addEventListener('click', () => {
       if (closed || isReplaying || isGrading || activeHandwritingModal) return;
@@ -651,6 +763,19 @@ export function openPauseQuizModal({
       if (!voiceStatusEl) return;
       voiceStatusEl.textContent = voiceStatusText;
       voiceStatusEl.hidden = !voiceStatusText;
+    }
+
+    // It has done its work once there is something in the box
+    answerInput.addEventListener('input', () => {
+      if (!isListening) setVoiceStatus('');
+    });
+
+    function showChecking(isOn) {
+      overlay.querySelector('.pause-quiz-card')?.setAttribute('aria-busy', String(isOn));
+      checkBtn.querySelector('span').textContent = isOn ? 'Checking…' : 'Check Answer';
+      answerInput.readOnly = isOn;
+      for (const btn of overlay.querySelectorAll('.pause-quiz-card button')) btn.disabled = isOn;
+      skipBtn.disabled = false; // there is always a way out
     }
 
     function updateMicButtonUI() {
@@ -765,13 +890,15 @@ export function openPauseQuizModal({
 
       isGrading = true;
       try {
-        checkBtn.disabled = true;
+        showChecking(true);
+        setVoiceStatus('');
         const { verdict, feedback } = await checkAnswer(typed, clip, { isListening: isListeningMode });
+        const why = await explain(typed, verdict).catch(() => '');
         if (closed || isReplaying) return;
-        await enterTeachCard({ userAnswer: typed, verdict, feedback });
+        await enterTeachCard({ userAnswer: typed, verdict, feedback: why || feedback, isExplained: Boolean(why) });
       } finally {
         isGrading = false;
-        checkBtn.disabled = false;
+        showChecking(false);
       }
     });
 
@@ -786,6 +913,125 @@ export function openPauseQuizModal({
       answerInput.setSelectionRange(answerInput.value.length, answerInput.value.length);
     }
   }
+
+  /** The rest of a long meaning, and what the dictionary says when that is something else. */
+  function renderDictionary() {
+    const el = overlay.querySelector('#teach-dictionary');
+    if (!el) return;
+    const { short, rest } = shortMeaning(clip.meaning);
+    const entry = lookUp(clip.hanzi)?.meaning || '';
+    const more = [rest, [short, clip.meaning].includes(entry) ? '' : entry && `In the dictionary: ${entry}`].filter(Boolean);
+    el.hidden = more.length === 0;
+    el.querySelector('div').innerHTML = more.map((text) => `<p>${escapeHtml(text)}</p>`).join('');
+  }
+
+  function renderTools() {
+    const el = overlay.querySelector('#teach-tools');
+    if (!el) return;
+    const tools = [
+      hasWordByWord && ['words', 'layers', 'Word by word'],
+      clip.sentence && ['voice', 'mic', 'Say it yourself'],
+      scenes.length > 0 && ['scenes', 'play', `More scenes with this (${scenes.length})`],
+    ].filter(Boolean);
+    el.innerHTML = tools
+      .map(
+        ([id, iconName, label]) =>
+          `<button type="button" class="btn btn-ghost btn-sm" data-tool="${id}" aria-expanded="${id === openTool}" aria-controls="teach-tool">
+            ${icon(iconName, 15)}<span>${label}</span>
+          </button>`
+      )
+      .join('');
+    renderTool();
+  }
+
+  function renderTool() {
+    const el = overlay.querySelector('#teach-tool');
+    if (!el) return;
+    el.hidden = !openTool;
+    const focused = el.contains(document.activeElement) && document.activeElement.dataset.voice;
+    el.innerHTML = { words: wordsHtml, scenes: scenesHtml, voice: voiceHtml }[openTool]?.() || '';
+    if (focused) el.querySelector(`[data-voice="${focused}"]`)?.focus();
+  }
+
+  function wordsHtml() {
+    if (!lexicon) return '<p class="muted-small">Looking it up…</p>';
+    return `<dl class="word-by-word">${wordByWord(clip, lookUp)
+      .map(
+        ({ char, reading, meaning }) =>
+          `<div><dt lang="zh-CN">${escapeHtml(char)}</dt><dd><span class="muted-small">${escapeHtml(reading)}</span>${escapeHtml(meaning || 'only used in words like this')}</dd></div>`
+      )
+      .join('')}</dl>`;
+  }
+
+  function scenesHtml() {
+    return `<ul class="more-scenes">${scenes
+      .map(
+        ({ start, line, english, label }, i) => `
+          <li><button type="button" data-scene="${i}">
+            <span class="more-scenes-where">${icon('play', 13)}${escapeHtml(label)} · ${escapeHtml(formatTime(start))}</span>
+            <span class="more-scenes-line" lang="zh-CN">${highlightWord(line, clip.hanzi)}</span>
+            ${english ? `<span class="muted-small">${escapeHtml(english)}</span>` : ''}
+          </button></li>`
+      )
+      .join('')}</ul>`;
+  }
+
+  function voiceHtml() {
+    const { status, note } = recorder;
+    const isRecording = status === 'recording';
+    const isPlaying = status === 'playing';
+    const hasSound = status === 'ready' || isPlaying;
+    const hint = isRecording
+      ? 'Recording. Say the line, then press Stop.'
+      : status === 'asking'
+        ? 'Your browser asks whether it may use the microphone.'
+        : hasSound
+          ? 'Play both and compare. How close is the melody?'
+          : 'Listen to the line, say it, and hear yourself next to it.';
+    return `
+      <div class="say-it">
+        <button type="button" class="btn btn-secondary" data-voice="line" ${isRecording ? 'disabled' : ''}>${icon('volume', 16)}<span>Hear the line</span></button>
+        <button type="button" class="btn btn-secondary ${isRecording ? 'is-recording' : ''}" data-voice="record" ${status === 'asking' ? 'disabled' : ''}>${icon(isRecording ? 'square' : 'mic', 16)}<span>${isRecording ? 'Stop' : hasSound ? 'Record again' : 'Record yourself'}</span></button>
+        <button type="button" class="btn btn-secondary" data-voice="play" ${hasSound ? '' : 'disabled'}>${icon(isPlaying ? 'square' : 'play', 16)}<span>${isPlaying ? 'Stop' : 'Hear yourself'}</span></button>
+      </div>
+      <p class="muted-small" role="status">${escapeHtml(note || hint)}</p>
+      <p class="muted-small">Your recording stays on this page and is gone when you close the card.</p>`;
+  }
+
+  /** The actor says it when the episode is here, and otherwise the voice of the device. */
+  function playTheLine() {
+    recorder.hush();
+    if (onReplayLine && hasLineTimingAvailable()) startReplay();
+    else overlay.querySelector('.teach-context .context-target-line .say-btn')?.click();
+  }
+
+  function openScene({ videoId, start }) {
+    const hash = `#/video/${videoId}?t=${Math.max(0, Math.floor(start) - 1)}`;
+    cleanupAndClose(false);
+    if (window.location.hash === hash) window.dispatchEvent(new HashChangeEvent('hashchange'));
+    else window.location.hash = hash;
+  }
+
+  overlay.addEventListener('click', (e) => {
+    if (closed || isReplaying || activeHandwritingModal) return;
+    const toolBtn = e.target.closest('[data-tool]');
+    const voice = e.target.closest('[data-voice]')?.dataset.voice;
+    const sceneBtn = e.target.closest('[data-scene]');
+    if (toolBtn) {
+      openTool = openTool === toolBtn.dataset.tool ? '' : toolBtn.dataset.tool;
+      recorder.hush();
+      for (const btn of overlay.querySelectorAll('[data-tool]')) btn.setAttribute('aria-expanded', String(btn.dataset.tool === openTool));
+      renderTool();
+      overlay.querySelector('#teach-tool').scrollIntoView({ block: 'nearest' });
+    } else if (voice === 'line') playTheLine();
+    else if (voice === 'record') {
+      stopSpeaking();
+      recorder.toggleRecording();
+    } else if (voice === 'play') {
+      stopSpeaking();
+      recorder.togglePlaying();
+    } else if (sceneBtn) openScene(scenes[Number(sceneBtn.dataset.scene)]);
+  });
 
   function renderTeachStage() {
     const verdict = lastResult?.verdict || 'unknown';
@@ -864,7 +1110,9 @@ export function openPauseQuizModal({
           ${
             canAppeal()
               ? '<button type="button" id="teach-appeal-btn" class="teach-appeal">No, I had it right</button>'
-              : ''
+              : verdict === 'unknown' && !isCheckpoint
+                ? '<button type="button" id="teach-undo-btn" class="teach-appeal">Undo, let me answer</button>'
+                : ''
           }
           <div id="teach-tutor-note">${tutorNote()}</div>
         </div>
@@ -884,7 +1132,11 @@ export function openPauseQuizModal({
                     ${sayButton(clip.hanzi)}
                   </div>
                 </div>
-                <div class="teach-meaning">${escapeHtml(clip.meaning || '')}</div>
+                <div class="teach-meaning">${escapeHtml(shortMeaning(clip.meaning).short)}</div>
+                <details id="teach-dictionary" class="teach-dictionary" hidden>
+                  <summary>More meanings</summary>
+                  <div></div>
+                </details>
               </div>
             `
             : ''
@@ -922,6 +1174,8 @@ export function openPauseQuizModal({
               `
               : ''
         }
+
+        ${isCheckpoint ? '' : '<div id="teach-tools" class="teach-tools"></div><div id="teach-tool" class="teach-tool" hidden></div>'}
 
         <div class="teach-actions">
           <div class="teach-secondary-actions">
@@ -1018,7 +1272,10 @@ export function openPauseQuizModal({
       </div>
     `;
 
+    renderDictionary();
+    renderTools();
     overlay.querySelector('#teach-appeal-btn')?.addEventListener('click', appeal);
+    overlay.querySelector('#teach-undo-btn')?.addEventListener('click', backToQuestion);
     overlay.querySelector('#btn-teach-replay')?.addEventListener('click', () => {
       if (closed || isReplaying || activeHandwritingModal) return;
       startReplay({ withCC: false });
@@ -1056,8 +1313,15 @@ export function openPauseQuizModal({
       btn.addEventListener('click', async () => {
         if (closed || isReplaying || isGrading || activeHandwritingModal) return;
         isGrading = true;
-        await saveResult(btn.dataset.selfCheck);
+        const verdict = btn.dataset.selfCheck;
+        await saveResult(verdict);
         cleanupAndClose(true);
+        showToast(`${clip.hanzi} counted as ${COUNTED_AS[verdict]}.`, {
+          onAction: async () => {
+            await takeBack();
+            onTakenBack?.();
+          },
+        });
       });
     });
 
@@ -1105,6 +1369,16 @@ export function openPauseQuizModal({
     });
   }
 
+  /** On the very first quiz ever, a few lines on how this goes. */
+  async function showIntroOnce() {
+    const [isSeen, studied] = await Promise.all([getSetting(INTRO_KEY, false), getSetting('reviewDays', null)]).catch(() => [true]);
+    if (isSeen || closed) return;
+    setSetting(INTRO_KEY, true).catch(() => {});
+    if (studied || stage !== 'quiz') return;
+    isFirstQuiz = true;
+    overlay.querySelector('.quiz-header')?.insertAdjacentHTML('afterend', INTRO_HTML);
+  }
+
   function render() {
     if (closed) return;
     stopSpeaking();
@@ -1119,12 +1393,21 @@ export function openPauseQuizModal({
   }
 
   prepareAnswerCheck({ isQuiz: true });
+  const dictionary = loadLexicalData()
+    .then((loaded) => {
+      lexicon = loaded;
+      if (closed || stage !== 'teach') return;
+      renderDictionary();
+      renderTool();
+    })
+    .catch(() => {});
   stopTutorStatus = tutor.onStatus(showTutorNote);
   // Attach first: an input that is not on the page yet cannot take focus
   document.body.appendChild(overlay);
   bindSayButtons(overlay);
   releaseFocus = holdFocus(overlay);
   render();
+  showIntroOnce();
   if (isByEar) overlay.querySelector('.by-ear-row .say-btn')?.click();
 
   return {
