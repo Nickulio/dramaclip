@@ -8,6 +8,7 @@ import {
   getTranscript,
   getVideo,
   listClipsForVideo,
+  listReviewDeck,
   saveClip,
   saveVideo,
   saveVideoProgress,
@@ -16,13 +17,15 @@ import {
 import { prepareAnswerCheck } from '../answerCheck.js';
 import { openClipModal } from '../components/clipModal.js';
 import { openPauseQuizModal } from '../components/pauseQuizModal.js';
+import { openRecapCard } from '../components/recapCard.js';
 import { openQuizModal } from '../components/quizModal.js';
 import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
 import { pauseBetween, stepLine } from '../lineStep.js';
 import { stopTiming } from '../retimeStops.js';
 import { mergeOcrLines } from '../ocrLines.js';
-import { openIfReady } from '../series.js';
+import { countDown, creditsStart, episodeAfter, sumUp } from '../recap.js';
+import { episodeTag, findEpisode, listSeries, openEpisode, openIfReady } from '../series.js';
 import { addToLog } from '../studyLog.js';
 import { textBetween } from '../subtitles.js';
 import { keepImprovingTiming } from '../timing.js';
@@ -43,6 +46,8 @@ const BUFFERING_SIGN_MS = 700;
 const HOVER_REST_MS = 150;
 const YOUTUBE_ICON_MS = 4500;
 const CENTER_REACH_PX = 48;
+const NEXT_EPISODE_SECONDS = 10;
+const EPISODE_OVER = 'That was the episode.';
 const DEFAULT_INTRO_SKIP_SECONDS = 90;
 const LISTENING_GAP_OPTIONS = [30, 45, 60, 90];
 const zhWordSegmenter =
@@ -286,7 +291,10 @@ function detectIntroWindows(lines) {
   return [];
 }
 
-export function renderPlayerView(container, { videoId, initialTime = null, onBack, onAnalyze }) {
+/** Going on to the next episode stays in full screen. */
+let staysFullscreen = false;
+
+export function renderPlayerView(container, { videoId, initialTime = null, onBack, onAnalyze, onOpenVideo }) {
   let video = null;
   let clips = [];
   let episodePhrases = new Map(); // what each phrase of the episode means there, the known ones too
@@ -558,6 +566,16 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
         <span id="skip-intro-meta" class="skip-intro-meta"></span>
         ${icon('skip-forward', 15)}
       </button>
+
+      <!-- Comes up with the closing credits -->
+      <div id="recap-prompt" class="recap-prompt paper-sheet" role="region" aria-label="End of the episode" hidden>
+        <span id="recap-prompt-text"></span>
+        <div class="recap-prompt-actions">
+          <button type="button" class="btn btn-secondary btn-sm" data-recap="open">Recap</button>
+          <button type="button" class="btn btn-primary btn-sm" data-recap="next">Next episode</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-recap="dismiss">Not now</button>
+        </div>
+      </div>
 
       <!-- Bottom playback & next-stop status bar: always there, except in full screen where it slides in near the bottom edge -->
       <footer class="immersive-bottombar" id="immersive-bottombar">
@@ -854,8 +872,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     fullscreenBtn.title = `${label} (F)`;
     if (canUseNativeFullscreen) {
       // The whole page goes full screen, not just the player, so quizzes still appear on top
-      if (on) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-      else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      if (on && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
     }
   }
 
@@ -1267,7 +1285,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   let releaseDrawerFocus = null;
   function setDrawerOpen(open) {
-    if (open) setCCMenuOpen(false);
+    if (open) {
+      setCCMenuOpen(false);
+      stopPromptCount();
+    }
     const changed = open !== drawerOpen;
     if (changed && open) drawerOpenedAt = timeNow();
     drawerOpen = open;
@@ -1838,7 +1859,161 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (activeReplay) endReplay();
   });
 
+  // --- The end of the episode ---
+
+  const promptEl = container.querySelector('#recap-prompt');
+  const promptTextEl = container.querySelector('#recap-prompt-text');
+  const knownHere = new Set();
+  let recapState = 'waiting'; // then 'offered', and 'done' for the rest of this visit
+  let autoplayNext = false;
+  let nextEpisode = null; // { series, episode }
+  let stopCounting = () => {};
+
+  const getCreditsStart = () => creditsStart(transcriptLines, clips, getDuration());
+
+  /** An episode counts as watched to the end once its credits run. */
+  function saveProgress() {
+    const duration = getDuration();
+    const isOver = currentTimeDisplay >= getCreditsStart();
+    saveVideoProgress(videoId, isOver ? duration : currentTimeDisplay, duration).catch(() => {});
+  }
+
+  function checkForEnd(time) {
+    if (recapState === 'done') return;
+    const hasEnded = ytController.getPlayerState() === YT_STATE.ENDED;
+    const isOver = hasEnded || time >= getCreditsStart();
+    if (recapState === 'offered' && !isOver) {
+      hidePrompt();
+      recapState = 'waiting';
+    }
+    if (!isOver || !hasWatched() || activeModal || drawerOpen || pendingSeek) return;
+    if (hasEnded) openRecap({ isCounting: autoplayNext });
+    else if (recapState === 'waiting' && isPlayingState) showPrompt();
+  }
+
+  function showPrompt() {
+    recapState = 'offered';
+    promptTextEl.textContent = EPISODE_OVER;
+    promptEl.querySelector('[data-recap="next"]').hidden = !nextEpisode;
+    promptEl.querySelector('[data-recap="dismiss"]').textContent = autoplayNext && nextEpisode ? 'Stay here' : 'Not now';
+    promptEl.hidden = false;
+    if (!autoplayNext || !nextEpisode) return;
+    stopCounting = countDown(NEXT_EPISODE_SECONDS, {
+      onTick: (left) => {
+        promptTextEl.textContent = `${episodeTag(nextEpisode.episode)} starts in ${left}`;
+      },
+      onDone: goFromPrompt,
+    });
+  }
+
+  /** Somebody who pauses or opens something is not ready to be taken along. */
+  function stopPromptCount() {
+    if (recapState !== 'offered') return;
+    stopCounting();
+    promptTextEl.textContent = EPISODE_OVER;
+  }
+
+  function hidePrompt() {
+    stopCounting();
+    promptEl.hidden = true;
+  }
+
+  async function goFromPrompt() {
+    stopCounting();
+    recapState = 'done';
+    promptTextEl.textContent = 'Getting the episode…';
+    await goToNext().catch(() => {
+      promptTextEl.textContent = "Couldn't get the next episode. Check your connection.";
+    });
+  }
+
+  promptEl.addEventListener('click', (e) => {
+    const action = e.target.closest('[data-recap]')?.dataset.recap;
+    if (action === 'next') goFromPrompt();
+    else if (action === 'open') openRecap();
+    else if (action === 'dismiss') {
+      hidePrompt();
+      recapState = 'done';
+    }
+  });
+
+  async function goToNext() {
+    await openEpisode(nextEpisode);
+    if (destroyed) return;
+    staysFullscreen = isFullscreen;
+    onOpenVideo(nextEpisode.episode.videoId);
+  }
+
+  async function openRecap({ isCounting = false, wasPlaying = isPlayingState } = {}) {
+    hidePrompt();
+    recapState = 'done';
+    ytController?.pause();
+    const deck = await listReviewDeck().catch(() => []);
+    if (destroyed || activeModal) return;
+    const recap = sumUp({ videoId, clips, deck, known: [...knownHere] });
+    activeModal = openRecapCard({
+      title: titleEl.textContent,
+      recap,
+      next: nextEpisode && [episodeTag(nextEpisode.episode), nextEpisode.episode.titleEn].filter(Boolean).join(' · '),
+      seconds: isCounting && nextEpisode ? NEXT_EPISODE_SECONDS : 0,
+      onReview: () => reviewMissed(recap.missed, wasPlaying),
+      onNext: goToNext,
+      onLibrary: onBack,
+      onClose: () => {
+        activeModal = null;
+        if (wasPlaying) ytController?.play();
+      },
+    });
+  }
+
+  /** The missed phrases once more, one after the other, and back to the recap. */
+  function reviewMissed(queue, wasPlaying) {
+    let at = 0;
+    const askNext = () => {
+      const clip = queue[at];
+      const isLast = at === queue.length - 1;
+      activeModal = openPauseQuizModal({
+        clip,
+        progressLabel: `Phrase ${at + 1} of ${queue.length}`,
+        continueLabel: isLast ? 'Back to the recap' : 'Next phrase',
+        onGraded: keepGrade,
+        onMarkedKnown: () => markKnown(clip),
+        onKnownUndone: () => undoKnown(clip),
+        onContinue: (isGoingOn, { dismissed = false } = {}) => {
+          activeModal = null;
+          if (destroyed) return;
+          at += 1;
+          if (!isGoingOn || dismissed || isLast) openRecap({ wasPlaying });
+          else askNext();
+        },
+      });
+    };
+    askNext();
+  }
+
   // --- Quiz Trigger ---
+
+  function keepGrade(updatedClip) {
+    const idx = clips.findIndex((c) => c.id === updatedClip.id);
+    if (idx < 0) return;
+    clips[idx] = updatedClip;
+    renderClipsList();
+  }
+
+  async function markKnown(clip) {
+    if (clip.isListeningCheckpoint) return;
+    knownHere.add(clip.hanzi);
+    // Picked phrases step aside by themselves while the word is known
+    if (!clip.autoGenerated) await deleteClip(clip.id);
+    await refreshClips();
+  }
+
+  async function undoKnown(clip) {
+    knownHere.delete(clip.hanzi);
+    if (destroyed) return;
+    if (!clip.autoGenerated) await saveClip(clip);
+    await refreshClips();
+  }
 
   function triggerQuizForClip(clip, { resumeAfter = true } = {}) {
     if (activeModal) return;
@@ -1853,13 +2028,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     if (clip.type === 'character' && (!clip.autoGenerated || ipadMode)) {
       activeModal = openQuizModal({
         clip,
-        onGraded(updatedClip) {
-          const idx = clips.findIndex((c) => c.id === updatedClip.id);
-          if (idx >= 0) {
-            clips[idx] = updatedClip;
-            renderClipsList();
-          }
-        },
+        onGraded: keepGrade,
         onContinue(shouldResume) {
           activeModal = null;
           updateSubtitleDisplay(currentTimeDisplay);
@@ -1943,24 +2112,9 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       countLabel: `${getActiveStops().findIndex((c) => c.id === clip.id) + 1} of ${getActiveStops().length}`,
       onReplayLine: isBroken() ? undefined : (opts) => replay(opts, false),
       onReplayWithCC: isBroken() ? undefined : (opts) => replay(opts, true),
-      onGraded(updatedClip) {
-        const idx = clips.findIndex((c) => c.id === updatedClip.id);
-        if (idx >= 0) {
-          clips[idx] = updatedClip;
-          renderClipsList();
-        }
-      },
-      async onMarkedKnown(knownClip) {
-        if (knownClip.isListeningCheckpoint) return;
-        // Picked phrases step aside by themselves while the word is known
-        if (!clip.autoGenerated) await deleteClip(clip.id);
-        await refreshClips();
-      },
-      async onKnownUndone() {
-        if (destroyed) return;
-        if (!clip.autoGenerated) await saveClip(clip);
-        await refreshClips();
-      },
+      onGraded: keepGrade,
+      onMarkedKnown: () => markKnown(clip),
+      onKnownUndone: () => undoKnown(clip),
       onContinue(shouldResume) {
         restoreReplayState();
         activeModal = null;
@@ -2091,7 +2245,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     // Periodically save playback progress (every 5s) so reopening an episode resumes where you left off
     if (!pendingSeek && hasWatched() && nowTime >= 5 && nowMs - lastSavedProgressAt >= 5000) {
       lastSavedProgressAt = nowMs;
-      saveVideoProgress(videoId, nowTime, ytController.getDuration()).catch(() => {});
+      saveProgress();
     }
 
     updateSubtitleDisplay(nowTime);
@@ -2113,6 +2267,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     }
 
     pauseAtCrossedStop(nowTime);
+    checkForEnd(nowTime);
   }
 
   function pauseAtCrossedStop(nowTime) {
@@ -2465,17 +2620,20 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   // --- Progress bar ---
 
-  const MARK_REACH_PX = 8;
+  const MARK_REACH_PX = 12;
+  const MARK_REACH_TOUCH_PX = 22;
+  const TAP_SLOP_PX = 8;
 
   /** What is under the pointer: a moment, and the quiz block there if there is one. */
-  function readProgress(clientX) {
+  function readProgress({ clientX, pointerType }) {
     const rect = progressEl.getBoundingClientRect();
     const duration = getDuration();
     const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
     const toX = (time) => (time / duration) * rect.width;
     const stops = quizMode ? getActiveStops() : [];
     // Closely packed blocks must leave room to click between them
-    const reach = Math.min(MARK_REACH_PX, rect.width / stops.length / 4);
+    const wanted = pointerType === 'mouse' ? MARK_REACH_PX : MARK_REACH_TOUCH_PX;
+    const reach = Math.min(wanted, rect.width / stops.length / 3);
     const clip = stops
       .filter((c) => Math.abs(toX(c.timestamp) - x) <= reach)
       .sort((a, b) => Math.abs(toX(a.timestamp) - x) - Math.abs(toX(b.timestamp) - x))[0];
@@ -2494,12 +2652,17 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     e.preventDefault();
     progressEl.setPointerCapture(e.pointerId);
     isScrubbing = true;
+    pressedAt = e.clientX;
     progressEl.classList.add('is-scrubbing');
-    previewScrub(readProgress(e.clientX));
+    previewScrub(readProgress(e));
   });
 
+  /** A tap near a quiz goes to the quiz. Dragging goes exactly where it is let go. */
+  let pressedAt = -Infinity;
+  const isTap = () => pressedAt !== -Infinity;
+
   function previewScrub(at) {
-    showProgressTip(at);
+    showProgressTip(isTap() ? at : { ...at, clip: null });
     const percent = (at.x / at.width) * 100;
     progressFill.style.width = `${percent}%`;
     progressThumb.style.left = `${percent}%`;
@@ -2508,7 +2671,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
 
   progressEl.addEventListener('pointermove', (e) => {
     if (getDuration() <= 0) return;
-    const at = readProgress(e.clientX);
+    const at = readProgress(e);
+    if (Math.abs(e.clientX - pressedAt) > TAP_SLOP_PX) pressedAt = -Infinity;
     if (isScrubbing) previewScrub(at);
     else showProgressTip(at);
   });
@@ -2518,8 +2682,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     isScrubbing = false;
     progressEl.classList.remove('is-scrubbing');
     if (e.pointerType === 'touch') progressTip.hidden = true;
-    const { time, clip } = readProgress(e.clientX);
-    if (clip && !activeReplay) {
+    const { time, clip } = readProgress(e);
+    if (clip && isTap() && !activeReplay) {
       jumpToQuiz(clip);
       return;
     }
@@ -2878,14 +3042,13 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       startSubtitleSyncLoop();
     } else if (state === YT_STATE.PAUSED || state === YT_STATE.ENDED) {
       updatePlayPauseUI(false);
+      if (state === YT_STATE.PAUSED) stopPromptCount();
       onIconPause();
       if (isPaused()) showBars({ top: true, bottom: true });
       if (!activeReplay?.forceCC) {
         stopSubtitleSyncLoop();
       }
-      if (hasWatched()) {
-        saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration() || 0).catch(() => {});
-      }
+      if (hasWatched()) saveProgress();
     }
   }
 
@@ -2931,6 +3094,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       savedSideTranscript,
       savedAutoPauseLines,
       savedHoverPause,
+      savedAutoplayNext,
       cachedTr,
     ] = await Promise.all([
       getVideo(videoId),
@@ -2953,6 +3117,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       getSetting('sideTranscript', false),
       getSetting('autoPauseLines', false),
       getSetting('hoverPause', false),
+      getSetting('autoplayNext', false),
       getTranscript(videoId),
     ]);
     if (destroyed) return;
@@ -3005,6 +3170,10 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     applySubtitleLook();
     autoPauseLines = savedAutoPauseLines === true;
     hoverPause = savedHoverPause === true;
+    autoplayNext = savedAutoplayNext === true;
+    listSeries().then((list) => {
+      nextEpisode = episodeAfter(findEpisode(list, videoId));
+    });
     syncPauseSettings();
     syncVolumeUI();
     syncSpeedUI();
@@ -3057,6 +3226,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     await loadPlayer(previewResumeTime);
   }
 
+  if (staysFullscreen) setFullscreen(true);
+  staysFullscreen = false;
   init();
 
   return {
@@ -3066,9 +3237,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       stopImproving?.();
       document.removeEventListener('click', handleDocumentClick);
       window.removeEventListener('keydown', handleKeydown);
-      if (hasWatched() && currentTimeDisplay >= 5 && !pendingSeek) {
-        saveVideoProgress(videoId, currentTimeDisplay, ytController?.getDuration?.() || 0).catch(() => {});
-      }
+      stopCounting();
+      if (hasWatched() && currentTimeDisplay >= 5 && !pendingSeek) saveProgress();
       unsubTheme();
       wideScreen.removeEventListener('change', placeTranscript);
       clearBarTimer();
@@ -3079,7 +3249,7 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
       window.clearTimeout(hoverTimer);
       barObserver.disconnect();
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
-      setFullscreen(false);
+      if (!staysFullscreen) setFullscreen(false);
       ['--bar-t', '--bar-b'].forEach((v) => document.documentElement.style.removeProperty(v));
       stopPolling();
       activeModal?.close?.();

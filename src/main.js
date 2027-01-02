@@ -70,6 +70,7 @@ function mountRoute() {
       initialTime: Number.isFinite(initialTime) ? initialTime : null,
       onBack: () => navigate(pageOfEpisode(videoId)),
       onAnalyze: () => navigate(`#/video/${videoId}/analyze`),
+      onOpenVideo: (id) => navigate(`#/video/${id}`),
     });
   } else if (hashPath === '#/review') {
     activeView = renderReviewView(appRoot, {

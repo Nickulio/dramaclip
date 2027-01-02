@@ -217,3 +217,90 @@
   font-family: var(--font-hanzi);
   font-size: 1.35rem;
 }
+
+/* ---------- The end of an episode ---------- */
+
+.recap-prompt.paper-sheet {
+  position: absolute;
+  right: calc(var(--side-w, 0px) + max(22px, env(safe-area-inset-right, 22px)));
+  bottom: calc(var(--clear-b) + 18px);
+  z-index: 29;
+  width: auto;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  font-weight: 600;
+}
+
+.recap-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.recap-card {
+  max-width: 560px;
+}
+
+.recap-rows {
+  margin: 0;
+}
+
+.recap-rows > div {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.recap-rows dt {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.recap-count {
+  font-weight: 400;
+  color: var(--ink-secondary);
+}
+
+.recap-rows dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin: 4px 0 0;
+  font-family: var(--font-hanzi);
+  font-size: 1.25rem;
+}
+
+.recap-empty {
+  margin: 20px 0 4px;
+}
+
+.recap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.recap-actions .btn {
+  flex: 1 1 200px;
+}
+
+.recap-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0 0;
+}
+
+.recap-status:empty {
+  display: none;
+}
+
+@media (max-width: 520px) {
+  .recap-prompt.paper-sheet {
+    right: 16px;
+    left: 16px;
+  }
+}
