@@ -1,1 +1,680 @@
 /* Library, shows, first visit and settings */
+
+/* ---------- First visit ---------- */
+
+.intro {
+  margin-bottom: 44px;
+}
+
+.intro-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 4vw, 2.3rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.intro-lead {
+  max-width: 620px;
+  margin: 10px 0 0;
+  font-size: 1.05rem;
+  color: var(--ink-secondary);
+}
+
+.intro-question {
+  margin: 26px 0 12px;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 500;
+}
+
+.intro-choices {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.intro-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 112px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-ink);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--ink);
+  text-align: left;
+  transition: background-color var(--motion), border-color var(--motion);
+  touch-action: manipulation;
+}
+
+.intro-choice:hover {
+  border-color: var(--accent-text);
+  background: var(--accent-tint);
+}
+
+.intro-choice:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.intro-choice-label {
+  font-size: 1.08rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.intro-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.intro-foot p {
+  margin: 0;
+}
+
+.intro-pinyin {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+/* ---------- Continue, start and the goal for today ---------- */
+
+.continue-list {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 18px;
+}
+
+#continue-title:focus {
+  outline: none;
+}
+
+.continue-card {
+  grid-column: span 3;
+}
+
+.continue-card.is-lead {
+  grid-column: span 4;
+  grid-template-columns: 52% 1fr;
+}
+
+.continue-card.is-lead:not(:has(+ .goal-card)) {
+  grid-column: 1 / -1;
+}
+
+.continue-card .video-thumb-wrap {
+  aspect-ratio: auto;
+  height: 100%;
+  min-height: 124px;
+  border-bottom: 0;
+}
+
+.continue-card.is-lead .video-thumb-wrap {
+  min-height: 250px;
+}
+
+.continue-card.is-lead .continue-body {
+  gap: 8px;
+  padding: 20px 24px;
+}
+
+.is-lead .continue-title {
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.continue-episode {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.continue-about,
+.continue-why {
+  font-size: 0.94rem;
+  line-height: 1.5;
+}
+
+.continue-about {
+  color: var(--ink-secondary);
+}
+
+.continue-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.goal-card {
+  display: flex;
+  grid-column: span 2;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+}
+
+.goal-card p {
+  margin: 0;
+}
+
+.goal-title {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.goal-card .goal-progress {
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.goal-track {
+  height: 6px;
+  border-radius: 1px;
+  background: var(--border-strong);
+  overflow: hidden;
+}
+
+.goal-track span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.goal-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 4px;
+}
+
+/* ---------- Shows and episodes ---------- */
+
+.show-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.fact-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.content-note {
+  display: block;
+  padding-left: 10px;
+  border-left: 2px solid var(--border-strong);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.show-card {
+  transition: border-color 200ms ease, background-color 200ms ease;
+}
+
+.show-card .video-thumb {
+  transition: transform 200ms ease;
+}
+
+.show-card .show-card-cta .lucide-icon {
+  transition: transform 200ms ease;
+}
+
+@media (hover: hover) {
+  .show-card:hover .video-thumb {
+    transform: scale(1.025);
+  }
+
+  .show-card:hover .show-card-cta .lucide-icon {
+    transform: translateX(4px);
+  }
+}
+
+.show-card-name {
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.show-card-hanzi,
+.show-about-hanzi {
+  font-family: var(--font-hanzi);
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: var(--ink-secondary);
+}
+
+.show-back-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.show-about-facts:empty {
+  display: none;
+}
+
+.show-about {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 28px;
+}
+
+.show-about-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.show-about-hanzi {
+  display: inline-block;
+  margin-left: 6px;
+}
+
+.show-about .starter-note {
+  margin: 0;
+  max-width: 720px;
+}
+
+.show-about-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.starter-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.starter-body .video-item-subtitle {
+  margin: 0;
+}
+
+.video-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.video-item.is-next {
+  border-color: var(--accent-text);
+}
+
+.video-item-about {
+  display: -webkit-box;
+  margin: 0 0 8px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.video-item .fact-row {
+  margin-bottom: 8px;
+}
+
+.spotlight-meta-row {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+#spotlight-show:empty {
+  display: none;
+}
+
+.episode-drawer :is(.episode-drawer-title, .starter-ep-title) {
+  font-family: var(--font-display);
+}
+
+.starter-ep-about {
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+/* ---------- Settings ---------- */
+
+.experience-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.experience-choices .btn.is-active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg-surface);
+}
+
+/* A small picture of the player. The sizes and places are those of .subtitle-line, made to fit */
+.sub-preview {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius);
+  background: #54616B;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.sub-preview-printed {
+  position: absolute;
+  top: 78%;
+  left: 0;
+  right: 0;
+  font-family: var(--font-hanzi);
+  font-size: 3.6cqw;
+  line-height: 1.2;
+  text-align: center;
+  color: #FFFFFF;
+}
+
+.sub-preview-overlay {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 24%;
+  display: flex;
+  justify-content: center;
+}
+
+.sub-preview[data-pos="top"] .sub-preview-overlay {
+  top: 5%;
+  bottom: auto;
+}
+
+.sub-preview[data-pos="low"] .sub-preview-overlay {
+  bottom: 4%;
+}
+
+.sub-preview-line {
+  padding: 1cqw 2cqw;
+  border: 1px solid rgba(237, 231, 218, 0.2);
+  border-radius: var(--radius);
+  background: rgba(26, 25, 23, 0.9);
+  color: #EDE7DA;
+  font-size: 3.2cqw;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.sub-preview[data-size="small"] .sub-preview-line {
+  zoom: 0.8;
+}
+
+.sub-preview[data-size="large"] .sub-preview-line {
+  zoom: 1.3;
+}
+
+.sub-preview[data-back="light"] .sub-preview-line {
+  border-color: transparent;
+  background: rgba(26, 25, 23, 0.55);
+}
+
+.sub-preview[data-back="none"] .sub-preview-line {
+  border-color: transparent;
+  background: transparent;
+  text-shadow: 0 1px 2px #000, 0 0 1px #000;
+}
+
+.mastery {
+  margin-top: 26px;
+}
+
+.mastery > p {
+  margin: 0 0 10px;
+}
+
+.mastery-levels {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mastery-levels li {
+  display: grid;
+  grid-template-columns: 56px 1fr 170px;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mastery-level {
+  font-weight: 600;
+}
+
+.mastery-track {
+  display: flex;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--border-strong);
+  overflow: hidden;
+}
+
+.mastery-track span {
+  flex-shrink: 0;
+  background: var(--accent);
+}
+
+.mastery-track .is-learning {
+  background: var(--ink-secondary);
+}
+
+.mastery-count {
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 900px) {
+  .intro-choices {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .continue-card.is-lead,
+  .goal-card {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 620px) {
+  .intro-choices {
+    gap: 10px;
+  }
+
+  .intro-choice {
+    padding: 12px 14px;
+  }
+
+  .intro-foot {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .continue-card,
+  .continue-card.is-lead {
+    grid-column: 1 / -1;
+  }
+
+  .continue-card.is-lead {
+    grid-template-columns: 1fr;
+  }
+
+  .continue-card.is-lead .video-thumb-wrap {
+    aspect-ratio: 16 / 9;
+    height: auto;
+    min-height: 0;
+  }
+
+  .continue-card.is-lead .continue-body {
+    padding: 16px;
+  }
+
+  .mastery-levels li {
+    grid-template-columns: 52px 1fr;
+    gap: 0 12px;
+  }
+
+  .mastery-count {
+    grid-column: 2;
+  }
+
+  #settings-learning .study-mode-group {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (hover: none) {
+  /* No keyboard to use them with */
+  .colophon-right > :not(:last-child) {
+    display: none;
+  }
+}
+
+/* ---------- Motion, over the whole app ---------- */
+
+:root,
+[data-theme="light"] {
+  --motion: 130ms ease;
+}
+
+/* Pressing answers at once, letting go takes as long as any hover */
+:is(a, button, select, summary, label):active {
+  transition-duration: 80ms;
+}
+
+:is(.show-card, .continue-card, .video-item, .intro-choice, .mode-chooser-card):has(:active),
+:is(.continue-card, .intro-choice, .mode-chooser-card):active {
+  background: var(--bg-tint);
+  transition-duration: 80ms;
+}
+
+:is(.filter-tab, .nav-tab, .line-word-btn, .transcript-play, .speed-option):active:not(.is-active) {
+  background: var(--bg-tint-strong);
+}
+
+.modal-backdrop > .paper-sheet {
+  animation-duration: 220ms;
+}
+
+.cc-popover {
+  animation-duration: 170ms;
+}
+
+.stops-drawer {
+  animation-duration: 260ms;
+}
+
+.episode-drawer {
+  transition: transform 180ms ease-in;
+}
+
+.episode-drawer.is-open {
+  transition: transform 260ms ease-out;
+}
+
+/* Gliding is done in glide.js, in a time of our own */
+.hero-slider-track,
+.video-shelf {
+  scroll-behavior: auto;
+}
+
+/* Every page keeps its width when something opens over it */
+html:has(.page-shell) {
+  scrollbar-gutter: stable;
+}
+
+/* ---------- Big enough to touch, over the whole app ---------- */
+
+.filter-tab,
+.toast button {
+  min-height: 44px;
+}
+
+.slider-arrow-btn,
+.layout-switch-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.hero-progress-seg {
+  height: 44px;
+  margin-block: -13px;
+}
+
+.editorial-range {
+  height: 44px;
+  margin-top: -23.5px;
+  margin-bottom: -4px;
+}
+
+.filter-tab,
+.teach-card .star-btn {
+  min-width: 44px;
+}
+
+.brand-link {
+  min-height: 44px;
+}
+
+:is(.starter-inline-link, .starter-playlist-link) {
+  position: relative;
+}
+
+:is(.starter-inline-link, .starter-playlist-link)::after {
+  content: "";
+  position: absolute;
+  inset: -13px 0;
+}
+
+.say-btn::after {
+  inset: -6px;
+}
+
+[data-theme="dark"] {
+  --accent-hover: #A03325; /* darker, as in light: a lighter red is too close to the cream on it */
+}
+
+/* On a phone held sideways, or zoomed in far, the header would take a third of the screen along */
+@media (max-height: 480px) {
+  .app-header {
+    position: static;
+  }
+}

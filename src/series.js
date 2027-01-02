@@ -1,5 +1,6 @@
 /** Finished series: read, timed and given their phrases beforehand by scripts/add-series.mjs. */
 import { fitStops, getLevel } from './level.js';
+import { spaceOut } from './pacing.js';
 import {
   getKnownWordsSet,
   getSetting,
@@ -91,10 +92,10 @@ export async function openEpisode({ series, episode }) {
     title: `${series.name} · ${episodeTag(episode)}${episode.title ? ` · ${episode.title}` : ''}`,
     duration: video?.duration || duration || 0,
   });
-  const level = await getLevel();
+  const [level, wanted, gapSeconds] = await Promise.all([getLevel(), getSetting('autoStopCount', 15), getSetting('minSpacingSeconds', 90)]);
   // Without the dictionary the episode's own phrases are fine too
-  const fitting = await fitStops(stops, { lines, english: ready.english, knownWords, level }).catch(() => stops);
-  const unknown = fitting.filter((stop) => !knownWords.has(stop.hanzi));
+  const fitting = await fitStops(stops, { lines, english: ready.english, knownWords, level, gapSeconds }).catch(() => stops);
+  const unknown = spaceOut(fitting.filter((stop) => !knownWords.has(stop.hanzi)), wanted, gapSeconds);
   // The same phrase can be in many episodes, and every one of them is a stop of its own
   await replaceAutoClipsForVideo(videoId, unknown.map((stop) => ({ ...stop, id: `${videoId}-${stop.id}` })));
   // Saved last: it marks the episode as set up, so an interrupted visit simply runs again

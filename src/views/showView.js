@@ -1,13 +1,18 @@
 import { renderAppHeader } from '../components/appNav.js';
-import { COLOPHON, countPhrases, isFinished, isStarted, renderEpisodeCard } from '../components/episodeCard.js';
+import { COLOPHON, countPhrases, isFinished, isStarted, renderEpisodeCard, renderFacts } from '../components/episodeCard.js';
 import { openModeChooser } from '../components/modeChooser.js';
-import { deleteVideo, listVideosWithClipCounts } from '../db.js';
+import { mountSpotlight, renderArrows } from '../components/phraseSpotlight.js';
+import { deleteVideo, getSetting, listVideosWithClipCounts } from '../db.js';
+import { describeDifficulty } from '../experience.js';
 import { holdFocus } from '../focus.js';
+import { glideTarget, glideTo } from '../glide.js';
 import { icon } from '../icons.js';
+import { getLevel } from '../level.js';
 import { episodeTag, formatDay, isNew, listSeries, openEpisode, thumbnailOf } from '../series.js';
 import { escapeHtml, formatTime } from '../utils.js';
 
 const SLIDES = 3;
+const DRAWER_OUT_MS = 180; // as in discover.css
 const FILTERS = {
   all: { label: 'All', has: () => true },
   started: { label: 'Started', has: (video) => isStarted(video) && !isFinished(video), empty: 'Episodes you started show up here, ready to continue.' },
@@ -27,38 +32,16 @@ function savedLayout() {
 // How each show's page was left, for the way back from an episode
 const places = new Map();
 
-const glide = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
-
 const pad = (n) => String(n).padStart(2, '0');
 const badgeOf = ({ num }) => `EP ${pad(num)}`;
 const describeLength = ({ duration }) => (duration > 0 ? formatTime(duration) : 'Full episode');
+const titleOf = ({ titleEn, num }) => titleEn || `Episode ${num}`;
 
-function highlight(sentence, word) {
-  const at = word ? sentence.indexOf(word) : -1;
-  if (at === -1) return escapeHtml(sentence);
-  const [before, after] = [sentence.slice(0, at), sentence.slice(at + word.length)];
-  return `${escapeHtml(before)}<mark class="word-highlight">${escapeHtml(word)}</mark>${escapeHtml(after)}`;
-}
-
-const renderArrows = (id, what) => `
-  <div class="slider-arrow-pair">
-    <button type="button" id="${id}-prev-btn" class="icon-btn slider-arrow-btn" aria-label="Previous ${what}">
-      ${icon('chevron-left', 17)}
-    </button>
-    <button type="button" id="${id}-next-btn" class="icon-btn slider-arrow-btn" aria-label="Next ${what}">
-      ${icon('chevron-right', 17)}
-    </button>
-  </div>`;
-
-function renderSlide(show, episode, i) {
-  const { name, hanzi, cast, note, playlistUrl, episodes } = show;
-  const isLead = i === 0;
-  const kicker = isLead ? (episode.num > 1 ? `Up next: episode ${episode.num}` : isNew(show) ? `New ${formatDay(show.updatedAt)}` : '') : `Episode ${pad(episode.num)}`;
-  const english = isLead ? (hanzi ? name : '') : `${name} · ${episodeTag(episode)}`;
-  const about = isLead ? note : episode.title;
+function renderSlide(show, episode, { isLead, level }) {
+  const { num, title, titleEn, about } = episode;
   return `
     <article class="starter-card hero-slide">
-      <button type="button" class="starter-thumb-btn" data-watch="${escapeHtml(episode.videoId)}" aria-label="Watch episode ${episode.num}">
+      <button type="button" class="starter-thumb-btn" data-watch="${escapeHtml(episode.videoId)}" aria-label="Watch episode ${num}">
         <img
           class="starter-thumb"
           src="${escapeHtml(thumbnailOf(episode.videoId, 'maxresdefault'))}"
@@ -69,28 +52,17 @@ function renderSlide(show, episode, i) {
       </button>
       <div class="starter-body">
         <div class="starter-kicker-row">
-          ${kicker ? `<span class="tag tag-accent">${escapeHtml(kicker)}</span>` : ''}
-          <span class="muted-small">${escapeHtml(isLead ? cast || '' : `${describeLength(episode)} · ${countPhrases(episode.phraseCount)}`)}</span>
-          ${
-            isLead && playlistUrl
-              ? `<a class="starter-inline-link" href="${escapeHtml(playlistUrl)}" target="_blank" rel="noopener noreferrer">
-                  <span>Playlist</span>
-                  ${icon('external-link', 13)}
-                </a>`
-              : ''
-          }
+          ${titleEn ? `<span class="tag">Episode ${num}</span>` : ''}
+          <span class="muted-small">${escapeHtml(describeLength(episode))}</span>
         </div>
-        <h3 class="starter-hanzi" ${hanzi ? 'lang="zh-CN"' : ''}>${escapeHtml(hanzi || name)}</h3>
-        ${english ? `<p class="starter-english">${escapeHtml(english)}</p>` : ''}
-        ${about ? `<p class="starter-note" ${isLead ? '' : 'lang="zh-CN"'}>${escapeHtml(about)}</p>` : ''}
+        <h3 class="starter-title">${escapeHtml(titleOf(episode))}</h3>
+        ${title ? `<p class="video-item-subtitle" lang="zh-CN">${escapeHtml(title)}</p>` : ''}
+        ${about ? `<p class="starter-note">${escapeHtml(about)}</p>` : ''}
+        ${renderFacts({ level, difficulty: episode.difficulty || show.difficulty })}
         <div class="starter-actions">
-          <button type="button" class="btn btn-primary" data-watch="${escapeHtml(episode.videoId)}">
+          <button type="button" class="btn ${isLead ? 'btn-primary' : 'btn-secondary'}" data-watch="${escapeHtml(episode.videoId)}">
             ${icon('play', 16)}
             <span data-watch-label="${escapeHtml(episode.videoId)}">Watch ${episodeTag(episode)}</span>
-          </button>
-          <button type="button" class="btn btn-ghost" data-open-drawer aria-expanded="false" aria-controls="episode-drawer">
-            <span>All ${episodes.length} episodes</span>
-            ${icon('chevron-right', 15)}
           </button>
         </div>
       </div>
@@ -98,7 +70,33 @@ function renderSlide(show, episode, i) {
   `;
 }
 
-function renderPage(show, firstSlide) {
+/** What the show is, in as few lines as it takes. */
+function renderAbout(show, level) {
+  const { name, hanzi, cast, note, genres, difficulty, contentNote, playlistUrl } = show;
+  return `
+    <section class="show-about" aria-label="About this show">
+      <div class="starter-kicker-row">
+        ${isNew(show) ? `<span class="tag tag-accent">New ${formatDay(show.updatedAt)}</span>` : ''}
+        <span class="muted-small">${escapeHtml(cast || '')}</span>
+        ${
+          playlistUrl
+            ? `<a class="starter-inline-link" href="${escapeHtml(playlistUrl)}" target="_blank" rel="noopener noreferrer">
+                <span>Playlist</span>
+                ${icon('external-link', 13)}
+              </a>`
+            : ''
+        }
+      </div>
+      <h1 class="show-about-name">${escapeHtml(name)} ${hanzi ? `<span class="show-about-hanzi" lang="zh-CN">${escapeHtml(hanzi)}</span>` : ''}</h1>
+      ${note ? `<p class="starter-note">${escapeHtml(note)}</p>` : ''}
+      <div class="show-about-facts">
+        ${renderFacts({ level, difficulty, genres })}
+        ${contentNote ? `<span class="content-note">${escapeHtml(contentNote)}</span>` : ''}
+      </div>
+    </section>`;
+}
+
+function renderPage(show, { firstSlide, isBegun, level }) {
   const slides = show.episodes.slice(firstSlide, firstSlide + SLIDES);
   return `
     <div class="show-back-row">
@@ -106,11 +104,17 @@ function renderPage(show, firstSlide) {
         ${icon('arrow-left', 15)}
         <span>All shows</span>
       </button>
+      <button type="button" class="btn btn-ghost btn-sm" data-open-drawer aria-expanded="false" aria-controls="episode-drawer">
+        <span>${show.episodes.length === 1 ? '1 episode' : `All ${show.episodes.length} episodes`}</span>
+        ${icon('chevron-right', 15)}
+      </button>
     </div>
+
+    ${renderAbout(show, level)}
 
     <section class="starter-section starter-section-top" aria-label="Featured episodes">
       <div class="section-header">
-        <h2 class="section-title">Featured</h2>
+        <h2 class="section-title">${isBegun ? 'Watch Next' : 'Start Here'}</h2>
         <div class="slider-controls-group" ${slides.length < 2 ? 'hidden' : ''}>
           <span id="hero-slide-index" class="slider-index"></span>
           ${renderArrows('hero', 'featured episode')}
@@ -118,7 +122,7 @@ function renderPage(show, firstSlide) {
       </div>
       <div class="hero-slider-viewport">
         <div id="hero-slider-track" class="hero-slider-track">
-          ${slides.map((episode, i) => renderSlide(show, episode, i)).join('')}
+          ${slides.map((episode, i) => renderSlide(show, episode, { isLead: i === 0, level })).join('')}
         </div>
         <div class="hero-progress-bar" role="tablist" aria-label="Choose featured slide" ${slides.length < 2 ? 'hidden' : ''}>
           ${slides
@@ -160,47 +164,7 @@ function renderPage(show, firstSlide) {
       <div id="video-grid" class="video-shelf"></div>
     </section>
 
-    <section id="phrase-spotlight" class="phrase-spotlight" aria-label="Phrase spotlight" tabindex="-1" hidden>
-      <div class="section-header">
-        <h2 class="section-title">Phrase of the Moment</h2>
-        <div class="slider-controls-group">
-          <span id="phrase-spotlight-index" class="slider-index"></span>
-          ${renderArrows('phrase', 'phrase')}
-        </div>
-      </div>
-      <article class="spotlight-card">
-        <div class="spotlight-word-col">
-          <div class="spotlight-meta-row">
-            <span id="spotlight-ep-badge" class="ep-folio-badge"></span>
-            <span id="spotlight-time" class="slider-index"></span>
-          </div>
-          <div id="spotlight-pinyin" class="spotlight-pinyin" hidden></div>
-          <div id="spotlight-hanzi" class="spotlight-hanzi" lang="zh-CN"></div>
-          <button type="button" id="spotlight-toggle-pinyin" class="btn btn-ghost btn-sm spotlight-pinyin-btn">
-            ${icon('eye', 14)}
-            <span></span>
-          </button>
-        </div>
-        <div class="spotlight-detail-col">
-          <div id="spotlight-meaning" class="spotlight-meaning"></div>
-          <div id="spotlight-sentence" class="spotlight-sentence" lang="zh-CN"></div>
-          <div id="spotlight-tip" class="tip-callout" hidden>
-            <span class="tip-callout-label">How natives use it</span>
-            <span id="spotlight-tip-text"></span>
-          </div>
-          <div class="spotlight-actions">
-            <button type="button" id="spotlight-watch-btn" class="btn btn-primary">
-              ${icon('play', 15)}
-              <span>Watch this line</span>
-            </button>
-            <button type="button" id="spotlight-next-inline" class="btn btn-secondary">
-              <span>Next phrase</span>
-              ${icon('arrow-right', 15)}
-            </button>
-          </div>
-        </div>
-      </article>
-    </section>
+    <section id="phrase-spotlight" class="phrase-spotlight" aria-label="Phrase spotlight" tabindex="-1" hidden></section>
   `;
 }
 
@@ -210,8 +174,8 @@ function renderDrawer(show) {
     <div class="episode-drawer-head">
       <div>
         <span class="drawer-kicker">Episode Index</span>
-        <h3 class="episode-drawer-title" ${hanzi ? 'lang="zh-CN"' : ''}>${escapeHtml(hanzi || name)}</h3>
-        <p class="episode-drawer-sub">${hanzi ? `${escapeHtml(name)} · ` : ''}${episodes.length} episodes</p>
+        <h3 class="episode-drawer-title">${escapeHtml(name)}</h3>
+        <p class="episode-drawer-sub">${hanzi ? `<span lang="zh-CN">${escapeHtml(hanzi)}</span> · ` : ''}${episodes.length === 1 ? '1 episode' : `${episodes.length} episodes`}</p>
       </div>
       <button type="button" id="episode-drawer-close" class="icon-btn" aria-label="Close episode list">
         ${icon('x', 18)}
@@ -224,9 +188,10 @@ function renderDrawer(show) {
           <div class="starter-ep-row">
             <span class="starter-ep-num">${badgeOf(episode)}</span>
             <div class="starter-ep-info">
-              <span class="starter-ep-title">Episode ${episode.num}</span>
+              <span class="starter-ep-title">${escapeHtml(titleOf(episode))}</span>
               ${episode.title ? `<span class="video-item-subtitle" lang="zh-CN">${escapeHtml(episode.title)}</span>` : ''}
-              <span class="starter-ep-meta">${escapeHtml(`${describeLength(episode)} · ${countPhrases(episode.phraseCount)}`)}</span>
+              ${episode.about ? `<span class="starter-ep-about">${escapeHtml(episode.about)}</span>` : ''}
+              <span class="starter-ep-meta">${escapeHtml([describeLength(episode), describeDifficulty(episode.difficulty)].filter(Boolean).join(' · '))}</span>
             </div>
             <button type="button" class="btn btn-secondary btn-sm starter-ep-btn" data-watch="${escapeHtml(episode.videoId)}" aria-label="Open episode ${episode.num}">
               ${icon('play', 14)}
@@ -258,8 +223,9 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
   let filter = place.filter || 'all';
   let layout = savedLayout();
   let slide = place.slide || 0;
-  let phrase = place.phrase || 0;
-  let isPinyinShown = false;
+  let level = 0;
+  let quizLimit = 15;
+  let spotlight = null;
   let chooser = null;
   let releaseDrawerFocus = null;
   const header = renderAppHeader('home', { onNavigate });
@@ -323,7 +289,7 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
       btn.classList.toggle('is-active', i === slide);
       btn.setAttribute('aria-selected', String(i === slide));
     });
-    if (isScrolling) track.scrollTo({ left: slide * track.clientWidth, behavior: glide() });
+    if (isScrolling) glideTo(track, slide * track.clientWidth);
   }
 
   function updateWatchLabels() {
@@ -338,24 +304,31 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
   // --- Episodes ---
 
   /** An episode the way it is on this device, or as it would be. */
-  function describeEpisode(episode) {
+  function describeEpisode(episode, nextId) {
     const saved = videos.get(episode.videoId);
     return {
       id: episode.videoId,
-      title: `Episode ${episode.num}`,
+      title: titleOf(episode),
       subtitle: episode.title,
+      about: episode.about,
+      difficulty: episode.difficulty,
+      level,
       finishedAt: saved?.finishedAt || null,
       badge: badgeOf(episode),
       clipCount: saved?.clipCount || episode.phraseCount,
+      // How many there will be is only known once the learner's own pacing is applied
+      countLabel: saved?.hasTranscript ? '' : `up to ${countPhrases(Math.min(episode.phraseCount, quizLimit))}`,
       lastPosition: saved?.lastPosition || 0,
       duration: saved?.duration || episode.duration,
       isSaved: Boolean(saved?.hasTranscript),
+      isNext: episode.videoId === nextId,
     };
   }
 
   function renderEpisodes() {
     const grid = find('#video-grid');
-    const shown = show.episodes.map(describeEpisode).filter(FILTERS[filter].has);
+    const nextId = show.episodes[findNext()].videoId;
+    const shown = show.episodes.map((episode) => describeEpisode(episode, nextId)).filter(FILTERS[filter].has);
     grid.className = layout === 'shelf' ? 'video-shelf' : 'video-grid';
     const total = show.episodes.length === 1 ? '1 episode' : `${show.episodes.length} episodes`;
     find('#library-count').textContent = filter === 'all' ? total : `${shown.length} of ${total}`;
@@ -380,6 +353,11 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
 
   const stepOf = (grid) => (grid.querySelector('.video-item')?.getBoundingClientRect().width || 330) + 18;
 
+  function moveShelf(cards) {
+    const grid = find('#video-grid');
+    glideTo(grid, glideTarget(grid) + cards * stepOf(grid));
+  }
+
   function updateShelfArrows() {
     if (destroyed) return;
     const grid = find('#video-grid');
@@ -390,7 +368,7 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
     const visible = Math.max(1, Math.min(total, Math.floor((grid.clientWidth + 18) / stepOf(grid))));
     const first = Math.max(1, Math.min(total - visible + 1, Math.round(grid.scrollLeft / stepOf(grid)) + 1));
     const last = first + visible - 1;
-    find('#shelf-range-label').textContent = first === last ? `${first} / ${total}` : `${first}–${last} / ${total}`;
+    find('#shelf-range-label').textContent = first === last ? `${first} / ${total}` : `${first} to ${last} / ${total}`;
   }
 
   async function refresh() {
@@ -413,32 +391,7 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
     }
   }
 
-  // --- Phrase of the moment ---
-
-  function renderPhrase() {
-    const item = show.phrases[phrase];
-    find('#phrase-spotlight-index').textContent = `${pad(phrase + 1)} / ${pad(show.phrases.length)}`;
-    find('#spotlight-ep-badge').textContent = badgeOf({ num: item.epNum });
-    find('#spotlight-time').textContent = formatTime(item.lineStart);
-    find('#spotlight-hanzi').textContent = item.hanzi;
-    find('#spotlight-pinyin').textContent = item.pinyin;
-    find('#spotlight-pinyin').hidden = !isPinyinShown;
-    find('#spotlight-toggle-pinyin span').textContent = isPinyinShown ? 'Hide pinyin' : 'Show pinyin';
-    find('#spotlight-meaning').textContent = item.meaning;
-    find('#spotlight-sentence').innerHTML = highlight(item.sentence, item.hanzi);
-    find('#spotlight-tip').hidden = !item.note;
-    find('#spotlight-tip-text').textContent = item.note;
-  }
-
-  function stepPhrase(delta) {
-    phrase = (phrase + delta + show.phrases.length) % show.phrases.length;
-    isPinyinShown = false;
-    renderPhrase();
-  }
-
-  async function watchPhrase(btn) {
-    const { videoId, lineStart } = show.phrases[phrase];
-    btn.disabled = true;
+  async function watchPhrase({ videoId, lineStart }) {
     // Without a connection the player says what is wrong
     await openEpisode({ series: show, episode: show.episodes.find((ep) => ep.videoId === videoId) }).catch(() => {});
     if (!destroyed) onNavigate(`#/video/${encodeURIComponent(videoId)}?t=${Math.floor(lineStart)}`);
@@ -446,20 +399,28 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
 
   // --- All episodes ---
 
+  let isDrawerOpen = false;
+  let drawerTimer = null;
   function setDrawerOpen(isOpen) {
-    if (drawerEl.hidden === !isOpen) return;
-    drawerEl.hidden = !isOpen;
-    drawerBackdrop.hidden = !isOpen;
+    if (isDrawerOpen === isOpen) return;
+    isDrawerOpen = isOpen;
+    window.clearTimeout(drawerTimer);
     drawerEl.setAttribute('aria-hidden', String(!isOpen));
     document.body.classList.toggle('drawer-open', isOpen);
     findAll('[data-open-drawer]').forEach((btn) => btn.setAttribute('aria-expanded', String(isOpen)));
     if (isOpen) {
-      window.requestAnimationFrame(() => drawerEl.classList.add('is-open'));
+      drawerEl.hidden = false;
+      drawerBackdrop.hidden = false;
+      window.requestAnimationFrame(() => drawerEl.classList.toggle('is-open', isDrawerOpen));
       releaseDrawerFocus = holdFocus(drawerEl);
-    } else {
-      drawerEl.classList.remove('is-open');
-      releaseDrawerFocus?.();
+      return;
     }
+    drawerEl.classList.remove('is-open');
+    drawerBackdrop.hidden = true;
+    releaseDrawerFocus?.();
+    drawerTimer = window.setTimeout(() => {
+      drawerEl.hidden = true;
+    }, DRAWER_OUT_MS);
   }
 
   // --- Events ---
@@ -467,16 +428,8 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
   const clicks = {
     '#hero-prev-btn': () => showSlide(slide - 1),
     '#hero-next-btn': () => showSlide(slide + 1),
-    '#shelf-prev-btn': () => find('#video-grid').scrollBy({ left: -2 * stepOf(find('#video-grid')), behavior: glide() }),
-    '#shelf-next-btn': () => find('#video-grid').scrollBy({ left: 2 * stepOf(find('#video-grid')), behavior: glide() }),
-    '#phrase-prev-btn': () => stepPhrase(-1),
-    '#phrase-next-btn': () => stepPhrase(1),
-    '#spotlight-next-inline': () => stepPhrase(1),
-    '#spotlight-watch-btn': watchPhrase,
-    '#spotlight-toggle-pinyin': () => {
-      isPinyinShown = !isPinyinShown;
-      renderPhrase();
-    },
+    '#shelf-prev-btn': () => moveShelf(-2),
+    '#shelf-next-btn': () => moveShelf(2),
     '#episode-drawer-backdrop': () => setDrawerOpen(false),
     '#episode-drawer-close': () => setDrawerOpen(false),
     '[data-open-drawer]': () => setDrawerOpen(true),
@@ -521,11 +474,6 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
 
   function handleKeydown(e) {
     if (e.key === 'Escape') setDrawerOpen(false);
-    const isInSpotlight = e.target.closest?.('#phrase-spotlight');
-    if (!isInSpotlight || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault();
-    stepPhrase(e.key === 'ArrowLeft' ? -1 : 1);
   }
 
   const shell = find('.home-shell');
@@ -550,16 +498,18 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
         </div>`;
       return;
     }
-    videos = new Map((await listVideosWithClipCounts()).map((video) => [video.id, video]));
+    const [saved, ...settings] = await Promise.all([listVideosWithClipCounts(), getLevel(), getSetting('autoStopCount', 15)]);
     if (destroyed) return;
-    find('#show-page').innerHTML = renderPage(show, findNext());
+    videos = new Map(saved.map((video) => [video.id, video]));
+    [level, quizLimit] = settings;
+    const isBegun = show.episodes.some(({ videoId }) => videos.has(videoId) && (isStarted(videos.get(videoId)) || videos.get(videoId).finishedAt));
+    find('#show-page').innerHTML = renderPage(show, { firstSlide: findNext(), isBegun, level });
     // Somebody new to a show gets a taste of it before the list
     find('#show-page').classList.toggle('is-unseen', !show.episodes.some(({ videoId }) => videos.has(videoId)));
     drawerEl.innerHTML = renderDrawer(show);
     showSlide(slide, false);
     if (show.phrases?.length > 0) {
-      find('#phrase-spotlight').hidden = false;
-      renderPhrase();
+      spotlight = mountSpotlight(find('#phrase-spotlight'), { phrases: show.phrases, start: place.phrase, onWatch: watchPhrase });
     }
     await refresh();
     if (destroyed) return;
@@ -575,7 +525,7 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
   return {
     destroy() {
       if (show) {
-        places.set(showId, { filter, slide, phrase, scrollY: window.scrollY, shelfLeft: find('#video-grid').scrollLeft });
+        places.set(showId, { filter, slide, phrase: spotlight?.index(), scrollY: window.scrollY, shelfLeft: find('#video-grid').scrollLeft });
       }
       destroyed = true;
       window.clearTimeout(scrollTimer);

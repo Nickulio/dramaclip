@@ -7,13 +7,13 @@ import { textBetween } from './subtitles.js';
 const REACH = 2; // how many levels above their own still make a good quiz
 
 export const LEVELS = [
-  { level: 0, label: 'Everything' },
-  { level: 1, label: 'HSK 1, just starting' },
-  { level: 2, label: 'HSK 2' },
-  { level: 3, label: 'HSK 3, intermediate' },
-  { level: 4, label: 'HSK 4' },
-  { level: 5, label: 'HSK 5, advanced' },
-  { level: 6, label: 'HSK 6' },
+  { level: 0, label: 'No level: show me everything' },
+  { level: 1, label: 'HSK 1: first words' },
+  { level: 2, label: 'HSK 2: simple everyday talk' },
+  { level: 3, label: 'HSK 3: simple conversations' },
+  { level: 4, label: 'HSK 4: most everyday topics' },
+  { level: 5, label: 'HSK 5: films and the news' },
+  { level: 6, label: 'HSK 6: nearly everything' },
 ];
 
 export const getLevel = async () => Number(await getSetting('hskLevel', 0)) || 0;

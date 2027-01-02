@@ -1,5 +1,5 @@
 import { getLevel, LEVELS, wordsOutside } from '../level.js';
-import { formatMinutes, readSummary } from '../studyLog.js';
+import { DEFAULT_GOAL, formatMinutes, GOALS, readSummary } from '../studyLog.js';
 import { showToast } from '../components/toast.js';
 import { describePacing } from '../pacing.js';
 import { renderAppHeader } from '../components/appNav.js';
@@ -21,9 +21,11 @@ import {
   setSetting,
   unmarkWordKnown,
 } from '../db.js';
+import { applyExperience, EXPERIENCES, experienceOf, HSK_EXPLAINED } from '../experience.js';
 import { loadLexicalData } from '../dictionary.js';
 import { clearPhraseFeedback } from '../feedback.js';
 import { icon } from '../icons.js';
+import { countMastery } from '../mastery.js';
 import { smallAi } from '../smallAi.js';
 import { canHaveTutor, tutor } from '../tutor.js';
 import { escapeHtml } from '../utils.js';
@@ -50,6 +52,27 @@ function gapSecondsToIndex(seconds) {
   });
   return closestIdx;
 }
+
+/** A row with a few buttons, one of which is on. See `CHOICES` for what each one is without a choice. */
+const renderChoice = (key, label, about, options) => `
+  <div class="settings-row">
+    <div>
+      <span class="settings-label">${label}</span>
+      <p class="muted-small">${about}</p>
+    </div>
+    <div class="cc-pos-group settings-pos-group" role="group" aria-label="${label}" data-choice="${key}">
+      ${options.map(([value, text]) => `<button type="button" class="cc-pos-btn" data-value="${value}" aria-pressed="false">${text}</button>`).join('')}
+    </div>
+  </div>`;
+
+const renderSwitch = (key, label, about) => `
+  <div class="settings-row">
+    <div>
+      <span class="settings-label" id="label-${key}">${label}</span>
+      <p class="muted-small" id="about-${key}">${about}</p>
+    </div>
+    <button type="button" class="settings-switch" role="switch" aria-checked="false" aria-labelledby="label-${key}" aria-describedby="about-${key}" data-switch="${key}"><span>OFF</span></button>
+  </div>`;
 
 export function renderSettingsView(container, { onNavigate }) {
   let destroyed = false;
@@ -88,6 +111,7 @@ export function renderSettingsView(container, { onNavigate }) {
             <span id="progress-total" class="muted-count"></span>
           </div>
           <div id="progress-body"></div>
+          <div id="mastery" class="mastery" hidden></div>
         </section>
 
         <nav class="settings-nav" aria-label="Settings">
@@ -111,10 +135,19 @@ export function renderSettingsView(container, { onNavigate }) {
           </p>
 
           <div class="settings-rows">
+            <div class="settings-row settings-row-slider">
+              <div>
+                <span class="settings-label" id="label-experience">How much Mandarin do you know?</span>
+                <p class="muted-small">Sets your level, how many quizzes you get and how you watch, all at once. You can still change each one below.</p>
+              </div>
+              <div class="experience-choices" role="group" aria-labelledby="label-experience">
+                ${EXPERIENCES.map(({ id, label }) => `<button type="button" class="btn btn-ghost btn-sm" data-experience="${id}" aria-pressed="false">${label}</button>`).join('')}
+              </div>
+            </div>
             <div class="settings-row">
               <div>
                 <label class="settings-label" for="setting-level">Your level</label>
-                <p class="muted-small">Quizzes skip words that are too easy or too hard for you. Everyday phrases that are on no HSK list stay.</p>
+                <p class="muted-small">${HSK_EXPLAINED} Quizzes skip words that are too easy or too hard for your level. Everyday phrases that are on no list stay.</p>
               </div>
               <select id="setting-level" class="text-input settings-select">
                 ${LEVELS.map(({ level, label }) => `<option value="${level}">${label}</option>`).join('')}
@@ -204,6 +237,8 @@ export function renderSettingsView(container, { onNavigate }) {
               </div>
             </div>
 
+            ${renderChoice('dailyGoalMinutes', 'Daily goal', 'Minutes to watch a day. It only shows on the Library page, and nothing happens when you miss a day.', GOALS.map((minutes) => [minutes, `${minutes} min`]))}
+
           </div>
         </section>
 
@@ -223,33 +258,23 @@ export function renderSettingsView(container, { onNavigate }) {
                 <button type="button" class="cc-pos-btn" data-setting-sub-pos="low" aria-pressed="false">Low</button>
               </div>
             </div>
-            <div class="settings-row">
+            ${renderChoice('subtitleSize', 'Overlay size', 'How big the pinyin and Chinese on the video are.', [['small', 'S'], ['medium', 'M'], ['large', 'L']])}
+            ${renderChoice('subtitleBack', 'Overlay background', 'What is behind the words.', [['solid', 'Solid'], ['light', 'Light'], ['none', 'None']])}
+            <div class="settings-row settings-row-slider">
               <div>
-                <span class="settings-label">Overlay size</span>
-                <p class="muted-small">How big the pinyin and Chinese on the video are.</p>
+                <span class="settings-label">How it will look</span>
+                <p class="muted-small">Pinyin is Mandarin in letters you can read. The Chinese under it is printed in the video itself.</p>
               </div>
-              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Overlay size" data-choice="subtitleSize">
-                <button type="button" class="cc-pos-btn" data-value="small" aria-pressed="false">S</button><button type="button" class="cc-pos-btn" data-value="medium" aria-pressed="false">M</button><button type="button" class="cc-pos-btn" data-value="large" aria-pressed="false">L</button>
+              <div id="sub-preview" class="sub-preview" role="img" aria-label="Preview of the pinyin on a video">
+                <span class="sub-preview-printed" lang="zh-CN">你今天怎么没来？</span>
+                <span class="sub-preview-overlay"><span class="sub-preview-line">nǐ jīntiān zěnme méi lái?</span></span>
               </div>
             </div>
-            <div class="settings-row">
-              <div>
-                <span class="settings-label">Overlay background</span>
-                <p class="muted-small">What is behind the words.</p>
-              </div>
-              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Overlay background" data-choice="subtitleBack">
-                <button type="button" class="cc-pos-btn" data-value="solid" aria-pressed="false">Solid</button><button type="button" class="cc-pos-btn" data-value="light" aria-pressed="false">Light</button><button type="button" class="cc-pos-btn" data-value="none" aria-pressed="false">None</button>
-              </div>
-            </div>
-            <div class="settings-row">
-              <div>
-                <span class="settings-label">Playback speed</span>
-                <p class="muted-small">For every episode, until you change it.</p>
-              </div>
-              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Playback speed" data-choice="playerPlaybackRate">
-                <button type="button" class="cc-pos-btn" data-value="0.5" aria-pressed="false">0.5×</button><button type="button" class="cc-pos-btn" data-value="0.75" aria-pressed="false">0.75×</button><button type="button" class="cc-pos-btn" data-value="1" aria-pressed="false">1×</button><button type="button" class="cc-pos-btn" data-value="1.25" aria-pressed="false">1.25×</button><button type="button" class="cc-pos-btn" data-value="1.5" aria-pressed="false">1.5×</button>
-              </div>
-            </div>
+            ${renderChoice('playerPlaybackRate', 'Playback speed', 'For every episode, until you change it.', [0.5, 0.75, 1, 1.25, 1.5].map((rate) => [rate, `${rate}×`]))}
+            ${renderSwitch('autoPauseLines', 'Pause after every line', 'The video waits after each sentence until you go on. Good for going slowly.')}
+            ${renderSwitch('hoverPause', 'Pause when you point at the subtitles', 'For a mouse: the video waits while you look at a word, and goes on when you move away.')}
+            ${renderSwitch('autoplayNext', 'Play the next episode by itself', 'When an episode ends, the next one starts.')}
+            ${renderSwitch('sideTranscript', 'Show all lines next to the video', 'On wide screens, every line with its English stays beside the picture.')}
           </div>
         </section>
 
@@ -258,31 +283,8 @@ export function renderSettingsView(container, { onNavigate }) {
             <h2 class="section-title">Writing</h2>
           </div>
           <div class="settings-rows">
-            <div class="settings-row">
-              <div>
-                <span class="settings-label">iPad &amp; Apple Pencil Mode</span>
-                <p class="muted-small">Lets you set any phrase to Write, so its quiz asks you to draw the characters instead of translating them.</p>
-              </div>
-              <button
-                type="button"
-                id="setting-ipad-mode"
-                class="settings-switch"
-                role="switch"
-                aria-checked="false"
-              >
-                <span id="setting-ipad-mode-label">OFF</span>
-              </button>
-            </div>
-
-            <div class="settings-row">
-              <div>
-                <span class="settings-label">Start writing with</span>
-                <p class="muted-small">Trace shows the character to go over. From memory gives you an empty box.</p>
-              </div>
-              <div class="cc-pos-group settings-pos-group" role="group" aria-label="Start writing with" data-choice="writingMode">
-                <button type="button" class="cc-pos-btn" data-value="trace" aria-pressed="false">Trace</button><button type="button" class="cc-pos-btn" data-value="memory" aria-pressed="false">From memory</button>
-              </div>
-            </div>
+            ${renderSwitch('ipadMode', 'iPad &amp; Apple Pencil mode', 'Lets you set any phrase to Write, so its quiz asks you to draw the characters instead of translating them.')}
+            ${renderChoice('writingMode', 'Start writing with', 'Trace shows the character to go over. From memory gives you an empty box.', [['trace', 'Trace'], ['memory', 'From memory']])}
           </div>
         </section>
 
@@ -388,12 +390,9 @@ export function renderSettingsView(container, { onNavigate }) {
   const studyModeBtns = [...container.querySelectorAll('[data-setting-study-mode]')];
   const listenGapBtns = [...container.querySelectorAll('[data-setting-listen-gap]')];
   const studyModeDescEl = container.querySelector('#setting-study-mode-desc');
-  const ipadModeBtn = container.querySelector('#setting-ipad-mode');
-  const ipadModeLabel = container.querySelector('#setting-ipad-mode-label');
   const subPosBtns = [...container.querySelectorAll('[data-setting-sub-pos]')];
   let studyMode = 'reading';
   let listeningGapSeconds = 45;
-  let ipadMode = false;
   let subtitlePosition = 'center';
   const exportBtn = container.querySelector('#export-data-btn');
   const importInput = container.querySelector('#import-data-input');
@@ -407,14 +406,12 @@ export function renderSettingsView(container, { onNavigate }) {
   const exportFeedbackBtn = container.querySelector('#export-feedback-btn');
 
   const levelSelect = container.querySelector('#setting-level');
-  getLevel().then((level) => {
-    levelSelect.value = String(level);
-  });
-  levelSelect.addEventListener('change', async () => {
-    await setSetting('hskLevel', Number(levelSelect.value));
-    await markTranscriptsStale();
-    if (!destroyed) flashSaved('Saved. Each episode gets new phrases when you open it');
-  });
+  levelSelect.addEventListener('change', () =>
+    save(async () => {
+      await setSetting('hskLevel', Number(levelSelect.value));
+      await markTranscriptsStale();
+    }, 'Saved. Each episode gets new phrases when you open it')
+  );
 
   let knownStatusTimer = null;
   let feedbackStatusTimer = null;
@@ -494,9 +491,7 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
           : 'Saved on this device'
       );
     } catch {
-      if (!destroyed && seq === repickSeq) {
-        flashSaved('Saved on this device');
-      }
+      if (!destroyed && seq === repickSeq) flashSaved('Saved, but the episodes you opened before keep their phrases');
     }
   }
 
@@ -518,14 +513,60 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
     updatePacingSummary();
   }
 
-  function flashSaved(label = 'Saved') {
-    showToast(label);
+  const flashSaved = (label) => showToast(label);
+
+  /** Saves, and says so. When the browser refuses, it says that instead and shows what is really saved. */
+  async function save(write, message = 'Saved') {
+    try {
+      await write();
+      if (destroyed) return false;
+      flashSaved(message);
+      syncExperience();
+      return true;
+    } catch {
+      if (destroyed) return false;
+      showToast('That could not be saved on this device. Is its storage full?');
+      await refresh().catch(() => {});
+      return false;
+    }
   }
+
+  // --- How much Mandarin, which sets several things at once ---
+
+  const experienceBtns = [...container.querySelectorAll('[data-experience]')];
+
+  async function syncExperience() {
+    const [hskLevel, autoStopCount, minSpacingSeconds, studyMode, hasQuizzes] = await Promise.all([
+      getLevel(),
+      getSetting('autoStopCount', 15),
+      getSetting('minSpacingSeconds', 90),
+      getSetting('studyMode', 'reading'),
+      getSetting('quizModeEnabled', true),
+    ]);
+    const current = hasQuizzes === false ? null : experienceOf({ hskLevel, autoStopCount, minSpacingSeconds, studyMode });
+    experienceBtns.forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.experience === current);
+      btn.setAttribute('aria-pressed', String(btn.dataset.experience === current));
+    });
+  }
+
+  experienceBtns.forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      if (await save(() => applyExperience(btn.dataset.experience), 'Saved. Each episode gets new phrases when you open it')) await refresh();
+    })
+  );
 
   // --- Settings that are one choice out of a few ---
 
-  const CHOICES = { subtitleSize: 'medium', subtitleBack: 'solid', playerPlaybackRate: 1, writingMode: 'trace' };
+  const CHOICES = { subtitleSize: 'medium', subtitleBack: 'solid', playerPlaybackRate: 1, writingMode: 'trace', dailyGoalMinutes: DEFAULT_GOAL };
   const choiceGroups = [...container.querySelectorAll('[data-choice]')];
+
+  const previewEl = container.querySelector('#sub-preview');
+
+  async function syncPreview() {
+    const [size, back] = await Promise.all([getSetting('subtitleSize', 'medium'), getSetting('subtitleBack', 'solid')]);
+    Object.assign(previewEl.dataset, { pos: subtitlePosition, size, back });
+  }
 
   async function syncChoice(group) {
     const value = String(await getSetting(group.dataset.choice, CHOICES[group.dataset.choice]));
@@ -540,9 +581,27 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
       const btn = e.target.closest('[data-value]');
       if (!btn) return;
       const { choice } = group.dataset;
-      await setSetting(choice, typeof CHOICES[choice] === 'number' ? Number(btn.dataset.value) : btn.dataset.value);
-      await syncChoice(group);
-      flashSaved('Saved');
+      await save(() => setSetting(choice, typeof CHOICES[choice] === 'number' ? Number(btn.dataset.value) : btn.dataset.value));
+      await Promise.all([syncChoice(group), syncPreview()]);
+    })
+  );
+
+  const switches = [...container.querySelectorAll('[data-switch]')];
+
+  function syncSwitch(btn, isOn) {
+    btn.classList.toggle('is-on', isOn);
+    btn.setAttribute('aria-checked', String(isOn));
+    btn.firstElementChild.textContent = isOn ? 'ON' : 'OFF';
+  }
+
+  const syncSwitches = () =>
+    Promise.all(switches.map(async (btn) => syncSwitch(btn, (await getSetting(btn.dataset.switch, false)) === true)));
+
+  switches.forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const isOn = btn.getAttribute('aria-checked') !== 'true';
+      syncSwitch(btn, isOn);
+      save(() => setSetting(btn.dataset.switch, isOn), `${container.querySelector(`#label-${btn.dataset.switch}`).textContent}: ${isOn ? 'on' : 'off'}`);
     })
   );
 
@@ -553,9 +612,37 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
 
   // --- Progress ---
 
+  async function renderMastery(deck) {
+    const masteryEl = container.querySelector('#mastery');
+    if (knownWords.length === 0 && deck.length === 0) {
+      masteryEl.hidden = true;
+      return;
+    }
+    const resp = await fetch('/data/hsk.json');
+    const levels = countMastery(await resp.json(), knownWords.map(({ word }) => word), deck);
+    if (destroyed) return;
+    masteryEl.hidden = false;
+    masteryEl.innerHTML = `
+      <h3 class="progress-heading">Words known per HSK level</h3>
+      <p class="muted-small">${HSK_EXPLAINED} A word counts as known when you say so, or when it has stuck in Review for three weeks.</p>
+      <ol class="mastery-levels">
+        ${levels
+          .map(
+            ({ level, total, known, learning }) => `
+            <li>
+              <span class="mastery-level">HSK ${level}</span>
+              <span class="mastery-track" aria-hidden="true"><span style="width:${(known / total) * 100}%"></span><span class="is-learning" style="width:${(learning / total) * 100}%"></span></span>
+              <span class="mastery-count">${known} of ${total}${learning > 0 ? `, ${learning} on the way` : ''}</span>
+            </li>`
+          )
+          .join('')}
+      </ol>`;
+  }
+
   async function renderProgress() {
     const [{ week, total, answers, accuracy }, deck] = await Promise.all([readSummary(), listReviewDeck()]);
     if (destroyed) return;
+    renderMastery(deck).catch(() => {}); // offline, before the word list was ever loaded
     const most = Math.max(60, ...week.map((day) => day.seconds));
     const weak = deck.filter((card) => card.lastRating === 'again').slice(0, 8);
     container.querySelector('#progress-total').textContent = answers > 0 || total.seconds > 0 ? `${formatMinutes(total.seconds)} watched in all` : '';
@@ -708,13 +795,6 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
     });
   }
 
-  function syncIpadUI(on) {
-    ipadMode = Boolean(on);
-    ipadModeBtn.classList.toggle('is-on', ipadMode);
-    ipadModeBtn.setAttribute('aria-checked', String(ipadMode));
-    ipadModeLabel.textContent = ipadMode ? 'ON' : 'OFF';
-  }
-
   function syncSubPosUI(pos) {
     subtitlePosition = pos === 'top' || pos === 'low' || pos === 'center' ? pos : 'center';
     subPosBtns.forEach((btn) => {
@@ -725,17 +805,18 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
   }
 
   async function refresh() {
-    const [stats, countSetting, spacingSetting, savedStudyMode, savedListenGap, savedIpadMode, savedSubPos, known, feedback] =
+    const [stats, countSetting, spacingSetting, savedStudyMode, savedListenGap, savedSubPos, known, feedback, level, hasQuizzes] =
       await Promise.all([
         getStudyStats(),
         getSetting('autoStopCount', 15),
         getSetting('minSpacingSeconds', 90),
         getSetting('studyMode', 'reading'),
         getSetting('listeningGapSeconds', 45),
-        getSetting('ipadMode', false),
         getSetting('subtitlePosition', 'center'),
         listKnownWords(),
         listPhraseFeedback(),
+        getLevel(),
+        getSetting('quizModeEnabled', true),
       ]);
     if (destroyed) return;
 
@@ -746,19 +827,19 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
 
     syncStopSliderUI(countSetting || 15);
     syncGapSliderUI(gapSecondsToIndex(spacingSetting || 90));
-    syncStudyModeUI((await getSetting('quizModeEnabled', true)) === false ? 'watching' : savedStudyMode);
-    await Promise.all(choiceGroups.map(syncChoice));
-    await renderProgress();
-    if (destroyed) return;
+    levelSelect.value = String(level);
+    syncStudyModeUI(hasQuizzes === false ? 'watching' : savedStudyMode);
     syncListenGapUI(savedListenGap);
-    syncIpadUI(savedIpadMode);
     syncSubPosUI(savedSubPos);
+    await Promise.all([...choiceGroups.map(syncChoice), syncSwitches(), syncPreview(), syncExperience()]);
+    if (destroyed) return;
 
     knownWords = known;
     feedbackRows = feedback;
     renderKnownWords();
     renderFeedback();
     navCtrl.refreshDue();
+    renderProgress();
   }
 
   stopCountInput.addEventListener('input', () => {
@@ -768,8 +849,7 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
     const val = Number(stopCountInput.value) || 15;
     const idx = Math.max(0, Math.min(GAP_OPTIONS.length - 1, Number(spacingInput.value) || 0));
     syncStopSliderUI(val);
-    await setSetting('autoStopCount', val);
-    await repickCachedEpisodesForNewPacing(val, GAP_OPTIONS[idx].seconds);
+    if (await save(() => setSetting('autoStopCount', val))) await repickCachedEpisodesForNewPacing(val, GAP_OPTIONS[idx].seconds);
   });
 
   spacingInput.addEventListener('input', () => {
@@ -779,25 +859,25 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
     const val = Number(stopCountInput.value) || 15;
     const idx = Math.max(0, Math.min(GAP_OPTIONS.length - 1, Number(spacingInput.value) || 0));
     syncGapSliderUI(idx);
-    await setSetting('minSpacingSeconds', GAP_OPTIONS[idx].seconds);
-    await repickCachedEpisodesForNewPacing(val, GAP_OPTIONS[idx].seconds);
+    if (await save(() => setSetting('minSpacingSeconds', GAP_OPTIONS[idx].seconds))) await repickCachedEpisodesForNewPacing(val, GAP_OPTIONS[idx].seconds);
   });
 
   studyModeBtns.forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => {
       syncStudyModeUI(btn.dataset.settingStudyMode);
-      await setSetting('studyMode', studyMode === 'listening' ? 'listening' : 'reading');
-      await setSetting('quizModeEnabled', studyMode !== 'watching');
-      flashSaved('Saved');
+      const picked = studyMode;
+      save(async () => {
+        await setSetting('studyMode', picked === 'listening' ? 'listening' : 'reading');
+        await setSetting('quizModeEnabled', picked !== 'watching');
+      });
     });
   });
 
   listenGapBtns.forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => {
       const next = Number(btn.dataset.settingListenGap) || 45;
       syncListenGapUI(next);
-      await setSetting('listeningGapSeconds', next);
-      flashSaved(`Listening quiz every ${next}s`);
+      save(() => setSetting('listeningGapSeconds', next), `Listening quiz every ${next}s`);
     });
   });
 
@@ -855,17 +935,12 @@ const gap = GAP_OPTIONS[Number(spacingInput.value)]?.seconds || 90;
     container.querySelector('#ai-storage').textContent = `Dramaclip uses ${gb(usage)} on this device, and up to ${gb(quota)} is free for it.`;
   }).catch(() => {});
 
-  ipadModeBtn.addEventListener('click', async () => {
-    syncIpadUI(!ipadMode);
-    await setSetting('ipadMode', ipadMode);
-    flashSaved(ipadMode ? 'iPad Mode ON' : 'iPad Mode OFF');
-  });
-
   subPosBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
       syncSubPosUI(btn.dataset.settingSubPos);
-      await setSetting('subtitlePosition', subtitlePosition);
-      flashSaved('Saved on this device');
+      const picked = subtitlePosition;
+      await save(() => setSetting('subtitlePosition', picked));
+      await syncPreview();
     });
   });
 
