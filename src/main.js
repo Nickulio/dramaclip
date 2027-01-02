@@ -16,14 +16,19 @@ const CLIENT_EPOCH_KEY = 'dramaclip-client-epoch';
 const CURRENT_CLIENT_EPOCH = 'fresh_start_2026_12_28_v1';
 
 const appRoot = document.getElementById('app');
-// Not every episode has a big picture. Then the small one takes its place
+// Not every episode has every picture. Then the next one on its list takes the place. For a missing picture YouTube
+// answers with a small grey one (120 px wide), which counts as loaded
+function tryNextPicture({ target }) {
+  const [next, ...others] = (target.dataset?.fallback || '').split(' ');
+  if (!next) return;
+  target.dataset.fallback = others.join(' ');
+  target.src = next;
+}
+appRoot.addEventListener('error', tryNextPicture, true);
 appRoot.addEventListener(
-  'error',
-  ({ target }) => {
-    const { fallback } = target.dataset || {};
-    if (!fallback) return;
-    delete target.dataset.fallback;
-    target.src = fallback;
+  'load',
+  (event) => {
+    if (event.target.naturalWidth === 120) tryNextPicture(event);
   },
   true
 );

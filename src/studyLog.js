@@ -43,3 +43,22 @@ export function formatMinutes(seconds) {
   const minutes = Math.round(seconds / 60);
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
+
+export const GOALS = [5, 10, 20];
+export const DEFAULT_GOAL = 10;
+
+/** How today is going against the goal, in words that never blame anybody. */
+export function describeGoal(seconds, goalMinutes) {
+  const minutes = Math.floor(seconds / 60);
+  const isMet = minutes >= goalMinutes;
+  const left = goalMinutes - minutes;
+  return {
+    percent: Math.min(100, Math.round((seconds / 60 / goalMinutes) * 100)),
+    progress: isMet ? `${minutes} min` : `${minutes} of ${goalMinutes} min`,
+    message: isMet
+      ? 'Goal reached. Anything more is a bonus.'
+      : seconds < 30
+        ? 'Any few minutes count.'
+        : `${left === 1 ? 'One more minute' : `${left} more minutes`} if you feel like it.`,
+  };
+}
