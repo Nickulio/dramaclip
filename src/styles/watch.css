@@ -304,3 +304,22 @@
     left: 16px;
   }
 }
+
+/* Easy to hit with a finger: 44px tall, over the edge of the video and off the buttons below */
+.episode-progress::before {
+  content: "";
+  position: absolute;
+  inset: -18px 0 0;
+}
+
+.stops-drawer {
+  animation-duration: 260ms;
+}
+
+:is(.immersive-topbar, .immersive-bottombar) {
+  --motion: 200ms ease;
+}
+
+:is(.immersive-topbar, .immersive-bottombar) > * {
+  --motion: 150ms ease;
+}

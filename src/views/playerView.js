@@ -2632,8 +2632,8 @@ export function renderPlayerView(container, { videoId, initialTime = null, onBac
     const toX = (time) => (time / duration) * rect.width;
     const stops = quizMode ? getActiveStops() : [];
     // Closely packed blocks must leave room to click between them
-    const wanted = pointerType === 'mouse' ? MARK_REACH_PX : MARK_REACH_TOUCH_PX;
-    const reach = Math.min(wanted, rect.width / stops.length / 3);
+    const [wanted, share] = pointerType === 'mouse' ? [MARK_REACH_PX, 3] : [MARK_REACH_TOUCH_PX, 2.2];
+    const reach = Math.min(wanted, rect.width / stops.length / share);
     const clip = stops
       .filter((c) => Math.abs(toX(c.timestamp) - x) <= reach)
       .sort((a, b) => Math.abs(toX(a.timestamp) - x) - Math.abs(toX(b.timestamp) - x))[0];
