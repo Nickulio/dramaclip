@@ -2,19 +2,22 @@ import { addDeckCard, deleteDeckCard, getDeckCard } from '../db.js';
 import { loadLexicalData } from '../dictionary.js';
 import { holdFocus } from '../focus.js';
 import { icon } from '../icons.js';
+import { meaningOf, splitSenses } from '../senses.js';
 import { bindSayButtons, sayButton, stopSpeaking } from '../speak.js';
 import { escapeHtml, formatTime } from '../utils.js';
 import { splitLine } from '../words.js';
 
 /**
  * One subtitle line, taken apart: tap a word for its meaning and put it in Review.
- * `line` is { text, start, end, english }, and `phrases` are words to keep in one piece. `onReplay` plays the line once more.
+ * `line` is { text, start, end, english }, and `phrases` are the episode's own phrases with what they
+ * mean there: they stay in one piece. `onReplay` plays the line once more, and is null when there is no video to play it.
  */
-export function openLineCard({ videoId, line, syllable = null, phrases = new Set(), onReplay, onClose }) {
+export function openLineCard({ videoId, line, syllable = null, phrases = new Map(), closeLabel = 'Keep watching', onReplay, onClose }) {
   let closed = false;
   let lexicon = null;
   let words = splitLine(line.text);
   let selected = wordOfSyllable(syllable);
+  let hasCharacters = false; // the word is opened up into its characters
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop line-card-backdrop';
@@ -28,14 +31,14 @@ export function openLineCard({ videoId, line, syllable = null, phrases = new Set
           <h2 class="flashcard-kicker">Words in this line</h2>
           <span class="flashcard-time">${formatTime(line.start)}</span>
         </div>
-        <button type="button" class="icon-btn" data-close aria-label="Close and keep watching">${icon('x', 17)}</button>
+        <button type="button" class="icon-btn" data-close aria-label="${closeLabel}">${icon('x', 17)}</button>
       </div>
       <div class="line-words" lang="zh-CN"></div>
       ${line.english ? `<p class="line-english">${escapeHtml(line.english)}</p>` : ''}
       <div class="line-word" aria-live="polite"></div>
       <div class="line-card-actions">
-        <button type="button" class="btn btn-secondary" data-replay>${icon('repeat', 16)}<span>Replay line</span></button>
-        <button type="button" class="btn btn-primary" data-close><span>Keep watching</span>${icon('arrow-right', 16)}</button>
+        ${onReplay ? `<button type="button" class="btn btn-secondary" data-replay>${icon('repeat', 16)}<span>Replay line</span></button>` : ''}
+        <button type="button" class="btn btn-primary" data-close><span>${closeLabel}</span>${icon('arrow-right', 16)}</button>
       </div>
     </div>`;
   const wordsEl = backdrop.querySelector('.line-words');
@@ -69,7 +72,8 @@ export function openLineCard({ videoId, line, syllable = null, phrases = new Set
       hanzi: word.text,
       // The line says how it is read here; the dictionary only lists one way
       pinyin: word.pinyin || entry?.pinyin || '',
-      meaning: entry?.meaning || '',
+      // What it means in this episode, when that was written down
+      meaning: phrases.get(word.text) || meaningOf(word.text, word.pinyin, entry),
       hskLevel: entry?.hskLevel || null,
       isChengyu: Boolean(entry?.isChengyu),
       sentence: line.text,
@@ -88,7 +92,9 @@ export function openLineCard({ videoId, line, syllable = null, phrases = new Set
     const card = describe(word);
     const saved = await getDeckCard(card.hanzi);
     if (closed || at !== selected) return;
-    const meaning = card.meaning || (lexicon ? 'Not in the dictionary. It may be a name.' : 'Looking it up…');
+    const inEpisode = phrases.get(card.hanzi);
+    const { short, rest } = inEpisode ? { short: inEpisode, rest: '' } : splitSenses(card.meaning);
+    const meaning = short || (lexicon ? 'Not in the dictionary. It may be a name.' : 'Looking it up…');
     wordEl.innerHTML = `
       <div class="line-word-head">
         <span class="line-word-hanzi" lang="zh-CN">${escapeHtml(card.hanzi)}</span>
@@ -97,10 +103,33 @@ export function openLineCard({ videoId, line, syllable = null, phrases = new Set
         ${card.hskLevel ? `<span class="tag">HSK ${escapeHtml(card.hskLevel)}</span>` : ''}
         ${card.isChengyu ? '<span class="tag tag-accent">Chengyu</span>' : ''}
       </div>
-      <p class="line-word-meaning">${escapeHtml(meaning)}</p>
-      <button type="button" class="btn btn-secondary btn-sm" data-save aria-pressed="${Boolean(saved)}" ${card.meaning ? '' : 'disabled'}>
-        ${icon(saved ? 'check' : 'plus', 15)}<span>${saved ? 'In your Review deck' : 'Save to Review'}</span>
-      </button>`;
+      <p class="line-word-meaning">${escapeHtml(meaning)}${
+        rest ? ` <button type="button" class="line-word-more" data-more data-rest="; ${escapeHtml(rest)}">More</button>` : ''
+      }</p>
+      <div class="line-word-actions">
+        <button type="button" class="btn btn-secondary btn-sm" data-save aria-pressed="${Boolean(saved)}" ${card.meaning ? '' : 'disabled'}>
+          ${icon(saved ? 'check' : 'plus', 15)}<span>${saved ? 'In your Review deck' : 'Save to Review'}</span>
+        </button>
+        ${
+          lexicon && word.text.length > 1
+            ? `<button type="button" class="btn btn-ghost btn-sm" data-characters aria-expanded="${hasCharacters}">
+                <span>Characters</span>${icon(hasCharacters ? 'chevron-up' : 'chevron-down', 15)}
+              </button>`
+            : ''
+        }
+      </div>
+      ${hasCharacters && lexicon ? renderCharacters(word) : ''}`;
+  }
+
+  function renderCharacters({ text, pinyin }) {
+    const readings = pinyin.split(' ');
+    const rows = [...text]
+      .filter((ch) => /[\u4e00-\u9fff]/.test(ch))
+      .map((ch, i) => {
+        const { short } = splitSenses(meaningOf(ch, readings[i], lexicon.lookupWord(ch)));
+        return `<li><span class="line-char" lang="zh-CN">${ch}</span><span class="line-word-reading">${escapeHtml(readings[i] || '')}</span><span>${escapeHtml(short || 'Only used inside words')}</span></li>`;
+      });
+    return rows.length > 1 ? `<ul class="line-chars">${rows.join('')}</ul>` : '';
   }
 
   async function toggleSaved() {
@@ -144,6 +173,7 @@ export function openLineCard({ videoId, line, syllable = null, phrases = new Set
 
   function select(next) {
     selected = next;
+    hasCharacters = false;
     renderWords();
     renderWord();
   }
@@ -154,9 +184,17 @@ export function openLineCard({ videoId, line, syllable = null, phrases = new Set
     if (e.target === backdrop || e.target.closest('[data-close]')) close();
     else if (wordBtn) select(Number(wordBtn.dataset.word));
     else if (e.target.closest('[data-save]')) toggleSaved();
-    else if (e.target.closest('[data-replay]')) {
+    else if (e.target.closest('[data-more]')) {
+      const meaningEl = wordEl.querySelector('.line-word-meaning');
+      const { rest } = e.target.closest('[data-more]').dataset;
+      meaningEl.firstChild.data = meaningEl.firstChild.data.trimEnd() + rest;
+      meaningEl.lastChild.remove();
+    } else if (e.target.closest('[data-characters]')) {
+      hasCharacters = !hasCharacters;
+      renderWord().then(() => wordEl.querySelector('[data-characters]')?.focus({ preventScroll: true }));
+    } else if (e.target.closest('[data-replay]')) {
       close({ isReplay: true });
-      onReplay?.();
+      onReplay();
     }
   });
   document.addEventListener('keydown', onKey, true);

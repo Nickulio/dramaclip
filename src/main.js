@@ -38,8 +38,7 @@ let wasInEpisode = false;
 // Each page decides where it starts. The browser would put the scroll position of one page on another.
 window.history.scrollRestoration = 'manual';
 
-/** `startAt` opens the episode at another moment than its address says. */
-function mountRoute({ startAt = null } = {}) {
+function mountRoute() {
   if (newVersionReady) {
     window.location.reload();
     return;
@@ -73,10 +72,10 @@ function mountRoute({ startAt = null } = {}) {
     const initialTime = tParam !== null && tParam !== '' ? Number(tParam) : null;
     activeView = renderPlayerView(appRoot, {
       videoId,
-      initialTime: startAt ?? (Number.isFinite(initialTime) ? initialTime : null),
-      onRetry: (time) => mountRoute({ startAt: time }),
+      initialTime: Number.isFinite(initialTime) ? initialTime : null,
       onBack: () => navigate(pageOfEpisode(videoId)),
       onAnalyze: () => navigate(`#/video/${videoId}/analyze`),
+      onOpenVideo: (id) => navigate(`#/video/${id}`),
     });
   } else if (hashPath === '#/review') {
     activeView = renderReviewView(appRoot, {
@@ -110,7 +109,7 @@ function navigate(hash) {
   }
 }
 
-window.addEventListener('hashchange', () => mountRoute());
+window.addEventListener('hashchange', mountRoute);
 
 async function boot() {
   let needsFreshReset = false;

@@ -1,1 +1,306 @@
 /* The player, transcript and word card */
+
+.buffering-sign {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius);
+  background: rgba(26, 25, 23, 0.9);
+  color: #EDE7DA;
+  font-size: 0.9rem;
+  pointer-events: none;
+}
+
+.buffering-sign svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-dasharray: 34 17;
+  animation: bufferingTurn 900ms linear infinite;
+}
+
+@keyframes bufferingTurn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buffering-sign svg {
+    display: none;
+  }
+}
+
+.line-card-actions:not(:has([data-replay])) {
+  grid-template-columns: 1fr;
+}
+
+/* ---------- Transcript ---------- */
+
+.drawer-transcript {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.transcript-panel {
+  position: relative;
+}
+
+.side-transcript-btn {
+  display: none;
+  align-self: flex-start;
+  margin-top: 12px;
+}
+
+.transcript-empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--ink-secondary);
+}
+
+.transcript-back {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-color: var(--accent);
+  white-space: nowrap;
+}
+
+@media (min-width: 1100px) {
+  .side-transcript-btn {
+    display: inline-flex;
+  }
+}
+
+/* Beside the video: everything that measures from the video makes room */
+.immersive-shell.has-side {
+  --side-w: clamp(320px, 28vw, 420px);
+  --video-h: min(var(--stage-h), calc((100vw - var(--side-w)) * 0.5625));
+}
+
+.side-transcript {
+  position: absolute;
+  top: var(--stage-t);
+  right: 0;
+  bottom: var(--stage-b);
+  z-index: 27;
+  display: flex;
+  flex-direction: column;
+  width: var(--side-w);
+  padding: 8px 14px 0;
+  border-left: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+}
+
+.side-transcript-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.side-transcript .transcript-search {
+  margin-top: 4px;
+}
+
+.has-side :is(.immersive-video-stage, .video-cover),
+.has-side.is-fullscreen :is(.immersive-topbar, .immersive-bottombar) {
+  right: var(--side-w);
+}
+
+.has-side .subtitle-overlay {
+  right: calc(var(--side-w) + 20px);
+}
+
+.has-side .skip-intro-btn {
+  right: calc(var(--side-w) + 22px);
+}
+
+.has-side .playback-help.paper-sheet {
+  left: calc((100% - var(--side-w)) / 2);
+}
+
+/* The bars are only as wide as the video here */
+@media (max-width: 1500px) {
+  .has-side.is-fullscreen :is(.volume-slider-wrap, .time-total) {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .line-card-actions:has([data-replay]) {
+    grid-template-columns: auto 1fr;
+  }
+}
+
+/* ---------- Bottom bar ---------- */
+
+.line-step-btn {
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+}
+
+@media (max-width: 900px) {
+  .volume-slider-wrap {
+    display: none;
+  }
+}
+
+/* On a phone the line buttons earn the room. For longer jumps there is the progress bar */
+@media (max-width: 520px) {
+  .immersive-bottombar .seek-step-btn {
+    display: none;
+  }
+}
+
+@media (hover: none) {
+  .hover-pause-btn {
+    display: none;
+  }
+}
+
+/* The menu scrolls on a low screen, and its way out stays */
+.cc-popover-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+/* ---------- Words of a line ---------- */
+
+.line-word-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.line-word-more {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  text-decoration: underline;
+}
+
+.line-word-more::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+
+.line-chars {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line-chars li {
+  display: grid;
+  grid-template-columns: 2.2rem 4rem 1fr;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.line-char {
+  font-family: var(--font-hanzi);
+  font-size: 1.35rem;
+}
+
+/* ---------- The end of an episode ---------- */
+
+.recap-prompt.paper-sheet {
+  position: absolute;
+  right: calc(var(--side-w, 0px) + max(22px, env(safe-area-inset-right, 22px)));
+  bottom: calc(var(--clear-b) + 18px);
+  z-index: 29;
+  width: auto;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  font-weight: 600;
+}
+
+.recap-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.recap-card {
+  max-width: 560px;
+}
+
+.recap-rows {
+  margin: 0;
+}
+
+.recap-rows > div {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.recap-rows dt {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.recap-count {
+  font-weight: 400;
+  color: var(--ink-secondary);
+}
+
+.recap-rows dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin: 4px 0 0;
+  font-family: var(--font-hanzi);
+  font-size: 1.25rem;
+}
+
+.recap-empty {
+  margin: 20px 0 4px;
+}
+
+.recap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.recap-actions .btn {
+  flex: 1 1 200px;
+}
+
+.recap-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0 0;
+}
+
+.recap-status:empty {
+  display: none;
+}
+
+@media (max-width: 520px) {
+  .recap-prompt.paper-sheet {
+    right: 16px;
+    left: 16px;
+  }
+}
