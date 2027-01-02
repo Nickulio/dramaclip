@@ -2,7 +2,9 @@ const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 // A cell that starts like a formula would be run by a spreadsheet
 const inert = (text) => (/^[=+\-@]/.test(text) ? `'${text}` : text);
 const quoted = (text) => `"${inert(oneLine(text)).replaceAll('"', '""')}"`;
-const html = (text) => oneLine(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+// Anki takes a quote or a # at the start of a line for its own
+const html = (text) =>
+  oneLine(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replace(/^"/, '&quot;').replace(/^#/, '&#35;');
 
 const COLUMNS = ['hanzi', 'pinyin', 'meaning', 'sentence', 'sentenceTranslation', 'note', 'hskLevel'];
 

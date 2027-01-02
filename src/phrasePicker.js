@@ -15,6 +15,7 @@ export async function pickPhrases({
   excludeWords = new Set(),
   feedbackMap,
   goodPicks = null,
+  keptStops = [],
   onAskGemini = () => {},
 }) {
   const result = analyzeTranscript({
@@ -26,6 +27,7 @@ export async function pickPhrases({
     feedbackMap,
     targetCount,
     minSpacingSeconds,
+    keptStops,
   });
   const own = { stops: result.stops, stats: result.stats, curatedCount: 0 };
   if (!(result.candidates?.length >= 3) && !(result.sampleLines?.length >= 6)) return own;
@@ -53,6 +55,7 @@ export async function pickPhrases({
     picks: picks.filter(({ word }) => !knownWords.has(word) && !excludeWords.has(word)),
     targetCount,
     minSpacingSeconds,
+    keptStops,
   });
   if (stops.length === 0) return own;
   return { stops, stats: result.stats, curatedCount: stops.filter((stop) => stop.isCurated).length };

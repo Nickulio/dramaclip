@@ -1,1 +1,220 @@
 /* Quizzes, writing and review */
+
+/* ---------- Quiz: first time, hints, checking ---------- */
+
+.quiz-intro {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--accent);
+  background: var(--bg-tint);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.quiz-intro p {
+  margin: 0;
+}
+
+.quiz-intro-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.pause-hints {
+  max-width: 100%;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.pause-hints p {
+  margin: 10px 0 0;
+}
+
+.pause-quiz-card[aria-busy="true"] .text-input {
+  color: var(--ink-secondary);
+}
+
+/* ---------- Study card: more about the phrase ---------- */
+
+.teach-dictionary {
+  margin-top: 2px;
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+}
+
+.teach-dictionary summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.teach-dictionary summary::-webkit-details-marker {
+  display: none;
+}
+
+.teach-dictionary p {
+  margin: 0 0 6px;
+  line-height: 1.5;
+}
+
+.teach-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+.teach-tools .btn {
+  min-height: 44px;
+}
+
+.teach-tools .btn[aria-expanded="true"] {
+  border-color: var(--ink);
+  background: var(--bg-tint);
+}
+
+.teach-tool {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-paper);
+}
+
+.teach-tool p {
+  margin: 8px 0 0;
+}
+
+.word-by-word {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.word-by-word > div {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.word-by-word dt {
+  font-family: var(--font-hanzi);
+  font-size: 1.5rem;
+  line-height: 1.3;
+}
+
+.word-by-word dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+}
+
+.more-scenes {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.more-scenes button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 130ms ease;
+}
+
+.more-scenes button:hover {
+  background: var(--bg-tint);
+}
+
+.more-scenes-where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+}
+
+.more-scenes-line {
+  font-family: var(--font-hanzi);
+  font-size: 1.1rem;
+}
+
+.say-it {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.say-it .btn {
+  min-width: 0;
+  padding-inline: 8px;
+}
+
+.say-it .is-recording {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+
+@media (max-width: 520px) {
+  .say-it .btn {
+    flex-direction: column;
+    gap: 4px;
+    height: auto;
+    min-height: 60px;
+    padding-block: 8px;
+    font-size: 0.82rem;
+  }
+}
+
+/* ---------- Review ---------- */
+
+.deck-nothing {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.deck-nothing p,
+.deck-place {
+  margin: 0;
+}
+
+.deck-place {
+  margin-top: 8px;
+}
+
+.deck-nothing .btn {
+  min-height: 44px;
+}
+
+/* ---------- Words & Subtitles ---------- */
+
+@media (max-width: 600px) {
+  .study-mode-strip .study-mode-group {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .study-mode-strip .cc-pos-btn {
+    padding: 0 6px;
+  }
+}

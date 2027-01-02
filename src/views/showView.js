@@ -1,14 +1,15 @@
 import { renderAppHeader } from '../components/appNav.js';
-import { COLOPHON, countPhrases, isFinished, isStarted, renderEpisodeCard, renderFacts } from '../components/episodeCard.js';
+import { COLOPHON, isFinished, isStarted, renderEpisodeCard, renderFacts } from '../components/episodeCard.js';
 import { openModeChooser } from '../components/modeChooser.js';
 import { mountSpotlight, renderArrows } from '../components/phraseSpotlight.js';
-import { deleteVideo, getSetting, listVideosWithClipCounts } from '../db.js';
+import { deleteVideo, listVideosWithClipCounts } from '../db.js';
 import { describeDifficulty } from '../experience.js';
 import { holdFocus } from '../focus.js';
 import { glideTarget, glideTo } from '../glide.js';
 import { icon } from '../icons.js';
 import { getLevel } from '../level.js';
-import { episodeTag, formatDay, isNew, listSeries, openEpisode, thumbnailOf } from '../series.js';
+import { episodeTag, expectPhrases, formatDay, isNew, listSeries, openEpisode, thumbnailOf } from '../series.js';
+import { describeCount } from '../spacing.js';
 import { escapeHtml, formatTime } from '../utils.js';
 
 const SLIDES = 3;
@@ -191,7 +192,7 @@ function renderDrawer(show) {
               <span class="starter-ep-title">${escapeHtml(titleOf(episode))}</span>
               ${episode.title ? `<span class="video-item-subtitle" lang="zh-CN">${escapeHtml(episode.title)}</span>` : ''}
               ${episode.about ? `<span class="starter-ep-about">${escapeHtml(episode.about)}</span>` : ''}
-              <span class="starter-ep-meta">${escapeHtml([describeLength(episode), describeDifficulty(episode.difficulty)].filter(Boolean).join(' · '))}</span>
+              <span class="starter-ep-meta">${escapeHtml([describeLength(episode), describeCount(expectPhrases(episode)), describeDifficulty(episode.difficulty)].filter(Boolean).join(' · '))}</span>
             </div>
             <button type="button" class="btn btn-secondary btn-sm starter-ep-btn" data-watch="${escapeHtml(episode.videoId)}" aria-label="Open episode ${episode.num}">
               ${icon('play', 14)}
@@ -224,7 +225,6 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
   let layout = savedLayout();
   let slide = place.slide || 0;
   let level = 0;
-  let quizLimit = 15;
   let spotlight = null;
   let chooser = null;
   let releaseDrawerFocus = null;
@@ -315,9 +315,9 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
       level,
       finishedAt: saved?.finishedAt || null,
       badge: badgeOf(episode),
-      clipCount: saved?.clipCount || episode.phraseCount,
-      // How many there will be is only known once the learner's own pacing is applied
-      countLabel: saved?.hasTranscript ? '' : `up to ${countPhrases(Math.min(episode.phraseCount, quizLimit))}`,
+      // No phrases at all is a choice too, once the episode is here
+      clipCount: saved?.hasTranscript ? saved.clipCount : expectPhrases(episode),
+      addedCount: saved?.addedCount || 0,
       lastPosition: saved?.lastPosition || 0,
       duration: saved?.duration || episode.duration,
       isSaved: Boolean(saved?.hasTranscript),
@@ -498,10 +498,10 @@ export function renderShowView(container, { showId, isReturning = false, onNavig
         </div>`;
       return;
     }
-    const [saved, ...settings] = await Promise.all([listVideosWithClipCounts(), getLevel(), getSetting('autoStopCount', 15)]);
+    const [saved, ownLevel] = await Promise.all([listVideosWithClipCounts(), getLevel()]);
     if (destroyed) return;
     videos = new Map(saved.map((video) => [video.id, video]));
-    [level, quizLimit] = settings;
+    level = ownLevel;
     const isBegun = show.episodes.some(({ videoId }) => videos.has(videoId) && (isStarted(videos.get(videoId)) || videos.get(videoId).finishedAt));
     find('#show-page').innerHTML = renderPage(show, { firstSlide: findNext(), isBegun, level });
     // Somebody new to a show gets a taste of it before the list

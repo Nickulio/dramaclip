@@ -9,7 +9,7 @@ import { askTutorToJudge, startTutor } from './tutor.js';
 const READING = {
   correct: 'Right meaning.',
   close: 'You are close. The full meaning is below.',
-  incorrect: 'Here is what it means.',
+  incorrect: 'A good try. Here is what it means.',
 };
 const LISTENING = {
   correct: 'You caught what was going on.',

@@ -7,9 +7,6 @@
  *  - 'good'  (correct answer / handwriting perfect)               -> SM-2 quality 4
  */
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const TEN_MIN_MS = 10 * 60 * 1000;
-
 export function verdictToRating(verdictOrGrade) {
   switch (verdictOrGrade) {
     case 'correct':
@@ -61,7 +58,6 @@ export function computeNextSM2(prevCard, rating, now = Date.now()) {
     repetitions = 0;
     intervalDays = 0;
     easeFactor = Math.max(1.3, Number((prevEase - 0.2).toFixed(2)));
-    // Keep due almost immediately (10 min, still shown as due in review queue right away if <= now or soon)
     dueAt = now;
   } else if (rating === 'hard') {
     repetitions = prevReps + 1;
@@ -96,17 +92,6 @@ export function computeNextSM2(prevCard, rating, now = Date.now()) {
     lastReviewedAt: now,
     reviewCount: (Number(prevCard?.reviewCount) || 0) + 1,
   };
-}
-
-export function formatDueLabel(dueAt, now = Date.now()) {
-  if (!dueAt || dueAt <= now + TEN_MIN_MS) return 'Due now';
-  const midnight = (t) => new Date(t).setHours(0, 0, 0, 0);
-  const days = Math.round((midnight(dueAt) - midnight(now)) / DAY_MS);
-  if (days <= 0) return 'Later today';
-  if (days === 1) return 'Tomorrow';
-  if (days < 30) return `In ${days} days`;
-  const months = Math.round(days / 30);
-  return months === 1 ? 'In 1 month' : `In ${months} months`;
 }
 
 export function ratingLabel(rating) {

@@ -23,6 +23,13 @@ test('the browser may load the engine of the AIs, from exactly the version that 
   assert.ok(policy.includes(`https://cdn.jsdelivr.net/npm/onnxruntime-web@${version}/dist/`));
 });
 
+test('a learner can record and hear themselves, and nothing else may play or listen', () => {
+  assert.match(policy, /media-src blob:;/);
+  const permissions = config.headers[0].headers.find(({ key }) => key === 'Permissions-Policy').value;
+  assert.match(permissions, /microphone=\(self\)/);
+  assert.match(permissions, /camera=\(\)/);
+});
+
 test('nothing runs on the server of the live site', async () => {
   process.env.VERCEL_ENV = 'production';
   try {

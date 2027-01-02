@@ -1,6 +1,7 @@
 import { describeDifficulty, describeFit } from '../experience.js';
 import { icon } from '../icons.js';
 import { thumbnailOf } from '../series.js';
+import { describeCount } from '../spacing.js';
 import { escapeHtml, formatTime } from '../utils.js';
 
 const STARTED_SECONDS = 15;
@@ -8,7 +9,6 @@ const STARTED_SECONDS = 15;
 export const isStarted = (video) => video.lastPosition >= STARTED_SECONDS;
 /** Watched to the end, and not begun again since. */
 export const isFinished = (video) => Boolean(video.finishedAt) && !(isStarted(video) && video.lastPosition < video.duration - 120);
-export const countPhrases = (count) => (count === 1 ? '1 phrase' : `${count} phrases`);
 
 /** How it suits the learner, how hard it is and what kind of show. Empty for anything the catalogue does not say. */
 export function renderFacts({ level = 0, difficulty, genres = [] }) {
@@ -24,13 +24,13 @@ export function renderFacts({ level = 0, difficulty, genres = [] }) {
  * `isSaved` says whether there is anything on this device to change or remove.
  */
 export function renderEpisodeCard(video, { isSaved }) {
-  const { id, title, subtitle = '', about = '', badge = '', clipCount, countLabel, lastPosition = 0, duration = 0, facts, isNext = false, level, difficulty } = video;
+  const { id, title, subtitle = '', about = '', badge = '', clipCount, addedCount = 0, lastPosition = 0, duration = 0, facts, isNext = false, level, difficulty } = video;
   const isOver = isFinished(video);
   const resumePercent = isOver
     ? 100
     : isStarted(video) && duration > 30 ? Math.min(100, Math.max(3, Math.round((lastPosition / duration) * 100))) : 0;
   const status = isOver ? 'Watched' : isStarted(video) ? `Resume ${formatTime(lastPosition)}` : '';
-  const shownFacts = facts || [duration > 0 ? formatTime(duration) : '', countLabel || countPhrases(clipCount)].filter(Boolean).join(' · ');
+  const shownFacts = facts || [duration > 0 ? formatTime(duration) : '', describeCount(clipCount, addedCount)].filter(Boolean).join(' · ');
   return `
     <article class="video-item ${isNext ? 'is-next' : ''}" data-video-id="${escapeHtml(id)}">
       <button type="button" class="video-card-open" data-action="open">
