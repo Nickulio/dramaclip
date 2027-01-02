@@ -33,7 +33,7 @@ export function openRecapCard({ title, recap, next = null, seconds = 0, onReview
       </div>
       ${
         isEmpty
-          ? '<p class="recap-empty">You just watched this time. Turn on Quiz, or tap a subtitle word and save it, and your phrases show up here.</p>'
+          ? '<p class="recap-empty">No phrases this time. Answer a quiz, or tap a subtitle word and save it, and it shows up here.</p>'
           : `<dl class="recap-rows">${rows
               .map(
                 ([name, words]) => `

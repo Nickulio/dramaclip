@@ -4,8 +4,9 @@ import { creditsStart, episodeAfter, sumUp } from '../src/recap.js';
 
 test('the credits start after the last line and the last quiz', () => {
   const lines = [{ start: 10, dur: 2 }, { start: 2500, dur: 3 }];
-  assert.equal(creditsStart(lines, [], 2740), 2505);
-  assert.equal(creditsStart(lines, [{ timestamp: 2504 }], 2740), 2506);
+  assert.equal(creditsStart(lines, [], 2640), 2505);
+  assert.equal(creditsStart(lines, [], 2740), 2595); // a last scene without words
+  assert.equal(creditsStart(lines, [{ timestamp: 2504 }], 2640), 2506);
   assert.equal(creditsStart(lines, [], 6000), Infinity); // subtitles for the first half only
   assert.equal(creditsStart([], [], 2740), Infinity);
   assert.equal(creditsStart(lines, [], 0), Infinity);

@@ -1,14 +1,15 @@
 /** The end of an episode: when it is over, what was learned in it, and which one comes after. */
 
 const AFTER_LAST_LINE = 2; // seconds
+const CREDITS = 145; // seconds of song and names at the end of nearly every episode
 const MIN_COVERED = 0.8; // subtitles that stop earlier than this were cut off, and say nothing about the end
 
-/** When the talking is over and only the credits are left, or Infinity when the subtitles do not tell. */
+/** When the talking is over and only the credits are left, not a last scene without words, or Infinity when the subtitles do not tell. */
 export function creditsStart(lines, stops, duration) {
   const last = lines.at(-1);
   if (!last || !(duration > 0)) return Infinity;
   const end = Math.max(last.start + last.dur, ...stops.map((stop) => stop.timestamp));
-  return end < duration * MIN_COVERED ? Infinity : end + AFTER_LAST_LINE;
+  return end < duration * MIN_COVERED ? Infinity : Math.max(end + AFTER_LAST_LINE, duration - CREDITS);
 }
 
 /**
